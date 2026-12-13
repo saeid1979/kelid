@@ -161,7 +161,7 @@ class SettingsDialog(QDialog):
         super().__init__(parent)
         self.ai = ai
         self.setWindowTitle("تنظیمات هوش مصنوعی")
-        self.setMinimumWidth(520)
+        self.setMinimumWidth(560)
         form = QFormLayout(self)
         form.setContentsMargins(24, 22, 24, 18); form.setSpacing(12)
         form.addRow(label("بدون کلید، همهٔ بخش‌ها با قالب‌های آماده و تحلیل ساده کار می‌کنند. با کلید، متن‌ها بهتر و دقیق‌تر می‌شوند. "
@@ -179,6 +179,21 @@ class SettingsDialog(QDialog):
         form.addRow("کلید API", self.key)
         form.addRow("مدل", self.model)
         form.addRow("آدرس سرویس", self.base)
+        form.addRow(label("سرویس پشتیبان (اختیاری): اگر سرویس اول شلوغ بود یا جواب نداد، خودکار این یکی جواب می‌دهد. "
+                          "پیشنهاد: Groq را اصلی و Gemini را پشتیبان بگذار (هر دو رایگان). مدل محلی Ollama هم می‌تواند پشتیبان باشد و داده‌ها از کامپیوتر بیرون نمی‌رود.", "muted", wrap=True))
+        g = ai.db.get
+        self.prov2 = QComboBox()
+        self.prov2.addItem("— انتخاب سرویس —", None)
+        for name, (b, m) in PROVIDERS.items():
+            self.prov2.addItem(name, (b, m))
+        self.prov2.currentIndexChanged.connect(self._prov2)
+        self.key2 = QLineEdit(g("ai2_key") or ""); self.key2.setEchoMode(QLineEdit.Password)
+        self.model2 = QLineEdit(g("ai2_model") or "")
+        self.base2 = QLineEdit(g("ai2_base") or "")
+        form.addRow("سرویس پشتیبان", self.prov2)
+        form.addRow("کلید پشتیبان", self.key2)
+        form.addRow("مدل پشتیبان", self.model2)
+        form.addRow("آدرس پشتیبان", self.base2)
         self.status = label("", "muted")
         form.addRow(self.status)
         row = QHBoxLayout()
@@ -192,8 +207,19 @@ class SettingsDialog(QDialog):
         d = self.prov.currentData()
         if d:
             self.base.setText(d[0]); self.model.setText(d[1])
+            if "localhost" in d[0] and not self.key.text().strip():
+                self.key.setText("ollama")
+
+    def _prov2(self):
+        d = self.prov2.currentData()
+        if d:
+            self.base2.setText(d[0]); self.model2.setText(d[1])
+            if "localhost" in d[0] and not self.key2.text().strip():
+                self.key2.setText("ollama")  # local servers need no key, the app just needs a non-empty value
 
     def _store(self):
+        for k, w in (("ai2_key", self.key2), ("ai2_model", self.model2), ("ai2_base", self.base2)):
+            self.ai.db.put(k, w.text().strip())
         self.ai.db.put("ai_key", self.key.text().strip())
         self.ai.db.put("ai_model", self.model.text().strip() or DEFAULT_MODEL)
         self.ai.db.put("ai_base", self.base.text().strip() or DEFAULT_BASE)
@@ -214,8 +240,18 @@ class SettingsDialog(QDialog):
             self.status.setText(str(e))
             return
         self.status.setText("در حال آزمایش…")
-        self.task = Task(self.ai.test, self)
-        self.task.done.connect(lambda r: self.status.setText("اتصال برقرار است ✓"))
+
+        def both():
+            out = []
+            for name, pr in (("اصلی", self.ai), ("پشتیبان", self.ai.alt)):
+                if pr and pr.key:
+                    try:
+                        pr.test(); out.append(f"{name} ✓")
+                    except Exception as e:  # noqa: BLE001
+                        out.append(f"{name} ✗ ({str(e)[:70]})")
+            return " · ".join(out) or "کلیدی ثبت نشده"
+        self.task = Task(both, self)
+        self.task.done.connect(lambda r: self.status.setText(r))
         self.task.failed.connect(lambda m: self.status.setText(m))
         self.task.start()
 

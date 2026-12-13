@@ -16,6 +16,7 @@ PROVIDERS = {
     "Groq (رایگان)": (DEFAULT_BASE, DEFAULT_MODEL),
     "Google Gemini (کلید از aistudio.google.com)": ("https://generativelanguage.googleapis.com/v1beta/openai", "gemini-flash-latest"),
     "OpenAI": ("https://api.openai.com/v1", "gpt-4o-mini"),
+    "Ollama (مدل محلی، روی همین کامپیوتر)": ("http://localhost:11434/v1", "qwen2.5:7b"),
 }
 
 
@@ -40,16 +41,51 @@ class Task(QThread):
 
 
 class AI:
-    def __init__(self, db):
+    """Main provider plus an optional backup ("ai2_*" settings): if the first one is busy or down, the backup answers."""
+
+    def __init__(self, db, prefix="ai"):
         self.db = db
+        self.prefix = prefix
+        self.alt = AI(db, "ai2") if prefix == "ai" else None
         self.reload()
 
     def reload(self):
         """Read settings on the UI thread (SQLite objects must not be touched from worker threads)."""
-        g = self.db.get
-        self._key = (g("ai_key") or os.environ.get("KELID_API_KEY") or "").strip()
-        self._base = (g("ai_base") or DEFAULT_BASE).rstrip("/")
-        self._model = g("ai_model") or DEFAULT_MODEL
+        g, p = self.db.get, self.prefix
+        self._key = (g(p + "_key") or (os.environ.get("KELID_API_KEY") if p == "ai" else "") or "").strip()
+        self._base = (g(p + "_base") or DEFAULT_BASE).rstrip("/")
+        self._model = g(p + "_model") or DEFAULT_MODEL
+        if self.alt:
+            self.alt.reload()
+
+    def _chain(self, name, *a, vision=False, **k):
+        """Try this provider, then the backup. Image requests prefer providers that can see (not Groq's text models)."""
+        provs = [x for x in (self, self.alt) if x and x.key]
+        if vision:
+            provs.sort(key=lambda x: "groq" in x.base)
+        last = None
+        for pr in provs:
+            try:
+                res = getattr(pr, "_" + name)(*a, **k)
+                if res is None and len(provs) > 1:
+                    continue
+                return res
+            except AIError as e:
+                last = e
+        if last:
+            raise last
+        if name == "chat":
+            raise AIError("کلید هوش مصنوعی ثبت نشده است")
+        return None
+
+    def chat(self, *a, vision=False, **k):
+        return self._chain("chat", *a, vision=vision, **k)
+
+    def transcribe(self, *a, **k):
+        return self._chain("transcribe", *a, **k)
+
+    def voice_to_command(self, *a, **k):
+        return self._chain("voice_to_command", *a, **k)
 
     # ---- settings ----
     @property
@@ -65,14 +101,14 @@ class AI:
         return self._model
 
     def online(self):
-        return bool(self.key)
+        return bool(self.key) or bool(self.alt and self.alt.key)
 
     def _fast_gemini(self):
         m = self.model.lower()
         return "generativelanguage.googleapis.com" in self.base and "2.5" in m and "pro" not in m
 
     # ---- low level ----
-    def chat(self, system, user, json_mode=False, temperature=0.3):
+    def _chat(self, system, user, json_mode=False, temperature=0.3):
         if not self.key:
             raise AIError("کلید هوش مصنوعی ثبت نشده است")
         body = {"model": self.model, "temperature": temperature,
@@ -106,9 +142,9 @@ class AI:
         except urllib.error.HTTPError as e:
             if e.code == 400 and self._fast_gemini() and not getattr(self, "_no_effort", False):
                 self._no_effort = True  # this model rejects reasoning_effort; remember and retry
-                return self.chat(system, user, json_mode, temperature)
+                return self._chat(system, user, json_mode, temperature)
             if e.code == 400 and json_mode:  # some services do not support response_format
-                return self.chat(system + " فقط JSON معتبر بده.", user, False, temperature)
+                return self._chat(system + " فقط JSON معتبر بده.", user, False, temperature)
             if e.code in (429, 503):
                 raise AIError("سرویس هوش مصنوعی الان شلوغ است؛ چند دقیقه بعد دوباره امتحان کن.")
             raise AIError(f"خطای سرویس ({e.code}): {e.read().decode('utf-8', 'ignore')[:200]}")
@@ -123,10 +159,10 @@ class AI:
         return text
 
     def test(self):
-        return self.chat("Reply with the single word: ok", "ping", temperature=0)
+        return self._chat("Reply with the single word: ok", "ping", temperature=0)
 
     # ---- voice ----
-    def transcribe(self, data, mime="audio/ogg"):
+    def _transcribe(self, data, mime="audio/ogg"):
         """Speech (Telegram voice note) -> Persian text. Gemini via its native API, others via /audio/transcriptions."""
         import base64, uuid
         if not self.key:
@@ -144,7 +180,7 @@ class AI:
                 return out["candidates"][0]["content"]["parts"][0]["text"].strip()
             except (KeyError, IndexError, TypeError):
                 raise AIError("پیام صوتی خوانده نشد")
-        model = "whisper-large-v3" if "groq" in self.base else "whisper-1"
+        model = "whisper-large-v3-turbo" if "groq" in self.base else "whisper-1"
         b = uuid.uuid4().hex
         fields = [("model", model), ("language", "fa")]
         body = b"".join(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in fields)
@@ -154,7 +190,7 @@ class AI:
             "Content-Type": f"multipart/form-data; boundary={b}", "Authorization": "Bearer " + self.key, "User-Agent": "kelid/1.0"})
         return (self._send(req, 90).get("text") or "").strip()
 
-    def voice_to_command(self, data, mime, today):
+    def _voice_to_command(self, data, mime, today):
         """One round trip: audio -> (text, command). Gemini only; returns None elsewhere."""
         import base64
         if "generativelanguage.googleapis.com" not in self.base:
@@ -242,7 +278,7 @@ class AI:
                 url = f"data:{image[0]};base64," + base64.b64encode(image[1]).decode()
                 user = [{"type": "text", "text": "مشخصات ملک را از این تصویر آگهی استخراج کن. " + text},
                         {"type": "image_url", "image_url": {"url": url}}]
-            raw = self.chat(system, user, json_mode=True, temperature=0)
+            raw = self.chat(system, user, json_mode=True, temperature=0, vision=bool(image))
             data = json.loads(raw)
         except Exception as e:  # noqa: BLE001
             if image:
