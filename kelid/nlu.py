@@ -5,7 +5,7 @@ import re
 from .util import ascii_digits, normalize_text
 
 KNOWN = ("start", "کمک", "help", "راهنما", "ثبت", "گزارش", "report", "امروز", "today", "مشتری", "client",
-         "ملک", "property", "پیگیری", "followup", "انجام", "done", "پیشنهاد", "suggest", "پیام", "message")
+         "ملک", "property", "پیگیری", "followup", "انجام", "done", "پیشنهاد", "suggest", "پیام", "message", "تماس")
 
 DAY_WORDS = (("پس‌فردا", "پس‌فردا"), ("پسفردا", "پس‌فردا"), ("پس فردا", "پس‌فردا"), ("فردا", "فردا"), ("امروز", "امروز"))
 FILLERS = r"(?:لطفا|لطفاً|یه|یک|را|رو|که|باید|بنویس|بذار|بزار|ثبت کن|بنداز|یادم|یاد‌آوری|یادآوری|تا|بعد)"
@@ -82,6 +82,10 @@ def rule_command(db, text):
 
     hit = _client_in(db, t)
     dword, dcanon = _day(t)
+
+    # a call that already happened -> call log (note + follow-up)
+    if hit and re.search(r"صحبت کردم|حرف زدم|زنگ زدم|تماس گرفتم|تلفنی|جلسه داشتم|دیدمش|ملاقات کردم|باهاش|باهاشون|بهش گفتم|گفت", t):
+        return "تماس " + t
 
     # follow-up: "فردا به حسین زنگ بزن برای بازدید"
     if hit and dword and re.search(r"زنگ|تماس|پیگیری|یادم|یادآوری|پیام|جلسه|بازدید|ملاقات|کار|برو|ببین|هماهنگ", t):

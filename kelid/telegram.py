@@ -169,6 +169,7 @@ HELP = ("دستورها (با یا بدون /):\n"
         "• عکس یا PDF آگهی را بفرست — ملک خودکار ثبت می‌شود\n"
         "• جمله‌های معمولی هم می‌فهمم، بدون نیاز به هوش مصنوعی: «کارهای امروز چیه؟»، «فردا به حسین زنگ بزنم»، "
         "متن آگهی (متراژ + قیمت) → ثبت ملک\n"
+        "• بعد از هر تماس: «با حسین صحبت کردم، بودجه‌اش ۱۴ میلیارد شد، پس‌فردا بازدید» — یادداشت و پیگیری خودکار\n"
         "• گزارش — خلاصهٔ ۳۰ روز اخیر\n"
         "• ثبت ملک فروش آپارتمان ۹۰ متر منطقه ۳ بلوار نخل ۸ میلیارد — ثبت ملک از متن\n"
         "• ثبت مشتری حسین مرادی 09121234567 خرید ۱۰ میلیارد نخل — ثبت مشتری")
@@ -206,6 +207,47 @@ def save_listing(db, d, fallback_title=""):
     hits = [c["name"] for sc, _, c in clients_for_property(db, db.one("SELECT * FROM properties WHERE id=?", pid), 3) if sc >= 50]
     out = f"✅ ملک ثبت شد (#{pid}): {d['title']}\n{KINDS[d['kind']]} · {fa(int(d['m2']))} متر · {money(d['price'])}"
     return out + ("\n🎯 مناسب: " + "، ".join(hits) if hits else "")
+
+
+def call_log(db, ai, text):
+    """After a phone call: «با حسین صحبت کردم، ۱۴ میلیارد بودجه داره، پس‌فردا بازدید» ->
+    note on the client, budget updated if said, follow-up created if a time was mentioned."""
+    from .nlu import _client_in, _day
+    hit = _client_in(db, text)
+    if not hit:
+        return "نام مشتری را در جمله نیافتم. مثلاً: تماس حسین ۱۴ میلیارد بودجه داره، پس‌فردا بازدید"
+    c = hit[0]
+    summary, budget, days, ftext = text.strip(), 0, None, ""
+    if ai and ai.online():
+        try:
+            system = ("جملهٔ یک بنگاه‌دار دربارهٔ تماسش با مشتری است. فقط یک JSON بده با کلیدها: summary (خلاصهٔ کوتاه فارسی از نتیجهٔ تماس), "
+                      "budget (بودجهٔ جدید به تومان اگر گفته شد وگرنه 0؛ «۱۴ میلیارد» یعنی 14000000000), followup_days (چند روز دیگر باید پیگیری شود؛ "
+                      "امروز 0، فردا 1، پس‌فردا 2؛ اگر زمانی نگفت -1), followup_text (متن کوتاه پیگیری یا خالی). چیزی از خودت اضافه نکن.")
+            data = json.loads(ai.chat(system, text, json_mode=True, temperature=0))
+            summary = str(data.get("summary") or summary).strip()
+            budget = int(float(data.get("budget") or 0))
+            fd = int(float(data.get("followup_days", -1)))
+            days = fd if fd >= 0 else None
+            ftext = str(data.get("followup_text") or "").strip()
+        except Exception:  # noqa: BLE001
+            pass
+    if days is None and not (ai and ai.online()):
+        w, canon = _day(text)
+        if w:
+            days = {"امروز": 0, "فردا": 1, "پس‌فردا": 2}.get(canon) if not canon.isdigit() else int(canon)
+        from .ai import parse_listing_offline
+        budget = parse_listing_offline(text)["price"] or 0
+    stamp = jalali_long(now())
+    note = ((c["note"] or "") + f"\n📞 {stamp}: {summary}").strip()
+    db.x("UPDATE clients SET note=? WHERE id=?", note, c["id"])
+    out = [f"✅ ثبت شد برای {c['name']}", f"📝 {summary}"]
+    if budget and budget != c["budget"]:
+        db.x("UPDATE clients SET budget=? WHERE id=?", budget, c["id"])
+        out.append(f"💰 بودجه به‌روز شد: {money(budget)}")
+    if days is not None:
+        fid = db.add_followup(c["id"], ftext or "پیگیری بعد از تماس", days)
+        out.append(f"⏰ پیگیری (#{fid}): {ftext or 'پیگیری بعد از تماس'} — {jalali_long(now() + timedelta(days=days))}")
+    return "\n".join(out)
 
 
 def summary_text(db, days=30):
@@ -255,6 +297,10 @@ def handle_command(db, text, ai=None):
             hits = [f"{p['title']} ({fa(sc)}٪)" for sc, _, p in props_for_client(db, db.one("SELECT * FROM clients WHERE id=?", cid), 3) if sc >= 50]
             return out + ("\n🏠 ملک‌های مناسب: " + "، ".join(hits) if hits else "")
         return "این‌طوری بنویس: ثبت ملک ... یا ثبت مشتری ..."
+    if cmd == "تماس":
+        if not rest:
+            return "بنویس: تماس حسین ۱۴ میلیارد بودجه داره، پس‌فردا بازدید"
+        return call_log(db, ai, rest)
     if cmd in ("گزارش", "report"):
         return summary_text(db)
     if cmd in ("امروز", "today"):
@@ -327,7 +373,7 @@ def handle_command(db, text, ai=None):
     return "متوجه نشدم 🤔\n\n" + HELP
 
 
-WRITE_CMDS = ("ثبت", "پیگیری", "انجام")
+WRITE_CMDS = ("ثبت", "پیگیری", "انجام", "تماس")
 
 
 def smart_text(db, ai, text, pending):
