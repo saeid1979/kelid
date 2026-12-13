@@ -88,6 +88,21 @@ class Telegram:
         except Exception as e:  # noqa: BLE001
             raise AIError(f"ارسال فایل نشد: {e}")
 
+    def send_photo(self, data, caption="", chat=None):
+        import uuid
+        b = uuid.uuid4().hex
+        parts = [("chat_id", chat or self._chat), ("caption", caption[:1000])]
+        body = b"".join(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in parts)
+        body += (f'--{b}\r\nContent-Disposition: form-data; name="photo"; filename="post.jpg"\r\n'
+                 f'Content-Type: image/jpeg\r\n\r\n').encode() + data + f"\r\n--{b}--\r\n".encode()
+        req = urllib.request.Request(f"https://api.telegram.org/bot{self._token}/sendPhoto", data=body,
+                                     headers={"Content-Type": f"multipart/form-data; boundary={b}", "User-Agent": "kelid/1.0"})
+        try:
+            with urllib.request.urlopen(req, timeout=90) as r:
+                return json.loads(r.read().decode())["ok"]
+        except Exception as e:  # noqa: BLE001
+            raise AIError(f"ارسال تصویر نشد: {e}")
+
     def updates(self, offset, timeout=25):
         return self._call("getUpdates", {"offset": offset, "timeout": timeout, "allowed_updates": json.dumps(["message"])})
 
@@ -171,6 +186,7 @@ HELP = ("دستورها (با یا بدون /):\n"
         "متن آگهی (متراژ + قیمت) → ثبت ملک\n"
         "• بعد از هر تماس: «با حسین صحبت کردم، بودجه‌اش ۱۴ میلیارد شد، پس‌فردا بازدید» — یادداشت و پیگیری خودکار\n"
         "• خریداران — فهرست مشتریانی که می‌خواهند بخرند (مستاجران هم همین‌طور)\n"
+        "• پست 5 — تصویر JPG آمادهٔ پست (مشخصات روی عکس) + متن تبلیغاتی ملک ۵، برای سایت و شبکه‌های اجتماعی\n"
         "• کارت 5 — کارت معرفی PDF ملک شمارهٔ ۵ (با عکس‌ها). عکس بفرست با کپشن «عکس ملک 5» تا به آن اضافه شود\n"
         "• گزارش — خلاصهٔ ۳۰ روز اخیر\n"
         "• ثبت ملک فروش آپارتمان ۹۰ متر منطقه ۳ بلوار نخل ۸ میلیارد — ثبت ملک از متن\n"
@@ -256,6 +272,18 @@ def call_log(db, ai, text):
         fid = db.add_followup(c["id"], ftext or "پیگیری بعد از تماس", days)
         out.append(f"⏰ پیگیری (#{fid}): {ftext or 'پیگیری بعد از تماس'} — {jalali_long(now() + timedelta(days=days))}")
     return "\n".join(out)
+
+
+def send_post(db, tg, ai, pid):
+    """«پست 5» -> social-media picture (JPG) + caption of property 5."""
+    if not tg:
+        return "فرستادن تصویر فقط از خود ربات ممکن است."
+    if not db.one("SELECT id FROM properties WHERE id=?", pid):
+        return f"ملکی با شمارهٔ {fa(pid)} نیست."
+    from . import post
+    tg.send_photo(post.jpg_bytes(post.post_image(db, pid)), "")
+    tg.send(post.caption(db, ai, pid))
+    return "🖼️ تصویر پست و متن آماده فرستاده شد. می‌توانی هر دو را در سایت یا شبکه‌های اجتماعی بگذاری."
 
 
 def send_card(db, tg, pid):
@@ -421,6 +449,9 @@ def smart_text(db, ai, text, pending, tg=None):
     then by the AI if one is set up. Changes made from a guessed command wait for a yes (except pasted ads)."""
     from .nlu import rule_command, normalize_command, KNOWN
     import re
+    mp = re.match(r"^/?(?:پست|تصویر پست|محتوا)\s*(?:ملک)?\s*#?\s*(\d+)\s*$", ascii_digits(text.strip()))
+    if mp:
+        return send_post(db, tg, ai, int(mp.group(1)))
     m = re.match(r"^/?(?:کارت|کارت معرفی)\s*(?:ملک)?\s*#?\s*(\d+)\s*$", ascii_digits(text.strip()))
     if m:
         return send_card(db, tg, int(m.group(1)))
@@ -583,6 +614,13 @@ class BotListener:
                     reply = f"خطا: {e}"
                 try:
                     self.tg.send(reply, chat=owner)
+                except Exception:  # noqa: BLE001
+                    pass
+                try:  # a property was just registered -> also send its ready-made post picture
+                    import re as _re
+                    mm = _re.search(r"ملک ثبت شد \(#(\d+)\)", reply or "")
+                    if mm and (db.get("auto_post") or "1") == "1":
+                        send_post(db, self.tg, self.ai, int(mm.group(1)))
                 except Exception:  # noqa: BLE001
                     pass
             db.put("tg_offset", offset)

@@ -7,7 +7,7 @@ from ..db import KINDS, STALE_LISTING_DAYS
 from ..util import fa, fa_number, money, parse_int, days_since
 from ..widgets import card, label, kind_pill, cell, Pill, NumberEdit
 from .ai_tools import ImportDialog, ad_dialog
-from .photos import PhotosDialog
+from .photos import PhotosDialog, PostDialog
 from .. import io_tools
 
 
@@ -250,5 +250,11 @@ class Listings(QWidget):
             box.exec()
             if box.clickedButton() is not keep:
                 return
-        self.db.add_property(*v)
+        pid = self.db.add_property(*v)
         self.refresh()
+        if hasattr(self.db, "pfiles") and QMessageBox.question(
+                self, "تصویر پست", "ملک ثبت شد. تصویر آمادهٔ پست و متن تبلیغاتی ساخته شود؟\n(برای سایت و ارسال به مشتری؛ عکس‌ها را بعداً هم می‌توانی اضافه کنی)") == QMessageBox.Yes:
+            if not self.db.get("agency_name"):
+                PhotosDialog(self.db, pid, self)._ask_agency()
+            PostDialog(self.db, pid, self).exec()
+            self.refresh()
