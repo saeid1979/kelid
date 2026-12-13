@@ -10,7 +10,7 @@ import threading
 import time
 
 from .util import now, jalali_long, fa, money, days_since, ascii_digits, normalize_text
-from .db import KINDS, STAGES
+from .db import KINDS, CLIENT_KINDS, STAGES
 from .match import props_for_client, clients_for_property
 
 
@@ -170,6 +170,7 @@ HELP = ("دستورها (با یا بدون /):\n"
         "• جمله‌های معمولی هم می‌فهمم، بدون نیاز به هوش مصنوعی: «کارهای امروز چیه؟»، «فردا به حسین زنگ بزنم»، "
         "متن آگهی (متراژ + قیمت) → ثبت ملک\n"
         "• بعد از هر تماس: «با حسین صحبت کردم، بودجه‌اش ۱۴ میلیارد شد، پس‌فردا بازدید» — یادداشت و پیگیری خودکار\n"
+        "• خریداران — فهرست مشتریانی که می‌خواهند بخرند (مستاجران هم همین‌طور)\n"
         "• گزارش — خلاصهٔ ۳۰ روز اخیر\n"
         "• ثبت ملک فروش آپارتمان ۹۰ متر منطقه ۳ بلوار نخل ۸ میلیارد — ثبت ملک از متن\n"
         "• ثبت مشتری حسین مرادی 09121234567 خرید ۱۰ میلیارد نخل — ثبت مشتری")
@@ -297,6 +298,18 @@ def handle_command(db, text, ai=None):
             hits = [f"{p['title']} ({fa(sc)}٪)" for sc, _, p in props_for_client(db, db.one("SELECT * FROM clients WHERE id=?", cid), 3) if sc >= 50]
             return out + ("\n🏠 ملک‌های مناسب: " + "، ".join(hits) if hits else "")
         return "این‌طوری بنویس: ثبت ملک ... یا ثبت مشتری ..."
+    if cmd in ("خریداران", "خریدارها", "خریدار", "مستاجران", "مستأجران", "سازندگان"):
+        kind = {"مستاجران": "rent", "مستأجران": "rent"}.get(cmd, "sale")
+        rows = [c for c in db.clients(rest) if c["kind"] == kind]
+        if not rows:
+            return "کسی در این فهرست نیست."
+        title = "🛒 خریداران" if kind == "sale" else "🔑 مستأجران"
+        lines = [f"{title} ({fa(len(rows))} نفر)"]
+        for c in rows[:25]:
+            best = props_for_client(db, c, 1)
+            fit = f" — 🎯 {best[0][2]['title']}" if best and best[0][0] >= 50 else ""
+            lines.append(f"• {c['name']} · بودجه {money(c['budget'])}{fit}")
+        return "\n".join(lines)
     if cmd == "تماس":
         if not rest:
             return "بنویس: تماس حسین ۱۴ میلیارد بودجه داره، پس‌فردا بازدید"
@@ -311,7 +324,7 @@ def handle_command(db, text, ai=None):
         c, err = _pick(db, rest)
         if err:
             return err
-        out = [f"👤 {c['name']}", f"📞 {c['phone'] or '—'} · {KINDS[c['kind']]} · بودجه {money(c['budget'])}"]
+        out = [f"👤 {c['name']}", f"📞 {c['phone'] or '—'} · {CLIENT_KINDS[c['kind']]} · بودجه {money(c['budget'])}"]
         if c["note"]:
             out.append(c["note"])
         for f in db.followups(c["id"], include_done=False):

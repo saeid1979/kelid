@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from .util import ago, now, normalize_text, days_since
 
 KINDS = {"sale": "فروش", "rent": "اجاره", "build": "ساخت", "join": "مشارکت"}
+CLIENT_KINDS = {"sale": "خرید", "rent": "اجاره (مستأجر)", "build": "ساخت", "join": "مشارکت"}  # what a client wants
 STAGES = ["سرنخ جدید", "بازدید", "مذاکره", "قرارداد"]
 STALE_LISTING_DAYS = 14
 STUCK_DEAL_DAYS = 7

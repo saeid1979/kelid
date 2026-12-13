@@ -12,6 +12,7 @@ from .util import ascii_digits, fa, fa_number, money, parse_int, jalali_long, no
 
 COLS = ["عنوان", "نوع", "منطقه", "متراژ", "قیمت", "مشاور", "نشانی", "طبقه", "پلاک"]
 KIND_BY_NAME = {v: k for k, v in KINDS.items()}
+KIND_BY_NAME.update({"خرید": "sale"})
 
 
 def backup(db_path, keep=10):

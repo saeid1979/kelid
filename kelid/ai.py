@@ -7,7 +7,7 @@ import urllib.error
 
 from PySide6.QtCore import QThread, Signal
 
-from .db import KINDS
+from .db import KINDS, CLIENT_KINDS
 from .util import ascii_digits, fa, fa_number, money
 
 DEFAULT_BASE = "https://api.groq.com/openai/v1"
@@ -326,7 +326,7 @@ class AI:
         lines = "\n".join("- " + describe_property(p) for p in props) or "(ملک مناسبی ثبت نشده)"
         system = ("تو مشاور املاک مؤدب و حرفه‌ای هستی. یک پیام کوتاه تلگرام/واتساپ به فارسی برای مشتری بنویس که "
                   "ملک‌های داده‌شده را معرفی و برای بازدید دعوت کند. فقط از اطلاعات داده‌شده استفاده کن و چیزی اختراع نکن.")
-        user = f"مشتری: {client['name']}\nنیاز: {KINDS[client['kind']]}\nتوضیح نیاز: {client['note'] or ''}\nملک‌ها:\n{lines}"
+        user = f"مشتری: {client['name']}\nنیاز: {CLIENT_KINDS[client['kind']]}\nتوضیح نیاز: {client['note'] or ''}\nملک‌ها:\n{lines}"
         try:
             return self.chat(system, user), True
         except AIError:
@@ -377,7 +377,7 @@ def ad_offline(p):
 
 def message_offline(client, props):
     out = [f"سلام {client['name']} عزیز، وقت شما بخیر.",
-           f"با توجه به نیازتان ({KINDS[client['kind']]}) این موارد را پیدا کرده‌ام:"]
+           f"با توجه به نیازتان ({CLIENT_KINDS[client['kind']]}) این موارد را پیدا کرده‌ام:"]
     for p in props:
         out.append("• " + describe_property(p))
     if not props:
