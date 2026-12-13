@@ -116,6 +116,58 @@ class AI:
     def test(self):
         return self.chat("Reply with the single word: ok", "ping", temperature=0)
 
+    # ---- voice ----
+    def transcribe(self, data, mime="audio/ogg"):
+        """Speech (Telegram voice note) -> Persian text. Gemini via its native API, others via /audio/transcriptions."""
+        import base64, uuid
+        if not self.key:
+            raise AIError("برای پیام صوتی، کلید هوش مصنوعی لازم است")
+        if "generativelanguage.googleapis.com" in self.base:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
+            body = {"contents": [{"parts": [
+                {"text": "این پیام صوتی فارسی است. فقط متن دقیق گفته‌شده را بنویس، بدون هیچ توضیح اضافه."},
+                {"inline_data": {"mime_type": mime, "data": base64.b64encode(data).decode()}}]}]}
+            req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={
+                "Content-Type": "application/json", "x-goog-api-key": self.key, "User-Agent": "kelid/1.0"})
+            out = self._send(req, 90)
+            try:
+                return out["candidates"][0]["content"]["parts"][0]["text"].strip()
+            except (KeyError, IndexError, TypeError):
+                raise AIError("پیام صوتی خوانده نشد")
+        model = "whisper-large-v3" if "groq" in self.base else "whisper-1"
+        b = uuid.uuid4().hex
+        fields = [("model", model), ("language", "fa")]
+        body = b"".join(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in fields)
+        body += (f'--{b}\r\nContent-Disposition: form-data; name="file"; filename="voice.ogg"\r\n'
+                 f'Content-Type: {mime}\r\n\r\n').encode() + data + f"\r\n--{b}--\r\n".encode()
+        req = urllib.request.Request(self.base + "/audio/transcriptions", data=body, headers={
+            "Content-Type": f"multipart/form-data; boundary={b}", "Authorization": "Bearer " + self.key, "User-Agent": "kelid/1.0"})
+        return (self._send(req, 90).get("text") or "").strip()
+
+    def _send(self, req, timeout):
+        import time
+        for attempt in range(4):
+            try:
+                with urllib.request.urlopen(req, timeout=timeout) as r:
+                    return json.loads(r.read().decode("utf-8"))
+            except urllib.error.HTTPError as e:
+                if e.code in (429, 500, 502, 503, 504) and attempt < 3:
+                    time.sleep((3, 8, 15)[attempt]); continue
+                if e.code in (429, 503):
+                    raise AIError("سرویس هوش مصنوعی الان شلوغ است؛ چند دقیقه بعد دوباره امتحان کن.")
+                raise AIError(f"خطای سرویس ({e.code}): {e.read().decode('utf-8', 'ignore')[:200]}")
+            except Exception as e:  # noqa: BLE001
+                raise AIError(f"اتصال برقرار نشد: {e}")
+
+    def to_command(self, spoken, today):
+        """Spoken sentence -> exactly one bot command line (or 'none')."""
+        system = (f"امروز {today} است. جملهٔ کاربر (بنگاه‌دار) را به دقیقاً یکی از این دستورها تبدیل کن و فقط همان یک خط را بنویس:\n"
+                  "امروز\nمشتری <نام>\nملک <کلمه>\nپیگیری <نام مشتری> <امروز|فردا|پس‌فردا|تعداد روز> <متن پیگیری>\n"
+                  "ثبت مشتری <نام> <تلفن اگر گفته شد> <خرید یا اجاره> <بودجه مثل ۱۰ میلیارد> <توضیح>\n"
+                  "ثبت ملک <مشخصات ملک شامل نوع معامله، متراژ، منطقه، آدرس، قیمت>\nگزارش\nپیشنهاد\nپیام <نام مشتری>\n"
+                  "اگر هیچ‌کدام نبود فقط بنویس: none. اعداد را با رقم بنویس. چیزی از خودت اضافه نکن.")
+        return self.chat(system, spoken, temperature=0).strip().splitlines()[0].strip()
+
     # ---- 1) text -> property ----
     def parse_file(self, path):
         """Photo or PDF of an ad -> listing fields. Photos need an online AI with vision."""

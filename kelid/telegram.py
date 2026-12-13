@@ -165,6 +165,7 @@ HELP = ("دستورها (با یا بدون /):\n"
         "• انجام 12 — انجام‌شدن پیگیری شمارهٔ ۱۲\n"
         "• پیشنهاد — ملک‌های مناسب هر مشتری\n"
         "• پیام حسین — پیش‌نویس پیام برای مشتری\n"
+        "• پیام صوتی بفرست: «فردا به آقای رضایی زنگ بزنم» — فهمیده و بعد از تأیید تو اجرا می‌شود\n"
         "• عکس یا PDF آگهی را بفرست — ملک خودکار ثبت می‌شود\n"
         "• گزارش — خلاصهٔ ۳۰ روز اخیر\n"
         "• ثبت ملک فروش آپارتمان ۹۰ متر منطقه ۳ بلوار نخل ۸ میلیارد — ثبت ملک از متن\n"
@@ -318,6 +319,29 @@ def handle_command(db, text, ai=None):
     return "متوجه نشدم 🤔\n\n" + HELP
 
 
+WRITE_CMDS = ("ثبت", "پیگیری", "انجام")
+
+
+def handle_voice(db, tg, ai, m, pending):
+    """Voice note -> text -> command. Commands that change data wait for a yes."""
+    if not ai or not ai.online():
+        return "برای پیام صوتی، کلید هوش مصنوعی باید تنظیم باشد."
+    v = m.get("voice") or m.get("audio")
+    data, _ = tg.download(v["file_id"])
+    text = ai.transcribe(data, v.get("mime_type") or "audio/ogg")
+    if not text:
+        return "چیزی از پیام صوتی نفهمیدم؛ دوباره بگو."
+    cmd = ai.to_command(text, jalali_long(now()))
+    head = f"🎙️ «{text}»"
+    if cmd.lower() == "none" or not cmd:
+        return head + "\n\nدستوری از آن نفهمیدم. با نوشتن «کمک» دستورها را ببین."
+    first = ascii_digits(cmd).lstrip("/").split(" ")[0]
+    if first in WRITE_CMDS:
+        pending["cmd"] = cmd
+        return f"{head}\n\n📝 این را اجرا کنم؟\n{cmd}\n\nبنویس «بله» یا «خیر»."
+    return head + "\n\n" + handle_command(db, cmd, ai)
+
+
 def handle_file(db, tg, ai, m):
     """Photo / PDF of an ad sent to the bot -> new property."""
     import tempfile, os
@@ -374,6 +398,7 @@ class BotListener:
         owner = self.tg.chat
         offset = int(db.get("tg_offset") or 0)
         first = offset == 0
+        pending = {}
         while not self._stop.is_set():
             try:
                 ups = self.tg.updates(offset, 0 if first else 25)
@@ -390,6 +415,12 @@ class BotListener:
                 try:
                     if m.get("photo") or m.get("document"):
                         reply = handle_file(db, self.tg, self.ai, m)
+                    elif m.get("voice") or m.get("audio"):
+                        reply = handle_voice(db, self.tg, self.ai, m, pending)
+                    elif m.get("text") and pending.get("cmd") and m["text"].strip() in ("بله", "آره", "اجرا", "باشه", "بلی"):
+                        reply = handle_command(db, pending.pop("cmd"), self.ai)
+                    elif m.get("text") and pending.get("cmd") and m["text"].strip() in ("خیر", "نه", "لغو"):
+                        pending.clear(); reply = "لغو شد."
                     elif m.get("text"):
                         reply = handle_command(db, m["text"], self.ai)
                     else:
