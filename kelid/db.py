@@ -15,6 +15,8 @@ CREATE TABLE IF NOT EXISTS properties(
   id INTEGER PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL, area TEXT, m2 REAL, price INTEGER,
   agent TEXT, address TEXT, floor TEXT, plate TEXT, status TEXT DEFAULT 'active',
   created_at TEXT, updated_at TEXT, dup_key TEXT);
+CREATE TABLE IF NOT EXISTS property_files(
+  id INTEGER PRIMARY KEY, property_id INTEGER, name TEXT, path TEXT, kind TEXT, created_at TEXT);
 CREATE TABLE IF NOT EXISTS deals(
   id INTEGER PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL, stage INTEGER DEFAULT 0, value INTEGER,
   client TEXT, agent TEXT, stage_since TEXT);
@@ -73,6 +75,26 @@ class DB:
 
     def put(self, k, v):
         self.x("INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", k, str(v))
+
+    # ---- property files (photos, documents) ----
+    def pfiles(self, pid):
+        return self.q("SELECT * FROM property_files WHERE property_id=? ORDER BY id", pid)
+
+    def pfile_count(self, pid):
+        return self.one("SELECT COUNT(*) c FROM property_files WHERE property_id=? AND kind='image'", pid)["c"]
+
+    def add_pfile(self, pid, name, path, kind):
+        return self.x("INSERT INTO property_files(property_id,name,path,kind,created_at) VALUES(?,?,?,?,?)",
+                      pid, name, str(path), kind, now().isoformat())
+
+    def del_pfile(self, fid):
+        r = self.one("SELECT * FROM property_files WHERE id=?", fid)
+        if r:
+            try:
+                Path(r["path"]).unlink()
+            except OSError:
+                pass
+            self.x("DELETE FROM property_files WHERE id=?", fid)
 
     # ---- properties ----
     @staticmethod

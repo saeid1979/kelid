@@ -171,6 +171,7 @@ HELP = ("دستورها (با یا بدون /):\n"
         "متن آگهی (متراژ + قیمت) → ثبت ملک\n"
         "• بعد از هر تماس: «با حسین صحبت کردم، بودجه‌اش ۱۴ میلیارد شد، پس‌فردا بازدید» — یادداشت و پیگیری خودکار\n"
         "• خریداران — فهرست مشتریانی که می‌خواهند بخرند (مستاجران هم همین‌طور)\n"
+        "• کارت 5 — کارت معرفی PDF ملک شمارهٔ ۵ (با عکس‌ها). عکس بفرست با کپشن «عکس ملک 5» تا به آن اضافه شود\n"
         "• گزارش — خلاصهٔ ۳۰ روز اخیر\n"
         "• ثبت ملک فروش آپارتمان ۹۰ متر منطقه ۳ بلوار نخل ۸ میلیارد — ثبت ملک از متن\n"
         "• ثبت مشتری حسین مرادی 09121234567 خرید ۱۰ میلیارد نخل — ثبت مشتری")
@@ -191,7 +192,7 @@ def _pick(db, name):
     return found[0], None
 
 
-def save_listing(db, d, fallback_title=""):
+def save_listing(db, d, fallback_title="", photo=None):
     if not (d["m2"] or d["price"] or d["address"]):
         return "اطلاعات کافی پیدا نکردم؛ متراژ، قیمت یا آدرس باید در آگهی باشد."
     dup = db.find_duplicates(d["address"], d["m2"], d["floor"], d["plate"])
@@ -205,6 +206,12 @@ def save_listing(db, d, fallback_title=""):
                           d["agent"], d["address"], d["floor"], d["plate"])
     from .alerts import skip
     skip(db, "p", pid)
+    if photo:
+        try:
+            from . import files
+            files.add_bytes(db, pid, photo)
+        except Exception:  # noqa: BLE001
+            pass
     hits = [c["name"] for sc, _, c in clients_for_property(db, db.one("SELECT * FROM properties WHERE id=?", pid), 3) if sc >= 50]
     out = f"✅ ملک ثبت شد (#{pid}): {d['title']}\n{KINDS[d['kind']]} · {fa(int(d['m2']))} متر · {money(d['price'])}"
     return out + ("\n🎯 مناسب: " + "، ".join(hits) if hits else "")
@@ -249,6 +256,26 @@ def call_log(db, ai, text):
         fid = db.add_followup(c["id"], ftext or "پیگیری بعد از تماس", days)
         out.append(f"⏰ پیگیری (#{fid}): {ftext or 'پیگیری بعد از تماس'} — {jalali_long(now() + timedelta(days=days))}")
     return "\n".join(out)
+
+
+def send_card(db, tg, pid):
+    """«کارت 5» -> PDF presentation card of property 5, sent to the chat."""
+    import tempfile
+    from pathlib import Path
+    if not tg:
+        return "فرستادن کارت فقط از خود ربات ممکن است."
+    p = db.one("SELECT * FROM properties WHERE id=?", pid)
+    if not p:
+        return f"ملکی با شمارهٔ {fa(pid)} نیست."
+    from .reports import property_card_pdf
+    out = Path(tempfile.mkdtemp()) / f"ملک {pid}.pdf"
+    property_card_pdf(db, pid, out)
+    tg.send_document(out, caption=p["title"])
+    try:
+        out.unlink(); out.parent.rmdir()
+    except OSError:
+        pass
+    return "📄 کارت معرفی فرستاده شد. عکس بیشتر اضافه کنی، عکس را با کپشن «عکس ملک " + fa(pid) + "» بفرست."
 
 
 def summary_text(db, days=30):
@@ -389,10 +416,14 @@ def handle_command(db, text, ai=None):
 WRITE_CMDS = ("ثبت", "پیگیری", "انجام", "تماس")
 
 
-def smart_text(db, ai, text, pending):
+def smart_text(db, ai, text, pending, tg=None):
     """Free-form text -> reply. Real commands run directly; everyday sentences are understood by rules first,
     then by the AI if one is set up. Changes made from a guessed command wait for a yes (except pasted ads)."""
     from .nlu import rule_command, normalize_command, KNOWN
+    import re
+    m = re.match(r"^/?(?:کارت|کارت معرفی)\s*(?:ملک)?\s*#?\s*(\d+)\s*$", ascii_digits(text.strip()))
+    if m:
+        return send_card(db, tg, int(m.group(1)))
     first = ascii_digits(text.strip()).lstrip("/").split(" ")[0].split("@")[0].lower()
     if first in KNOWN or not text.strip():
         fixed = normalize_command(text) if text.strip() else text
@@ -447,8 +478,6 @@ def handle_file(db, tg, ai, m):
     """Photo / PDF of an ad sent to the bot -> new property."""
     import tempfile, os
     from pathlib import Path
-    if not ai:
-        return "هوش مصنوعی فعال نیست."
     if m.get("photo"):
         sizes = m["photo"]  # Telegram sends several sizes; ~1280px is enough and much faster than the biggest
         pick = next((x for x in sizes if x.get("width", 0) >= 1000), sizes[-1])
@@ -460,6 +489,24 @@ def handle_file(db, tg, ai, m):
             return "فقط عکس یا PDF آگهی را می‌توانم بخوانم."
         fid = doc["file_id"]
     data, _ = tg.download(fid)
+    cap = (m.get("caption") or "").strip()
+    import re
+    att = re.match(r"^(?:عکس|تصویر|فایل)\s*(?:ملک)?\s*#?\s*(\d+)$", ascii_digits(cap))
+    is_img = name.lower().endswith((".jpg", ".jpeg", ".png", ".webp"))
+    if att:  # «عکس ملک 5» as the caption: just attach the picture to that property
+        pid = int(att.group(1))
+        prop = db.one("SELECT title FROM properties WHERE id=?", pid)
+        if not prop:
+            return f"ملکی با شمارهٔ {fa(pid)} نیست."
+        from . import files
+        if is_img:
+            files.add_bytes(db, pid, data, name)
+        else:
+            tmpf = Path(tempfile.mkdtemp()) / Path(name).name
+            tmpf.write_bytes(data); files.add_path(db, pid, tmpf)
+        return f"📎 به «{prop['title']}» اضافه شد. کارت معرفی: «کارت {fa(pid)}»"
+    if not ai:
+        return "هوش مصنوعی فعال نیست. برای ثبت از عکس، سرویس هوش مصنوعی را در تنظیمات وصل کن."
     tmp = Path(tempfile.mkdtemp()) / Path(name).name
     tmp.write_bytes(data)
     try:
@@ -469,8 +516,7 @@ def handle_file(db, tg, ai, m):
             tmp.unlink(); tmp.parent.rmdir()
         except OSError:
             pass
-    cap = (m.get("caption") or "").strip()
-    return save_listing(db, d, cap)
+    return save_listing(db, d, cap, photo=data if is_img else None)
 
 
 class BotListener:
@@ -530,7 +576,7 @@ class BotListener:
                     elif m.get("text") and pending.get("cmd") and m["text"].strip() in ("خیر", "نه", "لغو"):
                         pending.clear(); reply = "لغو شد."
                     elif m.get("text"):
-                        reply = smart_text(db, self.ai, m["text"], pending)
+                        reply = smart_text(db, self.ai, m["text"], pending, self.tg)
                     else:
                         continue
                 except Exception as e:  # noqa: BLE001

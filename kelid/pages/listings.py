@@ -7,6 +7,7 @@ from ..db import KINDS, STALE_LISTING_DAYS
 from ..util import fa, fa_number, money, parse_int, days_since
 from ..widgets import card, label, kind_pill, cell, Pill, NumberEdit
 from .ai_tools import ImportDialog, ad_dialog
+from .photos import PhotosDialog
 from .. import io_tools
 
 
@@ -129,7 +130,7 @@ class Listings(QWidget):
         hh = self.table.horizontalHeader()
         hh.setSectionResizeMode(QHeaderView.Fixed)
         hh.setSectionResizeMode(0, QHeaderView.Stretch)
-        for col, wd in {1: 100, 2: 100, 3: 100, 4: 170, 5: 120, 6: 130, 7: 290}.items():
+        for col, wd in {1: 100, 2: 100, 3: 100, 4: 170, 5: 120, 6: 130, 7: 400}.items():
             self.table.setColumnWidth(col, wd)
         lay.addWidget(self.table)
         self.count = label("", "muted")
@@ -167,6 +168,12 @@ class Listings(QWidget):
             ba.setObjectName("small")
             ba.clicked.connect(lambda _=False, pid=r["id"]: self.ad(pid))
             h.addWidget(ba)
+            if hasattr(self.db, "pfiles"):
+                n = self.db.pfile_count(r["id"])
+                bp = QPushButton("عکس‌ها" + (f" ({fa(n)})" if n else ""))
+                bp.setObjectName("small")
+                bp.clicked.connect(lambda _=False, pid=r["id"]: self.photos(pid))
+                h.addWidget(bp)
             if r["status"] == "active":
                 b1 = QPushButton("تأیید به‌روز")
                 b1.setObjectName("small")
@@ -185,6 +192,10 @@ class Listings(QWidget):
 
     def _act(self, fn, *args):
         fn(*args)
+        self.refresh()
+
+    def photos(self, pid):
+        PhotosDialog(self.db, pid, self).exec()
         self.refresh()
 
     def ad(self, pid):

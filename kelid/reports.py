@@ -187,3 +187,48 @@ def contract_pdf(db, deal_id, path):
     doc.setDefaultFont(QFont("Vazirmatn", 11))
     doc.setHtml(html)
     _write(doc, path)
+
+
+# ---------- property card ----------
+def property_card_pdf(db, pid, path):
+    """One-page presentation of a property with photos, for sending to customers."""
+    p = db.one("SELECT * FROM properties WHERE id=?", pid)
+    if not p:
+        raise ValueError("ملک پیدا نشد")
+    doc = QTextDocument()
+    doc.setDefaultFont(QFont("Vazirmatn", 10))
+    photos = []
+    for f in db.pfiles(pid):
+        if f["kind"] == "image":
+            img = QImage(f["path"])
+            if not img.isNull():
+                photos.append(img.scaledToWidth(900, Qt.SmoothTransformation) if img.width() > 900 else img)
+    imgs = ""
+    if photos:
+        doc.addResource(QTextDocument.ImageResource, QUrl("main"), photos[0])
+        imgs = "<p align='center'><img src='main' width='440'/></p>"
+        small = ""
+        for i, im in enumerate(photos[1:4], 1):
+            doc.addResource(QTextDocument.ImageResource, QUrl(f"s{i}"), im)
+            small += f"<td align='center'><img src='s{i}' width='135'/></td>"
+        if small:
+            imgs += f"<table width='100%'><tr>{small}</tr></table>"
+    agency = db.get("agency_name") or "بنگاه املاک"
+    aphone = db.get("agency_phone") or ""
+    rows = [["نوع", KINDS[p["kind"]]], ["متراژ", fa(int(p["m2"] or 0)) + " متر"], ["قیمت یا ارزش", money(p["price"])]]
+    for lab, v in (("منطقه", p["area"]), ("طبقه", p["floor"]), ("نشانی", p["address"])):
+        if v:
+            rows.append([lab, v])
+    spec = "".join(f"<tr><td style='padding:7px;border-bottom:1px solid {LINE};color:{MUTED}' width='30%'>{a}</td>"
+                   f"<td style='padding:7px;border-bottom:1px solid {LINE}'><b>{b}</b></td></tr>" for a, b in rows)
+    contact = " · ".join(x for x in (p["agent"] and f"مشاور: {p['agent']}", aphone and f"تلفن: {aphone}") if x)
+    html = f"""<html><body dir='rtl' style='font-family:Vazirmatn; color:{INK}'>
+<table width='100%'><tr><td style='background:{TEAL};color:white;padding:12px'><span style='font-size:16pt'><b>{agency}</b></span></td></tr></table>
+<h1 style='color:{TEAL}'>{p['title']}</h1>
+{imgs}
+<table width='100%' cellspacing='0' style='margin-top:10px'>{spec}</table>
+<p style='color:{MUTED};margin-top:14px'>{contact}</p>
+<p style='color:{MUTED};font-size:8pt'>تاریخ: {jalali_long(now())} · کد ملک {fa(p['id'])}</p>
+</body></html>"""
+    doc.setHtml(html)
+    _write(doc, path)

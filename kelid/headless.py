@@ -31,6 +31,14 @@ def run_bot():
     from .util import now
     if running():
         return 0
+    try:  # PDF cards need Qt's font system, but no window
+        from PySide6.QtGui import QGuiApplication
+        from .app import load_fonts
+        global _qapp
+        _qapp = QGuiApplication.instance() or QGuiApplication([])
+        load_fonts()
+    except Exception:  # noqa: BLE001
+        pass
     STOP.unlink(missing_ok=True)
     db = DB(default_path())
     tg, ai = Telegram(db), AI(db)
