@@ -416,6 +416,12 @@ def parse_listing_offline(text):
             out["price"] = int(_num(m.group(1)) * _UNITS[m.group(2)])
         except ValueError:
             pass
+    m = re.search(r"(?:متری|هر\s*متر(?:\s*مربع)?)\s*[:：]?\s*([\d٫\.]+)\s*(میلیارد|میلیون|هزار)", t)
+    if m and out["m2"]:  # price per metre -> total price
+        try:
+            out["price"] = int(_num(m.group(1)) * _UNITS[m.group(2)] * out["m2"])
+        except ValueError:
+            pass
     m = re.search(r"منطقه\s*(\d+)", t)
     if m:
         out["area"] = "منطقه " + fa(m.group(1))

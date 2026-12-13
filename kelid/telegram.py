@@ -167,6 +167,8 @@ HELP = ("دستورها (با یا بدون /):\n"
         "• پیام حسین — پیش‌نویس پیام برای مشتری\n"
         "• پیام صوتی بفرست: «فردا به آقای رضایی زنگ بزنم» — فهمیده و بعد از تأیید تو اجرا می‌شود\n"
         "• عکس یا PDF آگهی را بفرست — ملک خودکار ثبت می‌شود\n"
+        "• جمله‌های معمولی هم می‌فهمم، بدون نیاز به هوش مصنوعی: «کارهای امروز چیه؟»، «فردا به حسین زنگ بزنم»، "
+        "متن آگهی (متراژ + قیمت) → ثبت ملک\n"
         "• گزارش — خلاصهٔ ۳۰ روز اخیر\n"
         "• ثبت ملک فروش آپارتمان ۹۰ متر منطقه ۳ بلوار نخل ۸ میلیارد — ثبت ملک از متن\n"
         "• ثبت مشتری حسین مرادی 09121234567 خرید ۱۰ میلیارد نخل — ثبت مشتری")
@@ -322,6 +324,35 @@ def handle_command(db, text, ai=None):
 WRITE_CMDS = ("ثبت", "پیگیری", "انجام")
 
 
+def smart_text(db, ai, text, pending):
+    """Free-form text -> reply. Real commands run directly; everyday sentences are understood by rules first,
+    then by the AI if one is set up. Changes made from a guessed command wait for a yes (except pasted ads)."""
+    from .nlu import rule_command, normalize_command, KNOWN
+    first = ascii_digits(text.strip()).lstrip("/").split(" ")[0].split("@")[0].lower()
+    if first in KNOWN or not text.strip():
+        fixed = normalize_command(text) if text.strip() else text
+        if fixed.startswith("ثبت مشتری") and not text.strip().lstrip("/").startswith("ثبت"):
+            pending["cmd"] = fixed
+            return f"📝 این را اجرا کنم؟\n{fixed}\n\nبنویس «بله» یا «خیر»."
+        return handle_command(db, fixed, ai)
+    cmd = rule_command(db, text)
+    via_ai = False
+    if not cmd and ai and ai.online():
+        try:
+            guess = ai.to_command(text, jalali_long(now()))
+            if guess and guess.lower() != "none":
+                cmd, via_ai = guess, True
+        except Exception:  # noqa: BLE001
+            pass
+    if not cmd:
+        return handle_command(db, text, ai)
+    head = ascii_digits(cmd).lstrip("/").split(" ")[0]
+    if head in WRITE_CMDS and not cmd.startswith("ثبت ملک"):
+        pending["cmd"] = cmd
+        return f"📝 این را اجرا کنم؟\n{cmd}\n\nبنویس «بله» یا «خیر»."
+    return handle_command(db, cmd, ai)
+
+
 def handle_voice(db, tg, ai, m, pending):
     """Voice note -> text -> command. Commands that change data wait for a yes."""
     if not ai or not ai.online():
@@ -434,7 +465,7 @@ class BotListener:
                     elif m.get("text") and pending.get("cmd") and m["text"].strip() in ("خیر", "نه", "لغو"):
                         pending.clear(); reply = "لغو شد."
                     elif m.get("text"):
-                        reply = handle_command(db, m["text"], self.ai)
+                        reply = smart_text(db, self.ai, m["text"], pending)
                     else:
                         continue
                 except Exception as e:  # noqa: BLE001
