@@ -150,7 +150,7 @@ class MainWindow(QMainWindow):
         """Looks for a newer release on GitHub; asks before installing."""
         from . import updater
         from .ai import Task
-        repo = self.db.get("update_repo") or updater.DEFAULT_REPO
+        repo = updater.clean_repo(self.db.get("update_repo") or "") or updater.DEFAULT_REPO
         if manual and not repo:
             from PySide6.QtWidgets import QInputDialog
             repo, ok = QInputDialog.getText(self, "به‌روزرسانی", "آدرس مخزن GitHub (مثل saeid1979/kelid):")
