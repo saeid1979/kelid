@@ -1,0 +1,404 @@
+"""Telegram link: reminders and drafts are sent to the owner's own Telegram chat via his own bot."""
+import json
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta
+
+from .ai import AIError
+import threading
+import time
+
+from .util import now, jalali_long, fa, money, days_since, ascii_digits, normalize_text
+from .db import KINDS, STAGES
+from .match import props_for_client, clients_for_property
+
+
+class Telegram:
+    def __init__(self, db):
+        self.db = db
+        self.reload()
+
+    def reload(self):
+        """Read settings on the UI thread only."""
+        self._token = (self.db.get("tg_token") or "").strip()
+        self._chat = (self.db.get("tg_chat") or "").strip()
+
+    @property
+    def token(self):
+        return self._token
+
+    @property
+    def chat(self):
+        return self._chat
+
+    def ready(self):
+        return bool(self._token and self._chat)
+
+    def _call(self, method, params=None, token=None):
+        token = token or self._token
+        if not token:
+            raise AIError("توکن بات ثبت نشده است")
+        data = urllib.parse.urlencode(params or {}).encode("utf-8")
+        req = urllib.request.Request(f"https://api.telegram.org/bot{token}/{method}", data=data,
+                                     headers={"User-Agent": "kelid/1.0"})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                out = json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 404):
+                raise AIError("توکن بات درست نیست")
+            raise AIError(f"خطای تلگرام ({e.code})")
+        except Exception as e:  # noqa: BLE001
+            raise AIError(f"اتصال به تلگرام برقرار نشد: {e}")
+        if not out.get("ok"):
+            raise AIError(out.get("description", "خطای تلگرام"))
+        return out["result"]
+
+    def send(self, text, chat=None):
+        if not (chat or self._chat):
+            raise AIError("شناسهٔ گفتگو ثبت نشده است؛ اول به بات یک پیام بده و «پیدا کردن خودکار» را بزن")
+        text = text.strip() or "—"
+        for i in range(0, len(text), 4000):
+            self._call("sendMessage", {"chat_id": chat or self._chat, "text": text[i:i + 4000]})
+        return True
+
+    def download(self, file_id):
+        """Returns (bytes, remote_path) of a file sent to the bot."""
+        info = self._call("getFile", {"file_id": file_id})
+        url = f"https://api.telegram.org/file/bot{self._token}/{info['file_path']}"
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "kelid/1.0"}), timeout=60) as r:
+            return r.read(), info["file_path"]
+
+    def send_document(self, path, caption="", chat=None):
+        import uuid, mimetypes
+        from pathlib import Path
+        path = Path(path)
+        b = uuid.uuid4().hex
+        parts = [("chat_id", chat or self._chat), ("caption", caption)]
+        body = b"".join(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in parts)
+        body += (f'--{b}\r\nContent-Disposition: form-data; name="document"; filename="{path.name}"\r\n'
+                 f'Content-Type: {mimetypes.guess_type(path.name)[0] or "application/octet-stream"}\r\n\r\n').encode()
+        body += path.read_bytes() + f"\r\n--{b}--\r\n".encode()
+        req = urllib.request.Request(f"https://api.telegram.org/bot{self._token}/sendDocument", data=body,
+                                     headers={"Content-Type": f"multipart/form-data; boundary={b}", "User-Agent": "kelid/1.0"})
+        try:
+            with urllib.request.urlopen(req, timeout=90) as r:
+                return json.loads(r.read().decode())["ok"]
+        except Exception as e:  # noqa: BLE001
+            raise AIError(f"ارسال فایل نشد: {e}")
+
+    def updates(self, offset, timeout=25):
+        return self._call("getUpdates", {"offset": offset, "timeout": timeout, "allowed_updates": json.dumps(["message"])})
+
+    def find_chat(self, token=None):
+        """Latest chat that wrote to the bot."""
+        res = self._call("getUpdates", {"limit": 20}, token=token)
+        for u in reversed(res):
+            m = u.get("message") or u.get("edited_message") or {}
+            if m.get("chat", {}).get("id"):
+                c = m["chat"]
+                return str(c["id"]), (c.get("first_name") or c.get("title") or "")
+        raise AIError("پیامی پیدا نشد. در تلگرام به بات خودت یک پیام (مثلاً /start) بفرست و دوباره تلاش کن")
+
+
+
+def _priority(db, limit=3):
+    """Open follow-ups ordered by how close the client's deal is to a contract, then by lateness."""
+    best = {}
+    for d in db.q("SELECT client_id, MAX(stage) s FROM deals GROUP BY client_id"):
+        best[d["client_id"]] = d["s"]
+    t = now()
+    rows = []
+    for f in db.followups(include_done=False):
+        due = datetime.fromisoformat(f["due"])
+        if due.date() <= t.date():
+            rows.append((best.get(f["client_id"], -1), (t.date() - due.date()).days, f))
+    rows.sort(key=lambda r: (-r[0], -r[1]))
+    return [r[2] for r in rows[:limit]]
+
+
+def build_digest(db, since=None):
+    """Morning briefing: priorities, today's and overdue follow-ups, new listings that fit a client."""
+    t = now()
+    late, today = [], []
+    for f in db.followups(include_done=False):
+        due = datetime.fromisoformat(f["due"])
+        if due.date() < t.date():
+            late.append(f)
+        elif due.date() == t.date():
+            today.append(f)
+    since = since or (t.replace(hour=0, minute=0, second=0, microsecond=0).isoformat())
+    fresh = []
+    for p in db.properties():
+        if p["created_at"] and p["created_at"] >= since:
+            for sc, why, c in clients_for_property(db, p, 2):
+                if sc >= 50:
+                    fresh.append((sc, p, c))
+    if not (late or today or fresh):
+        return None
+    out = [f"☀️ کلید · {jalali_long(t)}"]
+    pr = _priority(db)
+    if pr:
+        out.append("\n🎯 اول به این‌ها زنگ بزن:")
+        out += [f"• {f['client']}: {f['text']}" for f in pr]
+    if late:
+        out.append(f"\n⚠️ عقب‌افتاده ({fa(len(late))}):")
+        out += [f"• {f['client']}: {f['text']} (#{f['id']})" for f in late]
+    if today:
+        out.append(f"\n📞 امروز ({fa(len(today))}):")
+        out += [f"• {f['client']}: {f['text']} (#{f['id']})" for f in today]
+    if fresh:
+        out.append("\n🏠 ملک تازه که به مشتری می‌خورد:")
+        out += [f"• {p['title']} ← {c['name']} ({fa(sc)}٪)" for sc, p, c in fresh[:6]]
+        out.append("برای نوشتن پیام: /پیام نام‌مشتری")
+    out.append("\nراهنما: /کمک")
+    return "\n".join(out)
+
+
+# ---------------- two-way bot ----------------
+HELP = ("دستورها (با یا بدون /):\n"
+        "• امروز — پیگیری‌های امروز و عقب‌افتاده\n"
+        "• مشتری حسین — پروندهٔ مشتری\n"
+        "• ملک نخل — جستجوی ملک\n"
+        "• پیگیری حسین فردا تماس برای بازدید — ثبت پیگیری (امروز/فردا/پس‌فردا یا تعداد روز)\n"
+        "• انجام 12 — انجام‌شدن پیگیری شمارهٔ ۱۲\n"
+        "• پیشنهاد — ملک‌های مناسب هر مشتری\n"
+        "• پیام حسین — پیش‌نویس پیام برای مشتری\n"
+        "• عکس یا PDF آگهی را بفرست — ملک خودکار ثبت می‌شود\n"
+        "• گزارش — خلاصهٔ ۳۰ روز اخیر\n"
+        "• ثبت ملک فروش آپارتمان ۹۰ متر منطقه ۳ بلوار نخل ۸ میلیارد — ثبت ملک از متن\n"
+        "• ثبت مشتری حسین مرادی 09121234567 خرید ۱۰ میلیارد نخل — ثبت مشتری")
+DAYS = {"امروز": 0, "فردا": 1, "پس‌فردا": 2, "پسفردا": 2}
+
+
+def _find_clients(db, name):
+    n = normalize_text(name)
+    return [c for c in db.clients() if n and n in normalize_text(c["name"])]
+
+
+def _pick(db, name):
+    found = _find_clients(db, name)
+    if not found:
+        return None, f"مشتری‌ای با «{name}» پیدا نشد."
+    if len(found) > 1:
+        return None, "چند مشتری پیدا شد؛ دقیق‌تر بنویس:\n" + "\n".join("• " + c["name"] for c in found[:8])
+    return found[0], None
+
+
+def save_listing(db, d, fallback_title=""):
+    if not (d["m2"] or d["price"] or d["address"]):
+        return "اطلاعات کافی پیدا نکردم؛ متراژ، قیمت یا آدرس باید در آگهی باشد."
+    dup = db.find_duplicates(d["address"], d["m2"], d["floor"], d["plate"])
+    if not dup and d["m2"] and d["price"]:  # same size and price, wording of the address may differ
+        dup = [r for r in db.q("SELECT * FROM properties WHERE status='active' AND kind=?", d["kind"])
+               if int(r["m2"] or 0) == int(d["m2"]) and r["price"] == d["price"]]
+    if dup:
+        r = dup[0]
+        return f"⚠️ این ملک احتمالاً قبلاً ثبت شده (#{r['id']}): {r['title']}\nدوباره ثبت نشد."
+    pid = db.add_property(d["title"] or fallback_title[:40] or "ملک جدید", d["kind"], d["area"], d["m2"], d["price"],
+                          d["agent"], d["address"], d["floor"], d["plate"])
+    hits = [c["name"] for sc, _, c in clients_for_property(db, db.one("SELECT * FROM properties WHERE id=?", pid), 3) if sc >= 50]
+    out = f"✅ ملک ثبت شد (#{pid}): {d['title']}\n{KINDS[d['kind']]} · {fa(int(d['m2']))} متر · {money(d['price'])}"
+    return out + ("\n🎯 مناسب: " + "، ".join(hits) if hits else "")
+
+
+def summary_text(db, days=30):
+    from .reports import month_stats
+    m = month_stats(db, days)
+    return (f"📊 گزارش {fa(days)} روز اخیر\n"
+            f"• ملک تازه: {fa(m['props'])}\n• مشتری تازه: {fa(m['clients'])}\n• معامله‌های دارای حرکت: {fa(m['deals'])}\n"
+            f"• به قرارداد رسیده: {fa(m['contracts'])} ({money(m['contract_value'])})\n"
+            f"• پیگیری انجام‌شده: {fa(m['fu_done'])} · عقب‌افتاده: {fa(m['fu_late'])}\n"
+            "گزارش PDF با نمودار را از داخل برنامه (داشبورد) بگیر.")
+
+
+def handle_command(db, text, ai=None):
+    """Turns an incoming Telegram text into a reply. Pure function over the database, easy to test."""
+    t = ascii_digits(text.strip()).lstrip("/").strip()
+    t = t.replace("_", " ")
+    if not t:
+        return HELP
+    cmd, _, rest = t.partition(" ")
+    cmd, rest = cmd.lower().split("@")[0], rest.strip()
+    if cmd in ("start", "کمک", "help", "راهنما"):
+        return "سلام! من دستیار «کلید» هستم.\n\n" + HELP
+    if cmd == "ثبت":
+        what, _, body = rest.partition(" ")
+        body = body.strip()
+        if what == "ملک" and body:
+            d = ai.parse_listing(body)[0] if ai else __import__("kelid.ai", fromlist=["x"]).parse_listing_offline(body)
+            if not (d["m2"] or d["price"] or d["address"]):
+                return "اطلاعات کافی پیدا نکردم؛ متراژ، قیمت یا آدرس را بنویس."
+            return save_listing(db, d, body)
+        if what == "مشتری" and body:
+            import re
+            m = re.search(r"0?9\d{9}", body)
+            phone = m.group(0) if m else ""
+            name = (body[:m.start()] if m else " ".join(body.split()[:2])).strip()
+            from .ai import parse_listing_offline
+            d = parse_listing_offline(body)
+            kind = "rent" if d["kind"] == "rent" else "sale"
+            if not name:
+                return "نام را اول بنویس: ثبت مشتری حسین مرادی 0912..."
+            if _find_clients(db, name):
+                return "مشتری‌ای با این نام از قبل هست؛ با «مشتری " + name + "» ببین."
+            cid = db.add_client(name, phone, kind, d["price"], body)
+            return f"✅ مشتری ثبت شد (#{cid}): {name} · {phone or 'بدون تلفن'} · بودجه {money(d['price'])}"
+        return "این‌طوری بنویس: ثبت ملک ... یا ثبت مشتری ..."
+    if cmd in ("گزارش", "report"):
+        return summary_text(db)
+    if cmd in ("امروز", "today"):
+        return build_digest(db) or "برای امروز پیگیری عقب‌افتاده یا امروزی نداری 🎉"
+    if cmd in ("مشتری", "client"):
+        if not rest:
+            return "نام مشتری را بنویس: مشتری حسین"
+        c, err = _pick(db, rest)
+        if err:
+            return err
+        out = [f"👤 {c['name']}", f"📞 {c['phone'] or '—'} · {KINDS[c['kind']]} · بودجه {money(c['budget'])}"]
+        if c["note"]:
+            out.append(c["note"])
+        for f in db.followups(c["id"], include_done=False):
+            out.append(f"⏰ {f['text']} — {jalali_long(datetime.fromisoformat(f['due']))} (#{f['id']})")
+        for d in db.deals_of_client(c["id"]):
+            out.append(f"🤝 {d['title']} — {STAGES[d['stage']]}")
+        for sc, why, p in props_for_client(db, c, 3):
+            out.append(f"🏠 {p['title']} ({fa(sc)}٪)")
+        return "\n".join(out)
+    if cmd in ("ملک", "property"):
+        rows = db.properties(rest)[:6]
+        if not rows:
+            return "ملکی پیدا نشد."
+        return "\n".join(f"🏠 {p['title']} — {KINDS[p['kind']]} — {money(p['price'])} — {fa(days_since(p['updated_at']))} روز پیش به‌روز" for p in rows)
+    if cmd in ("پیگیری", "followup"):
+        toks = rest.split()
+        idx = next((i for i, w in enumerate(toks) if w in DAYS or w.isdigit()), None)
+        if idx is None or idx == 0 or idx == len(toks) - 1:
+            return "این‌طوری بنویس: پیگیری حسین فردا تماس برای بازدید"
+        name, days, what = " ".join(toks[:idx]), DAYS.get(toks[idx], None), " ".join(toks[idx + 1:])
+        if days is None:
+            days = int(toks[idx])
+        c, err = _pick(db, name)
+        if err:
+            return err
+        fid = db.add_followup(c["id"], what, days)
+        return f"✅ ثبت شد (#{fid}): {c['name']} — {what} — {jalali_long(now() + timedelta(days=days))}"
+    if cmd in ("انجام", "done"):
+        if not rest.isdigit():
+            return "شمارهٔ پیگیری را بنویس: انجام 12"
+        f = db.one("SELECT f.*, c.name client FROM followups f JOIN clients c ON c.id=f.client_id WHERE f.id=?", int(rest))
+        if not f:
+            return "پیگیری‌ای با این شماره نیست."
+        if f["done"]:
+            return "این پیگیری از قبل انجام‌شده بود."
+        db.toggle_followup(f["id"])
+        return f"✅ انجام شد: {f['client']} — {f['text']}"
+    if cmd in ("پیشنهاد", "suggest"):
+        lines = []
+        for c in db.clients():
+            for sc, why, p in props_for_client(db, c, 1):
+                if sc >= 50:
+                    lines.append(f"• {c['name']} ← {p['title']} ({fa(sc)}٪)")
+        return "\n".join(lines[:12]) or "فعلاً تطبیق قوی‌ای پیدا نشد."
+    if cmd in ("پیام", "message"):
+        if not rest:
+            return "نام مشتری را بنویس: پیام حسین"
+        c, err = _pick(db, rest)
+        if err:
+            return err
+        props = [p for _, _, p in props_for_client(db, c, 3)]
+        if ai:
+            try:
+                return ai.write_message(c, props)[0]
+            except Exception:  # noqa: BLE001
+                pass
+        from .ai import message_offline
+        return message_offline(c, props)
+    return "متوجه نشدم 🤔\n\n" + HELP
+
+
+def handle_file(db, tg, ai, m):
+    """Photo / PDF of an ad sent to the bot -> new property."""
+    import tempfile, os
+    from pathlib import Path
+    if not ai:
+        return "هوش مصنوعی فعال نیست."
+    if m.get("photo"):
+        fid, name = m["photo"][-1]["file_id"], "ad.jpg"
+    else:
+        doc = m["document"]
+        name = doc.get("file_name") or "ad"
+        if not name.lower().endswith((".pdf", ".jpg", ".jpeg", ".png", ".webp")):
+            return "فقط عکس یا PDF آگهی را می‌توانم بخوانم."
+        fid = doc["file_id"]
+    data, _ = tg.download(fid)
+    tmp = Path(tempfile.mkdtemp()) / Path(name).name
+    tmp.write_bytes(data)
+    try:
+        d, _used = ai.parse_file(tmp)
+    finally:
+        try:
+            tmp.unlink(); tmp.parent.rmdir()
+        except OSError:
+            pass
+    cap = (m.get("caption") or "").strip()
+    return save_listing(db, d, cap)
+
+
+class BotListener:
+    """Long-polls Telegram in a background thread and answers the owner. Uses its own database connection."""
+
+    def __init__(self, tg, db_path, ai=None):
+        self.tg, self.db_path, self.ai = tg, db_path, ai
+        self._stop = threading.Event()
+        self._thread = None
+
+    @property
+    def running(self):
+        return self._thread is not None and self._thread.is_alive()
+
+    def start(self):
+        if self.running or not self.tg.ready():
+            return
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+
+    def stop(self):
+        self._stop.set()
+
+    def _run(self):
+        from .db import DB
+        db = DB(self.db_path)
+        owner = self.tg.chat
+        offset = int(db.get("tg_offset") or 0)
+        first = offset == 0
+        while not self._stop.is_set():
+            try:
+                ups = self.tg.updates(offset, 0 if first else 25)
+            except Exception:  # noqa: BLE001
+                self._stop.wait(15)
+                continue
+            for u in ups:
+                offset = u["update_id"] + 1
+                if first:
+                    continue  # never replay old messages the first time
+                m = u.get("message") or {}
+                if str(m.get("chat", {}).get("id")) != owner:
+                    continue
+                try:
+                    if m.get("photo") or m.get("document"):
+                        reply = handle_file(db, self.tg, self.ai, m)
+                    elif m.get("text"):
+                        reply = handle_command(db, m["text"], self.ai)
+                    else:
+                        continue
+                except Exception as e:  # noqa: BLE001
+                    reply = f"خطا: {e}"
+                try:
+                    self.tg.send(reply, chat=owner)
+                except Exception:  # noqa: BLE001
+                    pass
+            db.put("tg_offset", offset)
+            first = False

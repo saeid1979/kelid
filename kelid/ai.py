@@ -1,0 +1,287 @@
+"""AI helpers. Work with any OpenAI-compatible API (Groq by default); every feature also has an offline fallback."""
+import json
+import os
+import re
+import urllib.request
+import urllib.error
+
+from PySide6.QtCore import QThread, Signal
+
+from .db import KINDS
+from .util import ascii_digits, fa, fa_number, money
+
+DEFAULT_BASE = "https://api.groq.com/openai/v1"
+DEFAULT_MODEL = "llama-3.3-70b-versatile"
+PROVIDERS = {
+    "Groq (رایگان)": (DEFAULT_BASE, DEFAULT_MODEL),
+    "Google Gemini (کلید از aistudio.google.com)": ("https://generativelanguage.googleapis.com/v1beta/openai", "gemini-flash-latest"),
+    "OpenAI": ("https://api.openai.com/v1", "gpt-4o-mini"),
+}
+
+
+class AIError(Exception):
+    pass
+
+
+class Task(QThread):
+    """Runs fn() off the UI thread."""
+    done = Signal(object)
+    failed = Signal(str)
+
+    def __init__(self, fn, parent=None):
+        super().__init__(parent)
+        self.fn = fn
+
+    def run(self):
+        try:
+            self.done.emit(self.fn())
+        except Exception as e:  # noqa: BLE001
+            self.failed.emit(str(e))
+
+
+class AI:
+    def __init__(self, db):
+        self.db = db
+        self.reload()
+
+    def reload(self):
+        """Read settings on the UI thread (SQLite objects must not be touched from worker threads)."""
+        g = self.db.get
+        self._key = (g("ai_key") or os.environ.get("KELID_API_KEY") or "").strip()
+        self._base = (g("ai_base") or DEFAULT_BASE).rstrip("/")
+        self._model = g("ai_model") or DEFAULT_MODEL
+
+    # ---- settings ----
+    @property
+    def key(self):
+        return self._key
+
+    @property
+    def base(self):
+        return self._base
+
+    @property
+    def model(self):
+        return self._model
+
+    def online(self):
+        return bool(self.key)
+
+    # ---- low level ----
+    def chat(self, system, user, json_mode=False, temperature=0.3):
+        if not self.key:
+            raise AIError("کلید هوش مصنوعی ثبت نشده است")
+        body = {"model": self.model, "temperature": temperature,
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+        if json_mode:
+            body["response_format"] = {"type": "json_object"}
+        req = urllib.request.Request(self.base + "/chat/completions", data=json.dumps(body).encode("utf-8"),
+                                     headers={"Content-Type": "application/json", "Authorization": "Bearer " + self.key,
+                                              "User-Agent": "kelid/1.0"})
+        if not self.base.startswith("http") or "api-keys" in self.base or "console." in self.base:
+            raise AIError("«آدرس سرویس» درست نیست. از لیست «سرویس» یکی را انتخاب کن تا آدرس خودکار پر شود.")
+        import time
+        try:
+            for attempt in range(4):  # busy servers (503/429) usually recover within seconds
+                try:
+                    with urllib.request.urlopen(req, timeout=60) as r:
+                        data = json.loads(r.read().decode("utf-8"))
+                    break
+                except urllib.error.HTTPError as e:
+                    if e.code in (429, 500, 502, 503, 504) and attempt < 3:
+                        time.sleep((3, 8, 15)[attempt])
+                        continue
+                    raise
+                except urllib.error.URLError:
+                    if attempt < 3:
+                        time.sleep(3)
+                        continue
+                    raise
+        except urllib.error.HTTPError as e:
+            if e.code == 400 and json_mode:  # some services do not support response_format
+                return self.chat(system + " فقط JSON معتبر بده.", user, False, temperature)
+            if e.code in (429, 503):
+                raise AIError("سرویس هوش مصنوعی الان شلوغ است؛ چند دقیقه بعد دوباره امتحان کن.")
+            raise AIError(f"خطای سرویس ({e.code}): {e.read().decode('utf-8', 'ignore')[:200]}")
+        except Exception as e:  # noqa: BLE001
+            raise AIError(f"اتصال برقرار نشد: {e}")
+        try:
+            text = data["choices"][0]["message"]["content"].strip()
+        except (KeyError, IndexError, TypeError, AttributeError):
+            raise AIError("پاسخ سرویس قابل فهم نبود")
+        if json_mode:
+            text = re.sub(r"^```(?:json)?|```$", "", text.strip()).strip()
+        return text
+
+    def test(self):
+        return self.chat("Reply with the single word: ok", "ping", temperature=0)
+
+    # ---- 1) text -> property ----
+    def parse_file(self, path):
+        """Photo or PDF of an ad -> listing fields. Photos need an online AI with vision."""
+        import base64, mimetypes
+        from pathlib import Path
+        path = Path(path)
+        ext = path.suffix.lower()
+        if ext == ".pdf":
+            from .io_tools import pdf_text
+            text = pdf_text(path)
+            if len(text.strip()) < 15:
+                raise AIError("این PDF متن قابل خواندن ندارد (اسکن است). عکس آن را بفرست.")
+            return self.parse_listing(text[:6000])
+        mime = mimetypes.guess_type(str(path))[0] or "image/jpeg"
+        if not mime.startswith("image/"):
+            raise AIError("فقط عکس یا PDF پشتیبانی می‌شود")
+        return self.parse_listing("", image=(mime, path.read_bytes()))
+
+    def parse_listing(self, text, image=None):
+        if image and not self.online():
+            raise AIError("برای خواندن عکس، کلید هوش مصنوعی لازم است (در تنظیمات هوش مصنوعی ثبت کن).")
+        base = parse_listing_offline(text)
+        if not self.online():
+            return base, False
+        system = ("تو دستیار یک بنگاه املاک هستی. از متن کاربر مشخصات ملک را استخراج کن و فقط یک JSON بده با کلیدهای: "
+                  "title (عنوان کوتاه فارسی), kind (یکی از sale, rent, build, join), area (منطقه), m2 (عدد), "
+                  "price (عدد صحیح به تومان؛ برای اجاره مبلغ رهن), agent, address, floor, plate. "
+                  "اگر قیمت «متری» (هر متر مربع) نوشته شده، price را برابر قیمت متری ضرب در m2 بگذار تا قیمت کل شود. "
+                  "اگر چیزی در متن نبود مقدارش را خالی بگذار (متن خالی یا 0). چیزی از خودت اضافه نکن.")
+        try:
+            user = text
+            if image:
+                import base64
+                url = f"data:{image[0]};base64," + base64.b64encode(image[1]).decode()
+                user = [{"type": "text", "text": "مشخصات ملک را از این تصویر آگهی استخراج کن. " + text},
+                        {"type": "image_url", "image_url": {"url": url}}]
+            raw = self.chat(system, user, json_mode=True, temperature=0)
+            data = json.loads(raw)
+        except Exception as e:  # noqa: BLE001
+            if image:
+                if isinstance(e, AIError):
+                    raise
+                raise AIError(f"خواندن عکس نشد: {e}")
+            return base, False
+        out = dict(base)
+        for k in ("title", "area", "agent", "address", "floor", "plate"):
+            v = str(data.get(k) or "").strip()
+            if v:
+                out[k] = v
+        if data.get("kind") in KINDS:
+            out["kind"] = data["kind"]
+        try:
+            m2 = float(ascii_digits(str(data.get("m2") or 0)))
+            if m2 > 0:
+                out["m2"] = m2
+            pr = int(float(ascii_digits(str(data.get("price") or 0))))
+            if pr > 0:
+                out["price"] = pr
+        except ValueError:
+            pass
+        return out, True
+
+    # ---- 2) ad + messages ----
+    def write_ad(self, p):
+        fallback = ad_offline(p)
+        if not self.online():
+            return fallback, False
+        info = describe_property(p)
+        system = ("تو کپی‌رایتر آگهی املاک فارسی هستی. یک آگهی جذاب، صادقانه و کوتاه (حداکثر ۹۰ کلمه) بنویس: یک تیتر، "
+                  "چند خط توضیح، و در آخر دعوت به تماس. فقط از اطلاعات داده‌شده استفاده کن و هیچ ویژگی، قیمت یا امکاناتی "
+                  "اختراع نکن. بدون ایموجی زیاد.")
+        try:
+            return self.chat(system, info), True
+        except AIError:
+            return fallback, False
+
+    def write_message(self, client, props):
+        fallback = message_offline(client, props)
+        if not self.online():
+            return fallback, False
+        lines = "\n".join("- " + describe_property(p) for p in props) or "(ملک مناسبی ثبت نشده)"
+        system = ("تو مشاور املاک مؤدب و حرفه‌ای هستی. یک پیام کوتاه تلگرام/واتساپ به فارسی برای مشتری بنویس که "
+                  "ملک‌های داده‌شده را معرفی و برای بازدید دعوت کند. فقط از اطلاعات داده‌شده استفاده کن و چیزی اختراع نکن.")
+        user = f"مشتری: {client['name']}\nنیاز: {KINDS[client['kind']]}\nتوضیح نیاز: {client['note'] or ''}\nملک‌ها:\n{lines}"
+        try:
+            return self.chat(system, user), True
+        except AIError:
+            return fallback, False
+
+
+# ---------------- offline helpers ----------------
+def describe_property(p):
+    parts = [p["title"], KINDS[p["kind"]]]
+    if p["area"]:
+        parts.append(p["area"])
+    if p["m2"]:
+        parts.append(f"{fa_number(p['m2'])} متر")
+    if p["floor"] and p["floor"] != "-":
+        parts.append(f"طبقه {p['floor']}")
+    if p["address"]:
+        parts.append(p["address"])
+    if p["price"]:
+        parts.append(("رهن " if p["kind"] == "rent" else "قیمت ") + money(p["price"]))
+    return "، ".join(str(x) for x in parts)
+
+
+def ad_offline(p):
+    lines = [f"{p['title']}", ""]
+    lines.append(describe_property(p) + ".")
+    lines += ["", "برای دیدن ملک و دریافت اطلاعات بیشتر با ما تماس بگیرید."]
+    return "\n".join(lines)
+
+
+def message_offline(client, props):
+    out = [f"سلام {client['name']} عزیز، وقت شما بخیر.",
+           f"با توجه به نیازتان ({KINDS[client['kind']]}) این موارد را پیدا کرده‌ام:"]
+    for p in props:
+        out.append("• " + describe_property(p))
+    if not props:
+        out = [out[0], "هنوز ملک کاملاً مناسبی ندارم، اما به‌محض رسیدن مورد تازه خبر می‌دهم."]
+    else:
+        out.append("اگر مایل باشید برای بازدید هماهنگ کنم.")
+    return "\n".join(out)
+
+
+_UNITS = {"میلیارد": 10**9, "میلیون": 10**6, "هزار": 10**3}
+
+
+def _num(s):
+    s = ascii_digits(s).replace("٫", ".").replace("،", "").replace(",", "")
+    return float(s)
+
+
+def parse_listing_offline(text):
+    t = ascii_digits(text)
+    out = {"title": "", "kind": "sale", "area": "", "m2": 0, "price": 0, "agent": "", "address": "", "floor": "", "plate": ""}
+    if re.search(r"مشارکت|شریک", t):
+        out["kind"] = "join"
+    elif re.search(r"ساخت|بسازم|پیمان", t):
+        out["kind"] = "build"
+    elif re.search(r"اجاره|رهن", t):
+        out["kind"] = "rent"
+    m = re.search(r"([\d٫\.]+)\s*(?:متر|م\b)", t)
+    if m:
+        try:
+            out["m2"] = _num(m.group(1))
+        except ValueError:
+            pass
+    m = re.search(r"([\d٫\.]+)\s*(میلیارد|میلیون|هزار)", t)
+    if m:
+        try:
+            out["price"] = int(_num(m.group(1)) * _UNITS[m.group(2)])
+        except ValueError:
+            pass
+    m = re.search(r"منطقه\s*(\d+)", t)
+    if m:
+        out["area"] = "منطقه " + fa(m.group(1))
+    m = re.search(r"طبقه\s*([^\s،,.]+)", t)
+    if m:
+        out["floor"] = fa(m.group(1))
+    m = re.search(r"پلاک(?:\s*ثبتی)?\s*([\d/]+)", t)
+    if m:
+        out["plate"] = fa(m.group(1))
+    m = re.search(r"(?:خیابان|بلوار|میدان|کوچه|نبش)(?:(?!منطقه|طبقه|برای|پلاک|فروش|اجاره|رهن|قیمت)[^،,.\n])*", text)
+    if m:
+        out["address"] = m.group(0).strip()
+    first = re.split(r"[،,\n.]|منطقه|طبقه|برای|پلاک|قیمت", text.strip())[0].strip()
+    out["title"] = (first or text.strip())[:60]
+    return out
