@@ -137,7 +137,8 @@ class MainWindow(QMainWindow):
         """Two-way Telegram bot: only on the computer that owns the database."""
         if hasattr(self, "bot"):
             self.bot.stop()
-        if self.is_local() and self.db.tg.ready():
+        from . import headless
+        if self.is_local() and self.db.tg.ready() and not headless.running():
             self.bot = BotListener(self.db.tg, self.db.path, self.db.ai)
             self.bot.start()
 
@@ -191,7 +192,8 @@ class MainWindow(QMainWindow):
     def daily_digest(self):
         """Once a day after 08:00, send today's and overdue follow-ups to the owner's Telegram."""
         tg = self.db.tg
-        if not tg.ready() or (self.db.get("tg_daily") or "1") != "1":
+        from . import headless
+        if not tg.ready() or (self.db.get("tg_daily") or "1") != "1" or headless.running():
             return
         t = now()
         if t.hour < 8 or self.db.get("tg_last_digest") == t.date().isoformat():

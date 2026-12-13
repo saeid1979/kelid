@@ -276,6 +276,12 @@ class TelegramDialog(QDialog):
         form.addRow("توکن بات", self.token)
         form.addRow("شناسهٔ گفتگو", self.chat)
         form.addRow("یادآوری", self.daily)
+        from .. import autostart
+        self.bg = _btn("", "ghost"); self.bg.clicked.connect(self._toggle_bg)
+        self._bg_label()
+        form.addRow("ربات ۲۴ ساعته", self.bg)
+        form.addRow(label("با روشن شدن، ربات بی‌صدا و بدون پنجره با ویندوز شروع می‌شود و تا وقتی کامپیوتر روشن و آنلاین است جواب می‌دهد (رایگان). "
+                          "برنامه را هم می‌توانی ببندی.", "muted", wrap=True))
         self.status = label("", "muted", wrap=True)
         form.addRow(self.status)
         row = QHBoxLayout()
@@ -285,6 +291,27 @@ class TelegramDialog(QDialog):
         no = _btn("بستن", "ghost"); no.clicked.connect(self.reject)
         row.addWidget(save); row.addWidget(find); row.addWidget(test); row.addStretch(); row.addWidget(no)
         form.addRow(row)
+
+    def _bg_label(self):
+        from .. import autostart
+        if not autostart.supported():
+            self.bg.setText("فقط روی ویندوز"); self.bg.setEnabled(False)
+        else:
+            self.bg.setText("✅ روشن — برای خاموش کردن بزن" if autostart.enabled() else "روشن کردن ربات پشت‌صحنه")
+
+    def _toggle_bg(self):
+        from .. import autostart
+        try:
+            if autostart.enabled():
+                autostart.disable()
+                self.status.setText("ربات پشت‌صحنه خاموش شد.")
+            else:
+                self._store()
+                autostart.enable()
+                self.status.setText("روشن شد. ربات پشت‌صحنه تا چند ثانیه دیگر بالا می‌آید و با هر بار روشن شدن ویندوز خودش شروع می‌شود.")
+        except Exception as e:  # noqa: BLE001
+            self.status.setText(f"نشد: {e}")
+        self._bg_label()
 
     def _store(self):
         db = self.tg.db
