@@ -2,7 +2,7 @@ import sys
 from pathlib import Path
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QFontDatabase, QFont, QIcon
-from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QFrame, QPushButton,
+from PySide6.QtWidgets import (QMessageBox, QApplication, QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QFrame, QPushButton,
                                QStackedWidget, QLabel, QButtonGroup, QProgressBar)
 
 from . import theme
@@ -74,6 +74,9 @@ class MainWindow(QMainWindow):
         self.net_btn = QPushButton(); self.net_btn.setObjectName("nav"); self.net_btn.setCursor(Qt.PointingHandCursor)
         self.net_btn.clicked.connect(lambda: ConnectDialog(self).exec())
         sl.addWidget(self.net_btn)
+        self.up_btn = QPushButton("⬆️ به‌روزرسانی"); self.up_btn.setObjectName("nav"); self.up_btn.setCursor(Qt.PointingHandCursor)
+        self.up_btn.clicked.connect(lambda: self.update_check(True))
+        sl.addWidget(self.up_btn)
         self.srv_btn = QPushButton(); self.srv_btn.setObjectName("nav"); self.srv_btn.setCursor(Qt.PointingHandCursor)
         self.srv_btn.clicked.connect(self.server_dialog)
         sl.addWidget(self.srv_btn)
@@ -96,6 +99,7 @@ class MainWindow(QMainWindow):
         row.addWidget(self.stack, 1)
         self.pages[2].open_client = self.open_client
         QTimer.singleShot(1500, self.restart_bot)
+        QTimer.singleShot(6000, self.update_check)
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.daily_digest)
         self._timer.start(30 * 60 * 1000)
@@ -141,6 +145,43 @@ class MainWindow(QMainWindow):
         TelegramDialog(self.db.tg, self).exec()
         self.restart_bot()
         self._ai_label()
+
+    def update_check(self, manual=False):
+        """Looks for a newer release on GitHub; asks before installing."""
+        from . import updater
+        from .ai import Task
+        repo = self.db.get("update_repo") or updater.DEFAULT_REPO
+        if manual and not repo:
+            from PySide6.QtWidgets import QInputDialog
+            repo, ok = QInputDialog.getText(self, "به‌روزرسانی", "آدرس مخزن GitHub (مثل saeid1979/kelid):")
+            if not ok or "/" not in repo:
+                return
+            self.db.put("update_repo", repo.strip())
+        if not repo:
+            return
+        self._upt = Task(lambda: updater.check(repo), self)
+        self._upt.done.connect(lambda r: self._update_found(r, manual))
+        self._upt.failed.connect(lambda m: manual and QMessageBox.warning(self, "به‌روزرسانی", "بررسی نشد: " + m))
+        self._upt.start()
+
+    def _update_found(self, info, manual):
+        from . import updater
+        from .ai import Task
+        if not info:
+            if manual:
+                QMessageBox.information(self, "به‌روزرسانی", f"نسخهٔ شما ({updater.VERSION}) آخرین نسخه است.")
+            return
+        msg = f"نسخهٔ {info['version']} آماده است.\n\n{info['notes'][:400]}\n\nالان نصب شود؟ (داده‌ها حفظ می‌شود)"
+        if QMessageBox.question(self, "به‌روزرسانی", msg) != QMessageBox.Yes:
+            return
+        if updater.frozen() or not info["src_url"]:
+            import webbrowser
+            webbrowser.open(info["page"])
+            return
+        self._upt2 = Task(lambda: updater.apply(info["src_url"]), self)
+        self._upt2.done.connect(lambda _r: QMessageBox.information(self, "انجام شد", "نصب شد. برنامه را ببند و دوباره باز کن."))
+        self._upt2.failed.connect(lambda m: QMessageBox.warning(self, "به‌روزرسانی", m))
+        self._upt2.start()
 
     def daily_digest(self):
         """Once a day after 08:00, send today's and overdue follow-ups to the owner's Telegram."""
