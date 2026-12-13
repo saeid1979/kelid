@@ -67,6 +67,10 @@ class AI:
     def online(self):
         return bool(self.key)
 
+    def _fast_gemini(self):
+        m = self.model.lower()
+        return "generativelanguage.googleapis.com" in self.base and "2.5" in m and "pro" not in m
+
     # ---- low level ----
     def chat(self, system, user, json_mode=False, temperature=0.3):
         if not self.key:
@@ -75,6 +79,8 @@ class AI:
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
         if json_mode:
             body["response_format"] = {"type": "json_object"}
+        if self._fast_gemini() and not getattr(self, "_no_effort", False):
+            body["reasoning_effort"] = "none"  # skip slow "thinking" for these simple extraction tasks
         req = urllib.request.Request(self.base + "/chat/completions", data=json.dumps(body).encode("utf-8"),
                                      headers={"Content-Type": "application/json", "Authorization": "Bearer " + self.key,
                                               "User-Agent": "kelid/1.0"})
@@ -98,6 +104,9 @@ class AI:
                         continue
                     raise
         except urllib.error.HTTPError as e:
+            if e.code == 400 and self._fast_gemini() and not getattr(self, "_no_effort", False):
+                self._no_effort = True  # this model rejects reasoning_effort; remember and retry
+                return self.chat(system, user, json_mode, temperature)
             if e.code == 400 and json_mode:  # some services do not support response_format
                 return self.chat(system + " فقط JSON معتبر بده.", user, False, temperature)
             if e.code in (429, 503):
@@ -124,7 +133,8 @@ class AI:
             raise AIError("برای پیام صوتی، کلید هوش مصنوعی لازم است")
         if "generativelanguage.googleapis.com" in self.base:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
-            body = {"contents": [{"parts": [
+            body = {"generationConfig": ({"thinkingConfig": {"thinkingBudget": 0}} if self._fast_gemini() else {}),
+                    "contents": [{"parts": [
                 {"text": "این پیام صوتی فارسی است. فقط متن دقیق گفته‌شده را بنویس، بدون هیچ توضیح اضافه."},
                 {"inline_data": {"mime_type": mime, "data": base64.b64encode(data).decode()}}]}]}
             req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={
@@ -143,6 +153,32 @@ class AI:
         req = urllib.request.Request(self.base + "/audio/transcriptions", data=body, headers={
             "Content-Type": f"multipart/form-data; boundary={b}", "Authorization": "Bearer " + self.key, "User-Agent": "kelid/1.0"})
         return (self._send(req, 90).get("text") or "").strip()
+
+    def voice_to_command(self, data, mime, today):
+        """One round trip: audio -> (text, command). Gemini only; returns None elsewhere."""
+        import base64
+        if "generativelanguage.googleapis.com" not in self.base:
+            return None
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
+        prompt = (f"امروز {today} است. این پیام صوتی فارسی یک بنگاه‌دار است. فقط یک JSON بده با کلیدهای text (متن دقیق گفته‌شده) و command "
+                  "(تبدیل جمله به دقیقاً یکی از این دستورها یا none): امروز | مشتری <نام> | ملک <کلمه> | "
+                  "پیگیری <نام مشتری> <امروز|فردا|پس‌فردا|تعداد روز> <متن> | ثبت مشتری <نام> <تلفن> <خرید یا اجاره> <بودجه> <توضیح> | "
+                  "ثبت ملک <مشخصات> | گزارش | پیشنهاد | پیام <نام مشتری>. اعداد را با رقم بنویس.")
+        gen = {"responseMimeType": "application/json"}
+        if self._fast_gemini():
+            gen["thinkingConfig"] = {"thinkingBudget": 0}
+        body = {"contents": [{"parts": [{"text": prompt}, {"inline_data": {"mime_type": mime, "data": base64.b64encode(data).decode()}}]}],
+                "generationConfig": gen}
+        req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={
+            "Content-Type": "application/json", "x-goog-api-key": self.key, "User-Agent": "kelid/1.0"})
+        try:
+            out = self._send(req, 60)
+            d = json.loads(re.sub(r"^```(?:json)?|```$", "", out["candidates"][0]["content"]["parts"][0]["text"].strip()).strip())
+            return str(d.get("text") or "").strip(), str(d.get("command") or "none").strip().splitlines()[0]
+        except AIError:
+            raise
+        except Exception:  # noqa: BLE001
+            return None
 
     def _send(self, req, timeout):
         import time
@@ -184,7 +220,9 @@ class AI:
         mime = mimetypes.guess_type(str(path))[0] or "image/jpeg"
         if not mime.startswith("image/"):
             raise AIError("فقط عکس یا PDF پشتیبانی می‌شود")
-        return self.parse_listing("", image=(mime, path.read_bytes()))
+        raw = path.read_bytes()
+        small = shrink_image(raw, mime)
+        return self.parse_listing("", image=("image/jpeg" if small is not raw else mime, small))
 
     def parse_listing(self, text, image=None):
         if image and not self.online():
@@ -259,6 +297,25 @@ class AI:
 
 
 # ---------------- offline helpers ----------------
+def shrink_image(data, mime, max_side=1280):
+    """Smaller photo = faster upload and faster answer. Falls back to the original on any problem."""
+    try:
+        from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt
+        from PySide6.QtGui import QImage
+        img = QImage.fromData(data)
+        if img.isNull():
+            return data
+        if max(img.width(), img.height()) > max_side:
+            img = img.scaled(max_side, max_side, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        ba = QByteArray()
+        buf = QBuffer(ba)
+        buf.open(QIODevice.WriteOnly)
+        img.save(buf, "JPEG", 80)
+        return bytes(ba) if len(ba) < len(data) else data
+    except Exception:  # noqa: BLE001
+        return data
+
+
 def describe_property(p):
     parts = [p["title"], KINDS[p["kind"]]]
     if p["area"]:

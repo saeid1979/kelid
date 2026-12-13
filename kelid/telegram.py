@@ -328,10 +328,15 @@ def handle_voice(db, tg, ai, m, pending):
         return "برای پیام صوتی، کلید هوش مصنوعی باید تنظیم باشد."
     v = m.get("voice") or m.get("audio")
     data, _ = tg.download(v["file_id"])
-    text = ai.transcribe(data, v.get("mime_type") or "audio/ogg")
+    mime = v.get("mime_type") or "audio/ogg"
+    both = ai.voice_to_command(data, mime, jalali_long(now()))  # one request instead of two
+    if both:
+        text, cmd = both
+    else:
+        text = ai.transcribe(data, mime)
+        cmd = ai.to_command(text, jalali_long(now())) if text else ""
     if not text:
         return "چیزی از پیام صوتی نفهمیدم؛ دوباره بگو."
-    cmd = ai.to_command(text, jalali_long(now()))
     head = f"🎙️ «{text}»"
     if cmd.lower() == "none" or not cmd:
         return head + "\n\nدستوری از آن نفهمیدم. با نوشتن «کمک» دستورها را ببین."
@@ -349,7 +354,9 @@ def handle_file(db, tg, ai, m):
     if not ai:
         return "هوش مصنوعی فعال نیست."
     if m.get("photo"):
-        fid, name = m["photo"][-1]["file_id"], "ad.jpg"
+        sizes = m["photo"]  # Telegram sends several sizes; ~1280px is enough and much faster than the biggest
+        pick = next((x for x in sizes if x.get("width", 0) >= 1000), sizes[-1])
+        fid, name = pick["file_id"], "ad.jpg"
     else:
         doc = m["document"]
         name = doc.get("file_name") or "ad"
@@ -413,6 +420,11 @@ class BotListener:
                 if str(m.get("chat", {}).get("id")) != owner:
                     continue
                 try:
+                    if m.get("photo") or m.get("document") or m.get("voice") or m.get("audio"):
+                        try:
+                            self.tg.send("⏳ در حال بررسی…", chat=owner)
+                        except Exception:  # noqa: BLE001
+                            pass
                     if m.get("photo") or m.get("document"):
                         reply = handle_file(db, self.tg, self.ai, m)
                     elif m.get("voice") or m.get("audio"):
