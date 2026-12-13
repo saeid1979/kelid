@@ -50,6 +50,13 @@ def run_bot():
                 bot.start()
                 last_cfg = cfg
             try:
+                from .alerts import new_matches
+                if tg.ready() and (db.get("tg_alerts") or "1") == "1":
+                    for msg in new_matches(db):
+                        tg.send(msg)
+            except Exception:  # noqa: BLE001
+                pass
+            try:
                 t = now()
                 if tg.ready() and (db.get("tg_daily") or "1") == "1" and t.hour >= 8 and db.get("tg_last_digest") != t.date().isoformat():
                     text = build_digest(db, db.get("tg_last_digest_at"))

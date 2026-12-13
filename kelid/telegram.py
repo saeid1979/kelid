@@ -201,6 +201,8 @@ def save_listing(db, d, fallback_title=""):
         return f"⚠️ این ملک احتمالاً قبلاً ثبت شده (#{r['id']}): {r['title']}\nدوباره ثبت نشد."
     pid = db.add_property(d["title"] or fallback_title[:40] or "ملک جدید", d["kind"], d["area"], d["m2"], d["price"],
                           d["agent"], d["address"], d["floor"], d["plate"])
+    from .alerts import skip
+    skip(db, "p", pid)
     hits = [c["name"] for sc, _, c in clients_for_property(db, db.one("SELECT * FROM properties WHERE id=?", pid), 3) if sc >= 50]
     out = f"✅ ملک ثبت شد (#{pid}): {d['title']}\n{KINDS[d['kind']]} · {fa(int(d['m2']))} متر · {money(d['price'])}"
     return out + ("\n🎯 مناسب: " + "، ".join(hits) if hits else "")
@@ -247,7 +249,11 @@ def handle_command(db, text, ai=None):
             if _find_clients(db, name):
                 return "مشتری‌ای با این نام از قبل هست؛ با «مشتری " + name + "» ببین."
             cid = db.add_client(name, phone, kind, d["price"], body)
-            return f"✅ مشتری ثبت شد (#{cid}): {name} · {phone or 'بدون تلفن'} · بودجه {money(d['price'])}"
+            from .alerts import skip
+            skip(db, "c", cid)
+            out = f"✅ مشتری ثبت شد (#{cid}): {name} · {phone or 'بدون تلفن'} · بودجه {money(d['price'])}"
+            hits = [f"{p['title']} ({fa(sc)}٪)" for sc, _, p in props_for_client(db, db.one("SELECT * FROM clients WHERE id=?", cid), 3) if sc >= 50]
+            return out + ("\n🏠 ملک‌های مناسب: " + "، ".join(hits) if hits else "")
         return "این‌طوری بنویس: ثبت ملک ... یا ثبت مشتری ..."
     if cmd in ("گزارش", "report"):
         return summary_text(db)

@@ -104,6 +104,9 @@ class MainWindow(QMainWindow):
         self._timer.timeout.connect(self.daily_digest)
         self._timer.start(30 * 60 * 1000)
         QTimer.singleShot(4000, self.daily_digest)
+        self._mtimer = QTimer(self)
+        self._mtimer.timeout.connect(self.match_alerts)
+        self._mtimer.start(60 * 1000)
         self.go(0)
 
     def _ai_label(self):
@@ -188,6 +191,18 @@ class MainWindow(QMainWindow):
         self._upt2.done.connect(lambda _r: QMessageBox.information(self, "انجام شد", "نصب شد. برنامه را ببند و دوباره باز کن."))
         self._upt2.failed.connect(lambda m: QMessageBox.warning(self, "به‌روزرسانی", m))
         self._upt2.start()
+
+    def match_alerts(self):
+        """New property/client added in the app -> Telegram tells who fits (skipped when the background bot does it)."""
+        from . import headless
+        from .alerts import new_matches
+        tg = self.db.tg
+        if not self.is_local() or not tg.ready() or (self.db.get("tg_alerts") or "1") != "1" or headless.running():
+            return
+        msgs = new_matches(self.db)
+        if msgs:
+            self._tg_task2 = Task(lambda: [tg.send(m) for m in msgs], self)
+            self._tg_task2.start()
 
     def daily_digest(self):
         """Once a day after 08:00, send today's and overdue follow-ups to the owner's Telegram."""
