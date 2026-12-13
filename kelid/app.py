@@ -150,18 +150,23 @@ class MainWindow(QMainWindow):
         """Looks for a newer release on GitHub; asks before installing."""
         from . import updater
         from .ai import Task
-        repo = self.db.get("update_repo") or updater.DEFAULT_REPO
+        repo = updater.clean_repo(self.db.get("update_repo") or "") or updater.DEFAULT_REPO
         if manual and not repo:
             from PySide6.QtWidgets import QInputDialog
             repo, ok = QInputDialog.getText(self, "به‌روزرسانی", "آدرس مخزن GitHub (مثل saeid1979/kelid):")
-            if not ok or "/" not in repo:
+            repo = updater.clean_repo(repo)
+            if not ok or not repo:
                 return
-            self.db.put("update_repo", repo.strip())
+            self.db.put("update_repo", repo)
         if not repo:
             return
         self._upt = Task(lambda: updater.check(repo), self)
         self._upt.done.connect(lambda r: self._update_found(r, manual))
-        self._upt.failed.connect(lambda m: manual and QMessageBox.warning(self, "به‌روزرسانی", "بررسی نشد: " + m))
+        def _fail(m):
+            if manual:
+                self.db.put("update_repo", "")  # let the user type the address again
+                QMessageBox.warning(self, "به‌روزرسانی", "بررسی نشد: " + m)
+        self._upt.failed.connect(_fail)
         self._upt.start()
 
     def _update_found(self, info, manual):
