@@ -3,6 +3,8 @@ name: release
 on:
   push:
     tags: ["v*"]
+    branches: [main]
+    paths: ["kelid/version.py"]
 permissions:
   contents: write
 jobs:
@@ -21,8 +23,15 @@ jobs:
           New-Item -ItemType Directory -Path pkg\kelid | Out-Null
           Get-ChildItem -Exclude pkg,dist,build,.git,.github,.venv,*.spec,Kelid-windows.zip | Copy-Item -Destination pkg\kelid -Recurse
           Compress-Archive -Path pkg\kelid -DestinationPath kelid-src.zip
+      - name: version
+        id: ver
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path kelid\version.py -Pattern 'VERSION = "(.+)"').Matches[0].Groups[1].Value
+          "tag=v$v" >> $env:GITHUB_OUTPUT
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.ver.outputs.tag }}
           files: |
             Kelid-windows.zip
             kelid-src.zip
