@@ -8,6 +8,7 @@ from ..util import fa, fa_number, money, parse_int, days_since
 from ..widgets import card, label, kind_pill, cell, Pill, NumberEdit
 from .ai_tools import ImportDialog, ad_dialog
 from .photos import PhotosDialog, PostDialog
+from .. import files
 from .. import io_tools
 
 
@@ -168,7 +169,7 @@ class Listings(QWidget):
             ba.setObjectName("small")
             ba.clicked.connect(lambda _=False, pid=r["id"]: self.ad(pid))
             h.addWidget(ba)
-            if hasattr(self.db, "pfiles"):
+            if files.local(self.db):
                 n = self.db.pfile_count(r["id"])
                 bp = QPushButton("عکس‌ها" + (f" ({fa(n)})" if n else ""))
                 bp.setObjectName("small")
@@ -252,7 +253,7 @@ class Listings(QWidget):
                 return
         pid = self.db.add_property(*v)
         self.refresh()
-        if hasattr(self.db, "pfiles") and QMessageBox.question(
+        if files.local(self.db) and QMessageBox.question(
                 self, "تصویر پست", "ملک ثبت شد. تصویر آمادهٔ پست و متن تبلیغاتی ساخته شود؟\n(برای سایت و ارسال به مشتری؛ عکس‌ها را بعداً هم می‌توانی اضافه کنی)") == QMessageBox.Yes:
             if not self.db.get("agency_name"):
                 PhotosDialog(self.db, pid, self)._ask_agency()

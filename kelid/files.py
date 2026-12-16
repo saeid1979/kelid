@@ -35,3 +35,9 @@ def add_path(db, pid, src):
     path = folder(pid) / f"{int(time.time() * 1000)}_{re.sub(r'[^\w.\-]+', '_', src.name)[:60]}"
     path.write_bytes(src.read_bytes())
     return db.add_pfile(pid, src.name, path, "file")
+
+
+def local(db):
+    """Photos live in a folder on this computer, so they are available only when the app uses its own database."""
+    from .remote import RemoteDB
+    return not isinstance(db, RemoteDB)
