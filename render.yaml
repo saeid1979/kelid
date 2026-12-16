@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: kelid
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: HF_DATASET
+        value: Kelid/kelid-data
+      - key: HF_TOKEN
+        sync: false
+      - key: KELID_ADMIN_PASSWORD
+        sync: false

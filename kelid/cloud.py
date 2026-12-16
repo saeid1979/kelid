@@ -1,4 +1,4 @@
-"""Cloud mode (Hugging Face Space, free): team server + Telegram bot in one process, 24/7, no laptop needed.
+"""Cloud mode (Render, free): team server + Telegram bot in one process, 24/7, no laptop needed.
 The database is kept in a PRIVATE Hugging Face dataset: restored at start, saved again every couple of minutes and on shutdown.
 
 Environment: HF_TOKEN (write token, secret), HF_DATASET (e.g. "username/kelid-data"), KELID_ADMIN_PASSWORD (secret), PORT (7860)."""

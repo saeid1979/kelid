@@ -1,8 +1,8 @@
 name: keepalive
-# Pings the cloud server so the free Hugging Face Space does not go to sleep. Needs the repository variable SPACE_URL.
+# Pings the cloud server so the free Render service does not fall asleep. Needs the repository variable CLOUD_URL.
 on:
   schedule:
-    - cron: "17 */6 * * *"
+    - cron: "*/10 * * * *"
   workflow_dispatch:
 jobs:
   ping:
@@ -10,7 +10,7 @@ jobs:
     steps:
       - name: Ping
         env:
-          URL: ${{ vars.SPACE_URL }}
+          URL: ${{ vars.CLOUD_URL }}
         run: |
-          if [ -z "$URL" ]; then echo "SPACE_URL is not set"; exit 0; fi
-          curl -fsS --max-time 60 "$URL/health" || true
+          if [ -z "$URL" ]; then echo "CLOUD_URL is not set"; exit 0; fi
+          curl -fsS --max-time 90 "$URL/health" || true
