@@ -451,10 +451,16 @@ def smart_text(db, ai, text, pending, tg=None):
     import re
     mp = re.match(r"^/?(?:پست|تصویر پست|محتوا)\s*(?:ملک)?\s*#?\s*(\d+)\s*$", ascii_digits(text.strip()))
     if mp:
-        return send_post(db, tg, ai, int(mp.group(1)))
+        try:
+            return send_post(db, tg, ai, int(mp.group(1)))
+        except ImportError:
+            return "ساخت تصویر روی این دستگاه ممکن نیست (کتابخانهٔ گرافیکی ندارد). از برنامهٔ ویندوزی بگیر."
     m = re.match(r"^/?(?:کارت|کارت معرفی)\s*(?:ملک)?\s*#?\s*(\d+)\s*$", ascii_digits(text.strip()))
     if m:
-        return send_card(db, tg, int(m.group(1)))
+        try:
+            return send_card(db, tg, int(m.group(1)))
+        except ImportError:
+            return "ساخت کارت PDF روی این دستگاه ممکن نیست (کتابخانهٔ گرافیکی ندارد). از برنامهٔ ویندوزی بگیر."
     first = ascii_digits(text.strip()).lstrip("/").split(" ")[0].split("@")[0].lower()
     if first in KNOWN or not text.strip():
         fixed = normalize_command(text) if text.strip() else text

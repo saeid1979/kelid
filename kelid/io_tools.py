@@ -4,8 +4,11 @@ import sqlite3
 from decimal import Decimal
 from pathlib import Path
 
-from PySide6.QtCore import QMarginsF
-from PySide6.QtGui import QPdfWriter, QPageSize, QTextDocument, QFont, QPageLayout
+try:
+    from PySide6.QtCore import QMarginsF
+    from PySide6.QtGui import QPdfWriter, QPageSize, QTextDocument, QFont, QPageLayout
+except ImportError:  # only the PDF helpers need Qt
+    pass
 
 from .db import KINDS
 from .util import ascii_digits, fa, fa_number, money, parse_int, jalali_long, now

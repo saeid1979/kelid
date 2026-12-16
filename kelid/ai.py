@@ -5,7 +5,10 @@ import re
 import urllib.request
 import urllib.error
 
-from PySide6.QtCore import QThread, Signal
+try:
+    from PySide6.QtCore import QThread, Signal
+except ImportError:  # server / bot on a machine without Qt (a phone, a small VPS)
+    QThread = Signal = None
 
 from .db import KINDS, CLIENT_KINDS
 from .util import ascii_digits, fa, fa_number, money
@@ -25,20 +28,21 @@ class AIError(Exception):
     pass
 
 
-class Task(QThread):
-    """Runs fn() off the UI thread."""
-    done = Signal(object)
-    failed = Signal(str)
+if QThread is not None:
+    class Task(QThread):
+        """Runs fn() off the UI thread."""
+        done = Signal(object)
+        failed = Signal(str)
 
-    def __init__(self, fn, parent=None):
-        super().__init__(parent)
-        self.fn = fn
+        def __init__(self, fn, parent=None):
+            super().__init__(parent)
+            self.fn = fn
 
-    def run(self):
-        try:
-            self.done.emit(self.fn())
-        except Exception as e:  # noqa: BLE001
-            self.failed.emit(str(e))
+        def run(self):
+            try:
+                self.done.emit(self.fn())
+            except Exception as e:  # noqa: BLE001
+                self.failed.emit(str(e))
 
 
 class AI:

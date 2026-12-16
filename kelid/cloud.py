@@ -1,4 +1,4 @@
-"""Cloud mode (Render, free): team server + Telegram bot in one process, 24/7, no laptop needed.
+"""Cloud mode (Render free web service): team server + Telegram bot in one process, 24/7, no laptop needed.
 The database is kept in a PRIVATE Hugging Face dataset: restored at start, saved again every couple of minutes and on shutdown.
 
 Environment: HF_TOKEN (write token, secret), HF_DATASET (e.g. "username/kelid-data"), KELID_ADMIN_PASSWORD (secret), PORT (7860)."""
@@ -134,7 +134,7 @@ def main():
             log("could not read the data store; stopping so nothing gets overwritten")
             sys.exit(1)
     else:
-        log("WARNING: HF_DATASET / HF_TOKEN are not set. Data will be LOST when this Space restarts!")
+        log("WARNING: HF_DATASET / HF_TOKEN are not set. Data lives only on this machine's disk (no cloud backup).")
     DB(path, seed=False).con.close()  # creates tables on a fresh start, without demo data
     start_server(path, int(os.environ.get("PORT", "7860")))
     if sync:
