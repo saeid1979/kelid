@@ -31,7 +31,10 @@ READ = {"q", "one", "get", "properties", "deals", "stats", "alerts", "clients", 
 SECRET_KEYS = {"ai_key", "ai_base", "ai_model", "tg_token", "tg_chat", "tg_daily"}
 SESSION_HOURS = 12
 READ_ACT = {"audit", "project_list", "tg_code", "analytics", "nl_search", "price_suggest", "comm_report", "week_summary", "agency_get",
-            "contract_html", "report_html", "broadcast", "photo_list", "comm_settings", "totp_setup"}
+            "contract_html", "report_html", "broadcast", "photo_list", "comm_settings", "totp_setup",
+            "client_scores", "smart_followups", "client_info", "occasions", "market", "dup_check", "dup_scan", "compare", "tag_list", "props_by_tag",
+            "deal_progress", "notif", "gsearch", "export_csv", "health", "finance_report", "receipt_html", "leaderboard", "sessions_list", "prop_meta_get", "price_hist_get",
+            "ask", "call_summary", "translate_ad"}
 # what an agent may call through /rpc (everything else: admin only). Lists are filtered to his own / unassigned items.
 AGENT_RPC = {"properties", "deals", "clients", "followups", "deals_of_client", "stats", "alerts", "find_duplicates", "dup_key",
              "project", "phases", "units", "docs", "add_followup", "toggle_followup", "move_deal", "confirm_property", "set_property_status"}
@@ -84,7 +87,7 @@ class State:
     def users(self):
         return [dict(r) for r in self.db.con.execute("SELECT name, role, created, alias, (tg_chat<>'' AND tg_chat IS NOT NULL) AS tg FROM users")]
 
-    def login(self, name, pw, ip, code=None):
+    def login(self, name, pw, ip, code=None, ua=""):
         c, t0 = self.fails.get(ip, (0, time.time()))
         if time.time() - t0 > 600:
             c, t0 = 0, time.time()
@@ -106,6 +109,9 @@ class State:
         self.fails.pop(ip, None)
         tok = secrets.token_urlsafe(32)
         self.sessions[tok] = (r["name"], r["role"], time.time() + SESSION_HOURS * 3600)
+        if not hasattr(self, "smeta"):
+            self.smeta = {}
+        self.smeta[tok] = {"ip": ip, "ua": ua, "at": time.strftime("%Y-%m-%d %H:%M")}
         return {"token": tok, "name": r["name"], "role": r["role"]}, None
 
     def has_user(self, name):
@@ -194,8 +200,15 @@ class State:
         from . import webapi, webapi2
         if action in webapi2.SLOW:
             return _ser(webapi2.act_slow(self, user, role, action, data))
+        from . import webapi3
+        if action in webapi3.SLOW:
+            return _ser(webapi3.act_slow(self, user, role, action, data))
         with self.lock:
             out = webapi.act(self, user, role, action, data)
+            try:
+                webapi3.after(self, action, data, out)
+            except Exception:  # noqa: BLE001
+                pass
             if not action.endswith(("_list", "_get", "_status", "get")) and action not in READ_ACT:
                 self.db.con.execute("INSERT INTO audit(at,user,method,args) VALUES(datetime('now'),?,?,?)",
                                     (user, action, json.dumps(data, ensure_ascii=False)[:300] if action != "photo_add" else "photo"))
@@ -350,6 +363,10 @@ def make_handler(state):
                               {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}]}, ensure_ascii=False).encode())
             if u.path == "/sw.js":
                 return self._raw(200, "application/javascript", b"self.addEventListener('install',e=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));self.addEventListener('fetch',e=>{});")
+            if u.path.startswith("/f/"):
+                from . import webapi3
+                page = webapi3.intake_page(state, u.path[3:])
+                return self._raw(200, "text/html; charset=utf-8", page.encode()) if page else self._send(404, {"error": "این فرم فعال نیست"})
             if u.path.startswith("/p/"):
                 from . import webapi2
                 page = webapi2.public_page(state, u.path[3:], "")
@@ -407,8 +424,11 @@ def make_handler(state):
                 if n > 9_000_000:
                     return self._send(413, {"error": "حجم زیاد است"})
                 data = json.loads(self.rfile.read(n) or b"{}")
+                if self.path.startswith("/f/"):
+                    from . import webapi3
+                    return self._send(200, webapi3.intake_submit(state, self.path[3:], data, self.client_address[0]))
                 if self.path == "/login":
-                    res, err = state.login(str(data.get("name", "")), str(data.get("password", "")), self.client_address[0], str(data.get("code", "") or ""))
+                    res, err = state.login(str(data.get("name", "")), str(data.get("password", "")), self.client_address[0], str(data.get("code", "") or ""), self.headers.get("User-Agent", ""))
                     return self._send(200, res) if res else self._send(401, {"error": err})
                 s = state.who((self.headers.get("Authorization") or "").replace("Bearer ", ""))
                 if not s:

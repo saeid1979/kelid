@@ -66,6 +66,18 @@ def digest_for(db, user):
             lines.insert(0, vt + "\n")
     except Exception:  # noqa: BLE001
         pass
+    try:
+        from . import webapi3
+        from types import SimpleNamespace
+        st = SimpleNamespace(db=db)
+        al = webapi3.alert_lines(st, "agent", names)
+        if al:
+            lines.append("\n" + "\n".join(al[:10]))
+        sf = webapi3.smart_followups(st, "agent", names)
+        if sf:
+            lines.append("\n📵 مدتی است تماس نگرفته‌ای:\n" + "\n".join(f"• {c['name']} ({fa(c['last_days'])} روز)" for c in sf[:6]))
+    except Exception:  # noqa: BLE001
+        pass
     return ("☀️ صبح بخیر " + user + "\n" + "\n".join(lines)) if lines else ""
 
 
@@ -100,4 +112,11 @@ def send_weekly_and_visits(db, tg):
             tg.send(txt)
     if t.weekday() == 5 and t.hour >= 9 and db.get("tg_week_day") != t.date().isoformat():
         db.put("tg_week_day", t.date().isoformat())
-        tg.send(week_summary(db))
+        txt = week_summary(db)
+        try:
+            from . import webapi3
+            from types import SimpleNamespace
+            txt += "\n\n" + webapi3.health_line(SimpleNamespace(db=db, sessions={}))
+        except Exception:  # noqa: BLE001
+            pass
+        tg.send(txt)

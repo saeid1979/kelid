@@ -566,7 +566,8 @@ def act(state, user, role, names, action, d):
         db.con.execute("UPDATE users SET totp_on=0, totp_secret='' WHERE name=?", (w._s(d, "name", 40),))
         db.con.commit()
         return {"ok": True}
-    raise ValueError("دستور نامعتبر")
+    from . import webapi3
+    return webapi3.act(state, user, role, names, action, d)
 
 
 def act_slow(state, user, role, action, d):

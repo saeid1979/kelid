@@ -33,6 +33,12 @@ CREATE TABLE IF NOT EXISTS clients(id INTEGER PRIMARY KEY, name TEXT, phone TEXT
 CREATE TABLE IF NOT EXISTS followups(id INTEGER PRIMARY KEY, client_id INTEGER, text TEXT, due TEXT, done INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS visits(id INTEGER PRIMARY KEY, property_id INTEGER, client_id INTEGER, at TEXT, note TEXT, agent TEXT, done INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS pub_links(token TEXT PRIMARY KEY, property_id INTEGER, created TEXT);
+CREATE TABLE IF NOT EXISTS price_hist(id INTEGER PRIMARY KEY, property_id INTEGER, price INTEGER, at TEXT);
+CREATE TABLE IF NOT EXISTS deal_steps(id INTEGER PRIMARY KEY, deal_id INTEGER, ord INTEGER, label TEXT, done INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS dues(id INTEGER PRIMARY KEY, kind TEXT, title TEXT, amount INTEGER, due TEXT, done INTEGER DEFAULT 0, agent TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS expenses(id INTEGER PRIMARY KEY, day TEXT, cat TEXT, amount INTEGER, note TEXT, user TEXT);
+CREATE TABLE IF NOT EXISTS templates(id INTEGER PRIMARY KEY, name TEXT, body TEXT);
+CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, ref TEXT, user TEXT, text TEXT, at TEXT);
 """
 
 
@@ -64,8 +70,11 @@ class DB:
         cols = {r[1] for r in self.con.execute("PRAGMA table_info(clients)")}
         if "agent" not in cols:
             self.con.execute("ALTER TABLE clients ADD COLUMN agent TEXT DEFAULT ''")
+        for col, typ in (("blocked", "INTEGER DEFAULT 0"), ("block_note", "TEXT DEFAULT ''"), ("birthday", "TEXT DEFAULT ''"), ("src", "TEXT DEFAULT ''")):
+            if col not in cols:
+                self.con.execute(f"ALTER TABLE clients ADD COLUMN {col} {typ}")
         pc = {r[1] for r in self.con.execute("PRAGMA table_info(properties)")}
-        for col, typ in (("owner_name", "TEXT DEFAULT ''"), ("owner_phone", "TEXT DEFAULT ''"), ("lat", "REAL"), ("lng", "REAL")):
+        for col, typ in (("tags", "TEXT DEFAULT ''"), ("expires", "TEXT DEFAULT ''"), ("owner_name", "TEXT DEFAULT ''"), ("owner_phone", "TEXT DEFAULT ''"), ("lat", "REAL"), ("lng", "REAL")):
             if col not in pc:
                 self.con.execute(f"ALTER TABLE properties ADD COLUMN {col} {typ}")
         self.con.commit()
