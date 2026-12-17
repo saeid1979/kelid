@@ -220,6 +220,13 @@ def start_server(path, port):
         pw = secrets.token_urlsafe(9)
         st.add_user("admin", pw, "admin")
         log(f"admin user created. password: {pw}  (set KELID_ADMIN_PASSWORD in the Space secrets to choose your own)")
+    for line in os.environ.get("KELID_USERS", "").splitlines():  # "name:password" per line -> a colleague account (role agent)
+        name, _, pwd = line.strip().partition(":")
+        if name and name != "admin" and len(pwd) >= 6:
+            st.add_user(name, pwd, "agent")
+            log(f"colleague account ready: {name}")
+        elif line.strip():
+            log("skipped a colleague line (needs name:password with 6+ characters, name must not be admin)")
     httpd = ThreadingHTTPServer(("0.0.0.0", port), make_handler(st))
     httpd.daemon_threads = True
     threading.Thread(target=httpd.serve_forever, daemon=True).start()

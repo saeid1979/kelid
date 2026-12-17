@@ -40,6 +40,8 @@ public class KelidService extends Service {
 
     private volatile boolean running;
     private Thread worker;
+    private Thread tunnel;
+    private volatile Process tunnelProc;
     private volatile Process process;
     private PowerManager.WakeLock wakeLock;
 
@@ -111,6 +113,8 @@ public class KelidService extends Service {
             }
             worker = new Thread(this::loop, "kelid-runner");
             worker.start();
+            tunnel = new Thread(this::tunnelLoop, "kelid-tunnel");
+            tunnel.start();
         }
         return START_STICKY;
     }
@@ -144,6 +148,73 @@ public class KelidService extends Service {
             long wait = ran < 30_000 ? 30_000 : 5_000; // crash loops back off
             log("[app] stopped, restarting in " + (wait / 1000) + "s");
             try { Thread.sleep(wait); } catch (InterruptedException e) { break; }
+        }
+    }
+
+
+    /** Public access for colleagues: cloudflared connects this phone to Cloudflare (outbound only, no open ports). */
+    private void tunnelLoop() {
+        while (running) {
+            String token = prefs(this).getString("cf_token", "");
+            if (token.isEmpty()) {
+                try { Thread.sleep(5000); } catch (InterruptedException e) { return; }
+                continue;
+            }
+            long t0 = System.currentTimeMillis();
+            try {
+                File exe = new File(getApplicationInfo().nativeLibraryDir, "libcloudflared.so");
+                if (!exe.exists()) {
+                    log("[tunnel] cloudflared is not part of this build");
+                    return;
+                }
+                File ssl = new File(getNoBackupFilesDir(), "youtubedl-android/packages/python/usr/etc/tls/cert.pem");
+                List<String> cmd = new ArrayList<>();
+                cmd.add(exe.getAbsolutePath());
+                cmd.add("tunnel");
+                cmd.add("--no-autoupdate");
+                cmd.add("--protocol");
+                cmd.add("http2");
+                cmd.add("--edge-ip-version");
+                cmd.add("4");
+                // Android has no /etc/resolv.conf, which Go programs need: look the Cloudflare edge up here instead
+                int n = 0;
+                for (String host : new String[]{"region1.v2.argotunnel.com", "region2.v2.argotunnel.com"}) {
+                    try {
+                        for (java.net.InetAddress a : java.net.InetAddress.getAllByName(host)) {
+                            if (a instanceof java.net.Inet4Address && n < 4) {
+                                cmd.add("--edge");
+                                cmd.add(a.getHostAddress() + ":7844");
+                                n++;
+                            }
+                        }
+                    } catch (Throwable ignored) { }
+                }
+                log("[tunnel] starting cloudflared (" + n + " edge addresses found)");
+                cmd.add("run");
+                ProcessBuilder pb = new ProcessBuilder(cmd);
+                pb.redirectErrorStream(true);
+                Map<String, String> env = pb.environment();
+                env.put("TUNNEL_TOKEN", token);
+                env.put("SSL_CERT_FILE", ssl.getAbsolutePath());
+                env.put("HOME", homeDir(this).getAbsolutePath());
+                env.put("TMPDIR", getCacheDir().getAbsolutePath());
+                Process proc = pb.start();
+                tunnelProc = proc;
+                try (BufferedReader r = new BufferedReader(new InputStreamReader(proc.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = r.readLine()) != null) {
+                        line = line.replace(token, "***");
+                        log("[tunnel] " + (line.length() > 220 ? line.substring(0, 220) : line));
+                    }
+                }
+                log("[tunnel] cloudflared exited with code " + proc.waitFor());
+                tunnelProc = null;
+            } catch (Throwable t) {
+                log("[tunnel] error: " + t);
+            }
+            if (!running) return;
+            long wait = System.currentTimeMillis() - t0 < 30_000 ? 30_000 : 5_000;
+            try { Thread.sleep(wait); } catch (InterruptedException e) { return; }
         }
     }
 
@@ -234,6 +305,7 @@ public class KelidService extends Service {
         env.put("HF_DATASET", p.getString("hf_dataset", "Kelid/kelid-data"));
         env.put("KELID_ADMIN_PASSWORD", p.getString("admin_pw", ""));
         env.put("KELID_TG_TOKEN", p.getString("tg_token", ""));
+        env.put("KELID_USERS", p.getString("users", ""));
 
         log("[app] starting Kelid");
         Process proc = pb.start();
@@ -265,6 +337,9 @@ public class KelidService extends Service {
                 if (pr.isAlive()) pr.destroyForcibly();
             }).start();
         }
+        final Process tp = tunnelProc;
+        if (tp != null) tp.destroy();
+        if (tunnel != null) tunnel.interrupt();
         if (worker != null) worker.interrupt();
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         super.onDestroy();
