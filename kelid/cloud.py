@@ -81,7 +81,7 @@ class HubApi:
     def download_all(self, repo, folder):
         folder = Path(folder)
         for path, _size in self.list_files(repo) or []:
-            if path == ".gitattributes":
+            if path == ".gitattributes" or path.startswith("backups/"):
                 continue
             r = self._open(f"{self.base}/datasets/{repo}/resolve/main/{urllib.parse.quote(path)}")
             dest = folder / path
@@ -95,9 +95,11 @@ class HubApi:
                     f.write(chunk)
             os.replace(tmp, dest)
 
-    def commit(self, repo, files, message="sync"):
-        """files: [(path_in_repo, bytes)] in ONE commit."""
+    def commit(self, repo, files, message="sync", deletes=()):
+        """files: [(path_in_repo, bytes)] (and files to delete) in ONE commit."""
         lines = [json.dumps({"key": "header", "value": {"summary": message}})]
+        for path in deletes:
+            lines.append(json.dumps({"key": "deletedFile", "value": {"path": path}}))
         for path, data in files:
             lines.append(json.dumps({"key": "file", "value": {"content": base64.b64encode(data).decode(), "path": path, "encoding": "base64"}}))
         self._open(f"{self.base}/api/datasets/{repo}/commit/main", data="\n".join(lines).encode(),
@@ -130,6 +132,7 @@ class Sync:
         self.lock = threading.Lock()
         self.last_hash = None
         self.last_files = None
+        self.last_backup_day = None
         self.api = api or HubApi(token)
 
     # ---- restore (at start) ----
@@ -191,6 +194,24 @@ class Sync:
                     tmp.parent.rmdir()
                 except OSError:
                     pass
+            try:  # one dated copy per day, the last 14 are kept (a bad edit can be undone from these)
+                day = time.strftime("%Y-%m-%d")
+                if day != self.last_backup_day:
+                    snap = self._snapshot()
+                    try:
+                        old = sorted(p for p, _ in (self.api.list_files(self.repo) or []) if p.startswith("backups/kelid-") and p != f"backups/kelid-{day}.db")
+                        stale = old[:-13] if len(old) > 13 else []
+                        self.api.commit(self.repo, [(f"backups/kelid-{day}.db", snap.read_bytes())], "daily backup", deletes=stale)
+                    finally:
+                        snap.unlink(missing_ok=True)
+                        try:
+                            snap.parent.rmdir()
+                        except OSError:
+                            pass
+                    self.last_backup_day = day
+                    log("daily backup saved")
+            except Exception as e:  # noqa: BLE001
+                log("daily backup failed (will retry):", e)
             try:  # photos: failure here must not block the database
                 fdir = self.folder / "files"
                 if fdir.exists():

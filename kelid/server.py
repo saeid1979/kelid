@@ -21,6 +21,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
 from .db import DB, default_path
 from . import io_tools
@@ -29,6 +30,9 @@ READ = {"q", "one", "get", "properties", "deals", "stats", "alerts", "clients", 
         "units", "payments", "docs", "find_duplicates", "deals_of_client", "commissions"}
 SECRET_KEYS = {"ai_key", "ai_base", "ai_model", "tg_token", "tg_chat", "tg_daily"}
 SESSION_HOURS = 12
+# what an agent may call through /rpc (everything else: admin only). Lists are filtered to his own / unassigned items.
+AGENT_RPC = {"properties", "deals", "clients", "followups", "deals_of_client", "stats", "alerts", "find_duplicates", "dup_key",
+             "project", "phases", "units", "docs", "add_followup", "toggle_followup", "move_deal", "confirm_property", "set_property_status"}
 
 USERS_SQL = """CREATE TABLE IF NOT EXISTS users(name TEXT PRIMARY KEY, salt TEXT, hash TEXT, role TEXT, created TEXT);
 CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, at TEXT, user TEXT, method TEXT, args TEXT);"""
@@ -55,6 +59,11 @@ class State:
         self.db.con = sqlite3.connect(self.db.path, check_same_thread=False, timeout=15)
         self.db.con.row_factory = sqlite3.Row
         self.db.con.executescript(USERS_SQL)
+        cols = {r[1] for r in self.db.con.execute("PRAGMA table_info(users)")}
+        for c in ("alias", "tg_chat"):
+            if c not in cols:
+                self.db.con.execute(f"ALTER TABLE users ADD COLUMN {c} TEXT DEFAULT ''")
+        self.db.con.commit()
         self.lock = threading.Lock()
         self.sessions = {}  # token -> (name, role, expires)
         self.fails = {}  # ip -> (count, first_time)
@@ -63,11 +72,13 @@ class State:
     def add_user(self, name, pw, role):
         salt = secrets.token_hex(16)
         with self.lock:
-            self.db.con.execute("INSERT OR REPLACE INTO users VALUES(?,?,?,?,datetime('now'))", (name, salt, _hash(pw, salt), role))
+            self.db.con.execute("INSERT INTO users(name,salt,hash,role,created) VALUES(?,?,?,?,datetime('now')) "
+                                "ON CONFLICT(name) DO UPDATE SET salt=excluded.salt, hash=excluded.hash, role=excluded.role",
+                                (name, salt, _hash(pw, salt), role))
             self.db.con.commit()
 
     def users(self):
-        return [dict(r) for r in self.db.con.execute("SELECT name, role, created FROM users")]
+        return [dict(r) for r in self.db.con.execute("SELECT name, role, created, alias, (tg_chat<>'' AND tg_chat IS NOT NULL) AS tg FROM users")]
 
     def login(self, name, pw, ip):
         c, t0 = self.fails.get(ip, (0, time.time()))
@@ -149,6 +160,18 @@ class State:
                 res = match.clients_for_property(self.db, p, 5) if p else []
         return [{"score": sc, "reasons": why, "item": _ser(it)} for sc, why, it in res]
 
+    def snapshot_bytes(self):
+        import tempfile
+        tmp = Path(tempfile.mkdtemp()) / "kelid.db"
+        dst = sqlite3.connect(tmp)
+        with dst:
+            self.db.con.backup(dst)
+        dst.close()
+        data = tmp.read_bytes()
+        tmp.unlink()
+        tmp.parent.rmdir()
+        return data
+
     def who(self, tok):
         s = self.sessions.get(tok)
         if not s or s[2] < time.time():
@@ -156,10 +179,54 @@ class State:
             return None
         return s
 
+    def act(self, user, role, action, data):
+        from . import webapi
+        with self.lock:
+            out = webapi.act(self, user, role, action, data)
+            if not action.endswith(("_list", "_get", "_status", "get")) and action not in ("audit", "project_list", "tg_code"):
+                self.db.con.execute("INSERT INTO audit(at,user,method,args) VALUES(datetime('now'),?,?,?)",
+                                    (user, action, json.dumps(data, ensure_ascii=False)[:300] if action != "photo_add" else "photo"))
+                self.db.con.commit()
+        if action == "property_add" and isinstance(out, dict) and out.get("id"):
+            threading.Thread(target=self._notify_new_property, args=(out["id"], user), daemon=True).start()
+        return _ser(out)
+
+    def _notify_new_property(self, pid, user):
+        """Tell the agents (on Telegram) whose clients fit a new property. The owner is told by the bot itself."""
+        try:
+            from . import match
+            from .telegram import Telegram
+            from .db import KINDS
+            from .util import fa, money
+            with self.lock:
+                p = self.db.one("SELECT * FROM properties WHERE id=?", pid)
+                hits = [(sc, c) for sc, _w, c in match.clients_for_property(self.db, p, 6) if sc >= 60]
+                chats = {r["name"]: r["tg_chat"] for r in self.db.con.execute("SELECT name, tg_chat FROM users WHERE tg_chat<>'' AND tg_chat IS NOT NULL")}
+                tg = Telegram(self.db)
+            mine = {}
+            for sc, c in hits:
+                who = (c["agent"] or "") if "agent" in c.keys() else ""
+                if who in chats and who != user:
+                    mine.setdefault(who, []).append((sc, c))
+            for who, lst in mine.items():
+                msg = (f"🆕 ملک تازه: {p['title']}\n{KINDS[p['kind']]} · {fa(int(p['m2'] or 0))} متر · {money(p['price'])}\n"
+                       "🎯 مناسب برای مشتری‌های تو: " + "، ".join(f"{c['name']} ({fa(sc)}٪)" for sc, c in lst))
+                tg.send(msg, chat=chats[who])
+        except Exception as e:  # noqa: BLE001
+            print("[kelid] match notify failed:", e, flush=True)
+
+    def _owns_client(self, role, user, cid):
+        from . import webapi
+        r = self.db.con.execute("SELECT agent FROM clients WHERE id=?", (int(cid),)).fetchone()
+        return role == "admin" or (r is not None and webapi.can(role, webapi.names_of(self, user), r["agent"]))
+
     def rpc(self, user, role, method, args, kwargs=None):
+        from . import webapi
         kwargs = kwargs or {}
         if method.startswith("_") or method in ("con", "path", "seed", "seed_clients"):
             raise PermissionError("این دستور مجاز نیست")
+        if role != "admin" and method not in AGENT_RPC:
+            raise PermissionError("این کار فقط برای مدیر است")
         if method in ("q", "one", "x") and args and "users" in str(args[0]).lower().replace("audit", ""):
             raise PermissionError("دسترسی به جدول کاربران مجاز نیست")
         if method in ("q", "one", "x") and args and "audit" in str(args[0]).lower() and role != "admin":
@@ -170,11 +237,63 @@ class State:
         if not callable(fn):
             raise AttributeError(method)
         with self.lock:
+            names = webapi.names_of(self, user)
+            if role != "admin":
+                if method == "stats":
+                    return webapi.agent_stats(self, user)
+                if method == "alerts":
+                    return [list(a) for a in webapi.agent_alerts(self, user)]
+                if method in ("add_followup", "deals_of_client") and args and not self._owns_client(role, user, args[0]):
+                    raise PermissionError("این مشتری برای تو نیست")
+                if method == "toggle_followup" and args:
+                    f = self.db.con.execute("SELECT client_id FROM followups WHERE id=?", (int(args[0]),)).fetchone()
+                    if not f or not self._owns_client(role, user, f["client_id"]):
+                        raise PermissionError("این پیگیری برای تو نیست")
+                if method in ("confirm_property", "set_property_status") and args:
+                    pr = self.db.con.execute("SELECT agent FROM properties WHERE id=?", (int(args[0]),)).fetchone()
+                    if not pr or not webapi.can(role, names, pr["agent"]):
+                        raise PermissionError("این ملک برای تو نیست")
+                if method == "move_deal" and args:
+                    dl = self.db.con.execute("SELECT agent FROM deals WHERE id=?", (int(args[0]),)).fetchone()
+                    if not dl or not webapi.can(role, names, dl["agent"]):
+                        raise PermissionError("این معامله برای تو نیست")
             if method not in READ:
                 self.db.con.execute("INSERT INTO audit(at,user,method,args) VALUES(datetime('now'),?,?,?)",
                                     (user, method, json.dumps([args, kwargs], ensure_ascii=False)[:300]))
             out = fn(*args, **kwargs)
+            if role != "admin":
+                if method == "clients":
+                    out = [r for r in out if webapi.can(role, names, r["agent"])]
+                elif method == "properties":
+                    out = [r for r in out if webapi.can(role, names, r["agent"])]
+                elif method == "deals":
+                    out = [r for r in out if webapi.can(role, names, r["agent"])]
+                elif method == "followups":
+                    keep = {r["id"] for r in self.db.con.execute("SELECT id, agent FROM clients") if webapi.can(role, names, r["agent"])}
+                    out = [r for r in out if r["client_id"] in keep]
         return _ser(out)
+
+
+def _icon(size):
+    """A plain brand-coloured PNG with a white key-like ring (pure Python, no image library)."""
+    import struct
+    import zlib
+    cx, cy, r1, r2 = size * 0.4, size * 0.5, size * 0.2, size * 0.1
+    rows = []
+    for y in range(size):
+        row = bytearray([0])
+        for x in range(size):
+            d = ((x - cx) ** 2 + (y - cy) ** 2) ** 0.5
+            ring = r2 <= d <= r1
+            shaft = size * 0.4 <= x <= size * 0.84 and abs(y - cy) <= size * 0.04
+            tooth = (size * 0.66 <= x <= size * 0.72 or size * 0.78 <= x <= size * 0.84) and cy <= y <= cy + size * 0.14
+            row += bytes((255, 255, 255)) if (ring or shaft or tooth) else bytes((15, 92, 77))
+        rows.append(bytes(row))
+    def chunk(t, d):
+        c = struct.pack(">I", len(d)) + t + d
+        return c + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(b"".join(rows), 6)) + chunk(b"IEND", b""))
 
 
 def make_handler(state):
@@ -208,12 +327,57 @@ def make_handler(state):
                 return self._file(here / "fonts" / "Vazirmatn-Regular.ttf", "font/ttf")
             if self.path == "/font-bold.ttf":
                 return self._file(here / "fonts" / "Vazirmatn-Bold.ttf", "font/ttf")
+            u = urlparse(self.path)
+            q = parse_qs(u.query)
+            if u.path == "/manifest.json":
+                return self._raw(200, "application/manifest+json", json.dumps({
+                    "name": "کلید", "short_name": "کلید", "lang": "fa", "dir": "rtl", "start_url": "/", "display": "standalone",
+                    "background_color": "#0f5c4d", "theme_color": "#0f5c4d",
+                    "icons": [{"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+                              {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}]}, ensure_ascii=False).encode())
+            if u.path == "/sw.js":
+                return self._raw(200, "application/javascript", b"self.addEventListener('install',e=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));self.addEventListener('fetch',e=>{});")
+            if u.path in ("/icon-192.png", "/icon-512.png"):
+                return self._raw(200, "image/png", _icon(192 if "192" in u.path else 512), cache="max-age=86400")
+            if u.path.startswith(("/photo/", "/backup")):
+                s = state.who(q.get("k", [""])[0])
+                if not s:
+                    return self._send(401, {"error": "وارد شو"})
+                if u.path == "/backup":
+                    if s[1] != "admin":
+                        return self._send(403, {"error": "فقط مدیر"})
+                    with state.lock:
+                        data = state.snapshot_bytes()
+                    return self._raw(200, "application/octet-stream", data, extra={"Content-Disposition": 'attachment; filename="kelid.db"'})
+                try:
+                    from . import webapi
+                    with state.lock:
+                        f = state.db.con.execute("SELECT pf.*, p.agent AS pagent FROM property_files pf JOIN properties p ON p.id=pf.property_id WHERE pf.id=?", (int(u.path.rsplit("/", 1)[1]),)).fetchone()
+                        ok = f and webapi.can(s[1], webapi.names_of(state, s[0]), f["pagent"])
+                    path = Path(f["path"]) if ok else None
+                    if not path or not path.is_file():
+                        return self._send(404, {"error": "پیدا نشد"})
+                    ct = {".png": "image/png", ".webp": "image/webp"}.get(path.suffix.lower(), "image/jpeg")
+                    return self._raw(200, ct, path.read_bytes(), cache="private, max-age=3600")
+                except (ValueError, IndexError):
+                    return self._send(404, {"error": "پیدا نشد"})
             self._send(200, {"ok": True, "app": "kelid"})
+
+        def _raw(self, code, ctype, data, cache="no-cache", extra=None):
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", cache)
+            self.send_header("X-Content-Type-Options", "nosniff")
+            for k, v in (extra or {}).items():
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(data)
 
         def do_POST(self):
             try:
                 n = int(self.headers.get("Content-Length", 0))
-                if n > 5_000_000:
+                if n > 9_000_000:
                     return self._send(413, {"error": "حجم زیاد است"})
                 data = json.loads(self.rfile.read(n) or b"{}")
                 if self.path == "/login":
@@ -230,6 +394,8 @@ def make_handler(state):
                     return self._send(200, state.change_own_password(s[0], str(data.get("old", "")), str(data.get("new", "")), self.client_address[0]))
                 if self.path == "/match":
                     return self._send(200, {"result": state.match(data)})
+                if self.path == "/act":
+                    return self._send(200, {"result": state.act(s[0], s[1], str(data.get("action", "")), data.get("data", {}) or {})})
                 if self.path == "/rpc":
                     return self._send(200, {"result": state.rpc(s[0], s[1], data["method"], data.get("args", []), data.get("kwargs", {}))})
                 self._send(404, {"error": "پیدا نشد"})

@@ -3,7 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#14212B">
+<meta name="theme-color" content="#0f5c4d">
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/icon-192.png">
 <title>کلید</title>
 <style>
 @font-face{font-family:Vazirmatn;src:url(/font.ttf) format("truetype");font-weight:400}
@@ -455,6 +457,286 @@ async function usersSheet(){
   s.querySelectorAll("[data-rm]").forEach(b=>b.onclick=async()=>{ if(!confirm("کاربر «"+b.dataset.rm+"» حذف شود؟")) return;
     try{ await post("/users",{action:"delete",name:b.dataset.rm}); s.remove(); toast("حذف شد"); usersSheet(); }catch(e){toast(e.message);} });
 }
+
+// ======== v3: act API, photos, sharing, voice, projects, commissions, telegram link, audit, backup ========
+async function act(action, data){ const r = await post("/act", {action, data: data||{}}); return r.result; }
+
+function micBtn(id, root){
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition; if(!SR) return "";
+  return `<button type="button" class="g sm mic" data-mic="${id}" style="margin-top:4px">🎤 گفتن</button>`;
+}
+function bindMic(root){
+  root.querySelectorAll("[data-mic]").forEach(b=>b.onclick=()=>{
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition, el = root.querySelector("#"+b.dataset.mic);
+    const r = new SR(); r.lang="fa-IR"; r.interimResults=false; b.textContent="🎤 گوش می‌دهم…";
+    r.onresult=e=>{ const t=[...e.results].map(x=>x[0].transcript).join(" "); el.value=(el.value?el.value+" ":"")+t; };
+    r.onerror=()=>toast("میکروفون در دسترس نیست"); r.onend=()=>b.textContent="🎤 گفتن"; try{ r.start(); }catch(e){ toast("میکروفون در دسترس نیست"); }
+  });
+}
+function form(title, fields, okText, onok){
+  const inp = f => f.options
+    ? `<select id="f_${f.id}">${f.options.map(([v,t])=>`<option value="${esc(v)}" ${v==f.value?"selected":""}>${esc(t)}</option>`).join("")}</select>`
+    : f.area ? `<textarea id="f_${f.id}" rows="3">${esc(f.value??"")}</textarea>${micBtn("f_"+f.id)}`
+    : `<input id="f_${f.id}" type="${f.type||"text"}" ${f.num?'inputmode="numeric"':""} autocomplete="off" value="${esc(f.num?fnum(f.value):(f.value??""))}">`;
+  const s = sheet(`<div class="row"><div class="grow t" style="font-size:18px">${esc(title)}</div><button class="g sm" id="x">بستن</button></div>`
+    + fields.map(f=>`<label>${esc(f.label)}</label>${inp(f)}`).join("")
+    + `<button class="p" style="width:100%;margin-top:14px" id="ok">${esc(okText)}</button>`);
+  $("#x",s).onclick = () => s.remove(); bindMic(s);
+  fields.filter(f=>f.num).forEach(f=>{ $("#f_"+f.id,s).oninput = e => e.target.value = fnum(num(e.target.value)); });
+  $("#ok",s).onclick = async () => {
+    const v = {}; fields.forEach(f=>{ const raw=$("#f_"+f.id,s).value.trim(); v[f.id] = f.num ? num(raw) : raw; });
+    try{ await onok(v, s); }catch(e){ toast(e.message); }
+  };
+  return s;
+}
+const agentField = v => isAdmin() ? [{id:"ag",label:"مشاور (نام کاربر یا نام مشاور)",value:v||""}] : [];
+
+// ---- clients (via act) ----
+function addClient(){
+  form("مشتری جدید",[{id:"n",label:"نام"},{id:"ph",label:"تلفن",type:"tel"},{id:"k",label:"نیاز",options:ckEntries,value:"sale"},
+    {id:"b",label:"بودجه (تومان)",num:true},{id:"no",label:"توضیح",area:true},...agentField(me?.name)],"ثبت", async(v,s)=>{
+    if(!v.n) throw new Error("نام را بنویس");
+    await act("client_add",{name:v.n,phone:v.ph,kind:v.k,budget:v.b,note:v.no,agent:v.ag}); s.remove(); toast("مشتری ثبت شد ✓"); tab="clients"; render(); });
+}
+async function clientSheet(id){
+  const [c, fus, deals, mt] = await Promise.all([act("client_get",{id}), rpck("followups",[id],{}), rpc("deals_of_client",id),
+    post("/match",{client:id}).then(r=>r.result).catch(()=>[])]);
+  const s = sheet(`<div class="row"><div class="grow"><div class="t" style="font-size:18px">${esc(c.name)}</div>
+    <div class="m">${CKINDS[c.kind]||""} · ${c.budget?"بودجه "+money(c.budget):"بودجه ثبت نشده"}${c.agent?" · مشاور: "+esc(c.agent):""}</div></div><button class="g sm" id="x">بستن</button></div>
+    ${c.phone?`<p><a class="tel" href="tel:${esc(en(c.phone))}">📞 ${esc(c.phone)}</a></p>`:""}
+    ${c.note?`<div class="card" style="white-space:pre-wrap">${esc(c.note)}</div>`:""}
+    <div class="row" style="margin:8px 0"><button class="p grow" id="cl">ثبت تماس</button><button class="g" id="ed">ویرایش</button><button class="g" id="dl" style="color:var(--danger);border-color:var(--danger)">حذف</button></div>
+    <h2>ملک‌های مناسب</h2>${matchCards(mt,"p")}
+    <h2>معامله‌ها</h2>${deals.map(d=>`<div class="card row"><div class="grow t">${esc(d.title)}</div><span class="pill sale">${STAGES[d.stage]}</span></div>`).join("")||'<div class="m">معامله‌ای ثبت نشده</div>'}
+    <h2>پیگیری‌ها</h2><div id="fl">${fus.map(f=>fuCard(f,false)).join("")||'<div class="m">پیگیری‌ای نیست</div>'}</div>
+    <label>پیگیری جدید</label><input id="ft" placeholder="مثلاً تماس برای بازدید">
+    <label>چند روز دیگر؟</label><input id="fd" inputmode="numeric" value="${fa(2)}">
+    <button class="p" style="width:100%;margin-top:12px" id="fa">ثبت پیگیری</button>`);
+  $("#x",s).onclick=()=>s.remove();
+  bindFu(s, ()=>{s.remove(); clientSheet(id);});
+  $("#fa",s).onclick=async()=>{
+    const t=$("#ft",s).value.trim(); if(!t) return $("#ft",s).focus();
+    try{ await rpc("add_followup",id,t,num($("#fd",s).value)); s.remove(); toast("ثبت شد ✓"); if(tab==="today"||tab==="clients") load(); }catch(e){toast(e.message);}
+  };
+  $("#cl",s).onclick=()=>form("ثبت تماس با "+c.name,[{id:"t",label:"چه گفتید؟",area:true},{id:"d",label:"پیگیری بعدی چند روز دیگر؟ (۰ = بدون پیگیری)",num:true,value:0}],"ثبت", async(v,f)=>{
+    await act("client_call",{id,text:v.t,days:v.d}); f.remove(); s.remove(); toast("ثبت شد ✓"); clientSheet(id); if(tab==="clients"||tab==="today") load(); });
+  $("#ed",s).onclick=()=>form("ویرایش مشتری",[{id:"n",label:"نام",value:c.name},{id:"ph",label:"تلفن",type:"tel",value:c.phone||""},
+    {id:"k",label:"نیاز",options:ckEntries,value:c.kind},{id:"b",label:"بودجه (تومان)",num:true,value:c.budget||0},{id:"no",label:"توضیح",area:true,value:c.note||""},...agentField(c.agent)],"ذخیره", async(v,f)=>{
+    await act("client_update",{id,name:v.n,phone:v.ph,kind:v.k,budget:v.b,note:v.no,agent:v.ag}); f.remove(); s.remove(); toast("ذخیره شد ✓"); clientSheet(id); if(tab==="clients") load(); });
+  $("#dl",s).onclick=async()=>{ if(!confirm("«"+c.name+"» و پیگیری‌هایش حذف شود؟")) return;
+    try{ await act("client_delete",{id}); s.remove(); toast("حذف شد"); load(); }catch(e){toast(e.message);} };
+}
+
+// ---- properties (via act) with photos and sharing ----
+function propFields(p){
+  p = p || {};
+  return [{id:"t",label:"عنوان",value:p.title||""},{id:"k",label:"نوع",options:kEntries,value:p.kind||"sale"},{id:"a",label:"منطقه",value:p.area||""},
+    {id:"m",label:"متراژ",num:true,value:Math.round(p.m2||0)},{id:"pr",label:"قیمت یا ارزش (تومان)",num:true,value:p.price||0},{id:"ad",label:"نشانی",value:p.address||""},
+    {id:"fl",label:"طبقه",value:p.floor||""},{id:"pl",label:"پلاک ثبتی",value:p.plate||""},...agentField(p.agent!==undefined?p.agent:me?.name)];
+}
+function addProp(){
+  form("ملک جدید",propFields(null),"ثبت ملک", async(v,s)=>{
+    if(!v.t) throw new Error("عنوان را بنویس");
+    const dup = await rpc("find_duplicates", v.ad, v.m, v.fl, v.pl);
+    if(dup.length && !confirm("ملکی مشابه از قبل ثبت شده: «"+dup[0].title+"». باز هم ثبت شود؟")) return;
+    const r = await act("property_add",{title:v.t,kind:v.k,area:v.a,m2:v.m,price:v.pr,address:v.ad,floor:v.fl,plate:v.pl,agent:v.ag});
+    s.remove(); toast("ملک ثبت شد ✓ — حالا عکس اضافه کن"); tab="props"; render();
+    const list = await rpc("properties","","",false); const p = list.find(x=>x.id===r.id); if(p) propSheet(p);
+  });
+}
+async function addDeal(){
+  const cl = await rpc("clients","");
+  const s=sheet(`<div class="t" style="font-size:18px">معامله جدید</div>
+  <label>عنوان</label><input id="t"><label>نوع</label><select id="k">${kEntries.map(([k,v])=>`<option value="${k}">${v}</option>`).join("")}</select>
+  <label>ارزش (تومان)</label><input id="v" inputmode="numeric">
+  <label>مشتری (نام موجود یا جدید)</label><input id="c" list="cl"><datalist id="cl">${cl.map(c=>`<option value="${esc(c.name)}">`).join("")}</datalist>
+  ${isAdmin()?`<label>مشاور</label><input id="ag" value="${esc(me?.name||"")}">`:""}
+  <button class="p" style="width:100%;margin-top:14px" id="ok">ثبت</button>`);
+  $("#v",s).oninput=e=>e.target.value=fnum(num(e.target.value));
+  $("#ok",s).onclick=async()=>{ const v=id=>$("#"+id,s)?$("#"+id,s).value.trim():""; if(!v("t")) return $("#t",s).focus();
+    try{ await act("deal_add",{title:v("t"),kind:v("k"),value:num(v("v")),client:v("c"),agent:v("ag")}); s.remove(); toast("معامله ثبت شد ✓"); tab="deals"; st.stage=0; render(); }catch(e){toast(e.message);} };
+}
+function shrinkImage(file, max=1600){
+  return new Promise((ok,bad)=>{ const img=new Image(), url=URL.createObjectURL(file);
+    img.onload=()=>{ const k=Math.min(1,max/Math.max(img.width,img.height)), c=document.createElement("canvas");
+      c.width=Math.round(img.width*k); c.height=Math.round(img.height*k); c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+      URL.revokeObjectURL(url); ok(c.toDataURL("image/jpeg",0.82)); };
+    img.onerror=()=>bad(new Error("عکس خوانده نشد")); img.src=url; });
+}
+async function shareProperty(p, photos){
+  const text = `🏠 ${p.title}\n${KINDS[p.kind]} · ${p.area||""}${p.m2?" · "+fa(Math.round(p.m2))+" متر":""}${p.floor&&p.floor!=="-"?" · طبقه "+p.floor:""}\n💰 ${money(p.price)}${p.address?"\n📍 "+p.address:""}\n☎️ ${me?.name||""}`;
+  try{
+    const files=[]; for(const f of photos.slice(0,3)){ const b=await (await fetch("/photo/"+f.id+"?k="+encodeURIComponent(token))).blob(); files.push(new File([b],"photo"+f.id+".jpg",{type:b.type||"image/jpeg"})); }
+    if(navigator.canShare && files.length && navigator.canShare({files})){ await navigator.share({text, files}); return; }
+    if(navigator.share){ await navigator.share({text}); return; }
+  }catch(e){ if(e.name==="AbortError") return; }
+  window.open("https://wa.me/?text="+encodeURIComponent(text), "_blank");
+}
+async function propSheet(p){
+  const [mt, ph] = await Promise.all([post("/match",{property:p.id}).then(r=>r.result).catch(()=>[]), act("photo_list",{property_id:p.id}).then(r=>r.files.filter(f=>f.kind==="image")).catch(()=>[])]);
+  const s=sheet(`<div class="row"><div class="grow t" style="font-size:18px">${esc(p.title)}</div><button class="g sm" id="x">بستن</button></div>
+  <div class="card"><span class="pill ${p.kind}">${KINDS[p.kind]}</span><p>${esc(p.area||"")}${p.address?" · "+esc(p.address):""}</p>
+  <p>${p.m2?fa(Math.round(p.m2))+" متر · ":""}${p.floor&&p.floor!=="-"?"طبقه "+esc(p.floor)+" · ":""}${money(p.price)}</p>
+  <div class="m">مشاور: ${esc(p.agent||"—")} · آخرین به‌روزرسانی: ${ago(p.updated_at)}</div></div>
+  <div id="ph" style="display:flex;gap:8px;overflow-x:auto;padding:8px 0">${ph.map(f=>`<div style="position:relative;flex:0 0 auto"><img src="/photo/${f.id}?k=${encodeURIComponent(token)}" style="height:110px;border-radius:10px;display:block" onerror="this.parentNode.remove()"><button class="g sm" data-del="${f.id}" style="position:absolute;top:4px;left:4px;padding:2px 8px">×</button></div>`).join("")}</div>
+  <div class="row"><label class="g" style="margin:0;padding:10px 14px;border-radius:12px;border:1px solid var(--line);cursor:pointer">📷 افزودن عکس<input id="pf" type="file" accept="image/*" multiple style="display:none"></label><button class="g grow" id="sh">📤 ارسال برای مشتری</button></div>
+  <div class="row" style="margin-top:10px"><button class="p grow" id="cf">✓ هنوز موجود است</button><button class="g" id="ed">ویرایش</button><button class="g" id="ar">بایگانی</button></div>
+  <h2>مشتریان مناسب</h2>${matchCards(mt,"c")}`);
+  $("#x",s).onclick=()=>s.remove();
+  $("#pf",s).onchange=async e=>{ const fs=[...e.target.files]; if(!fs.length) return; toast("در حال ارسال عکس…");
+    try{ for(const f of fs) await act("photo_add",{property_id:p.id,data:await shrinkImage(f)}); s.remove(); toast("عکس ثبت شد ✓"); propSheet(p); }catch(er){toast(er.message);} };
+  s.querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{ if(!confirm("این عکس حذف شود؟")) return; try{ await act("photo_del",{id:Number(b.dataset.del)}); s.remove(); propSheet(p);}catch(er){toast(er.message);} });
+  $("#sh",s).onclick=()=>shareProperty(p, ph);
+  $("#cf",s).onclick=async()=>{try{await rpc("confirm_property",p.id);s.remove();toast("به‌روز شد ✓");load();}catch(e){toast(e.message);}};
+  $("#ar",s).onclick=async()=>{if(!confirm("این ملک بایگانی شود؟"))return;try{await rpc("set_property_status",p.id,"archived");s.remove();toast("بایگانی شد");load();}catch(e){toast(e.message);}};
+  $("#ed",s).onclick=()=>form("ویرایش ملک",propFields(p),"ذخیره", async(v,f)=>{
+    await act("property_update",{id:p.id,title:v.t,kind:v.k,area:v.a,m2:v.m,price:v.pr,address:v.ad,floor:v.fl,plate:v.pl,agent:v.ag});
+    f.remove(); s.remove(); toast("ذخیره شد ✓"); load(); });
+}
+
+// ---- deals edit/delete via act ----
+async function viewDeals(m){
+  const deals = await rpc("deals");
+  if(st.stage===undefined) st.stage=0;
+  const by=i=>deals.filter(d=>d.stage===i);
+  m.innerHTML = `<div class="chips">${STAGES.map((n,i)=>`<button class="chip ${st.stage===i?"on":""}" data-s="${i}">${n} (${fa(by(i).length)})</button>`).join("")}</div>
+  ${by(st.stage).map(d=>`<div class="card"><div class="row"><div class="grow t">${esc(d.title)}</div><span class="pill ${d.kind}">${KINDS[d.kind]}</span></div>
+   <div class="m">${esc(d.client||"")} · ${money(d.value)} · ${ago(d.stage_since)} در این مرحله${d.agent?" · "+esc(d.agent):""}</div>
+   <div class="row" style="margin-top:8px">${d.stage>0?`<button class="g sm" data-mv="${d.id}:${d.stage-1}">→ ${STAGES[d.stage-1]}</button>`:""}
+   ${d.stage<3?`<button class="p sm" data-mv="${d.id}:${d.stage+1}">${STAGES[d.stage+1]} ←</button>`:""}
+   <span class="grow"></span><button class="g sm" data-ed="${d.id}">ویرایش</button><button class="g sm" data-rm="${d.id}" style="color:var(--danger);border-color:var(--danger)">حذف</button></div></div>`).join("")||'<div class="empty">معامله‌ای در این مرحله نیست</div>'}`;
+  m.querySelectorAll("[data-s]").forEach(b=>b.onclick=()=>{st.stage=Number(b.dataset.s); viewDeals(m);});
+  m.querySelectorAll("[data-mv]").forEach(b=>b.onclick=async()=>{const [id,s]=b.dataset.mv.split(":").map(Number);
+    try{await rpc("move_deal",id,s); st.stage=s; viewDeals(m);}catch(e){toast(e.message);} });
+  m.querySelectorAll("[data-rm]").forEach(b=>b.onclick=async()=>{ if(!confirm("این معامله حذف شود؟")) return;
+    try{ await act("deal_delete",{id:Number(b.dataset.rm)}); toast("حذف شد"); viewDeals(m);}catch(e){toast(e.message);} });
+  m.querySelectorAll("[data-ed]").forEach(b=>b.onclick=()=>{ const d=deals.find(x=>x.id==b.dataset.ed);
+    form("ویرایش معامله",[{id:"t",label:"عنوان",value:d.title},{id:"k",label:"نوع",options:kEntries,value:d.kind},{id:"v",label:"ارزش (تومان)",num:true,value:d.value||0},
+      {id:"c",label:"مشتری",value:d.client||""},...agentField(d.agent)],"ذخیره", async(v,f)=>{
+      await act("deal_update",{id:d.id,title:v.t,kind:v.k,value:v.v,client:v.c,agent:v.ag}); f.remove(); toast("ذخیره شد ✓"); viewDeals(m); }); });
+}
+
+// ---- projects ----
+const UNIT_ST = {free:"آزاد", reserved:"رزرو", sold:"فروخته"}, PH_ST = ["شروع نشده","در جریان","تکمیل"], PAY_ST = {1:"پرداخت‌شده",0:"معوق",2:"در آینده"};
+async function projectsSheet(){
+  const r = await act("project_list");
+  const s = sheet(`<div class="row"><div class="grow t" style="font-size:18px">پروژه‌ها</div><button class="g sm" id="x">بستن</button></div>
+    ${r.projects.map(p=>`<div class="card" data-pj="${p.id}"><div class="row"><div class="grow t">${esc(p.name)}</div><span class="pill ${p.kind}">${KINDS[p.kind]||""}</span></div>
+      <div class="m">${esc(p.area||"")} · ${fa(p.floors||0)} طبقه · ارزش ${money(p.total_value)}</div>
+      <div style="background:#e6ecef;border-radius:8px;height:8px;margin:8px 0"><div style="width:${p.progress||0}%;height:8px;border-radius:8px;background:var(--accent)"></div></div>
+      <div class="m">پیشرفت ${fa(p.progress||0)}٪ · ${fa(p.units)} واحد (${fa(p.sold)} فروخته، ${fa(p.reserved)} رزرو)</div></div>`).join("")||'<div class="empty">پروژه‌ای نیست</div>'}
+    ${isAdmin()?'<button class="p" style="width:100%;margin-top:10px" id="add">+ پروژه جدید</button>':""}`);
+  $("#x",s).onclick=()=>s.remove();
+  s.querySelectorAll("[data-pj]").forEach(el=>el.onclick=()=>{ s.remove(); projectSheet(Number(el.dataset.pj)); });
+  if($("#add",s)) $("#add",s).onclick=()=>form("پروژه جدید",[{id:"n",label:"نام پروژه"},{id:"a",label:"منطقه"},{id:"f",label:"تعداد طبقه",num:true},{id:"v",label:"ارزش کل (تومان)",num:true},{id:"k",label:"نوع",options:kEntries,value:"join"}],"ثبت", async(v,f)=>{
+    await act("project_add",{name:v.n,area:v.a,floors:v.f,total_value:v.v,kind:v.k}); f.remove(); s.remove(); projectsSheet(); });
+}
+async function projectSheet(id){
+  const r = await act("project_get",{id}), p = r.project, A = isAdmin();
+  const reopen = ()=>{ s.remove(); projectSheet(id); };
+  const s = sheet(`<div class="row"><div class="grow"><div class="t" style="font-size:18px">${esc(p.name)}</div><div class="m">${esc(p.area||"")} · ${fa(p.floors||0)} طبقه · ${money(p.total_value)}</div></div><button class="g sm" id="back">پروژه‌ها</button><button class="g sm" id="x">بستن</button></div>
+    <div class="m" style="margin:8px 0">پیشرفت ${fa(p.progress||0)}٪</div>
+    <div style="background:#e6ecef;border-radius:8px;height:8px"><div style="width:${p.progress||0}%;height:8px;border-radius:8px;background:var(--accent)"></div></div>
+    ${A?'<div class="row" style="margin-top:8px"><button class="g grow" id="pe">ویرایش پروژه</button><button class="g" id="pd" style="color:var(--danger);border-color:var(--danger)">حذف</button></div>':""}
+    <h2>مراحل ${A?'<span class="m">(برای تغییر وضعیت لمس کن)</span>':""}</h2>
+    ${r.phases.map(h=>`<div class="card row" data-ph="${h.id}"><div class="grow"><div class="t">${esc(h.name)}</div><div class="m">${esc(h.note||"")}</div></div><span class="pill ${h.state==2?"sale":h.state==1?"rent":"build"}">${PH_ST[h.state]}</span></div>`).join("")}
+    <h2>واحدها</h2>
+    ${r.units.map(u=>`<div class="card row" data-un="${u.id}"><div class="grow"><div class="t">${esc(u.code)}</div><div class="m">طبقه ${fa(u.floor)} · ${fa(Math.round(u.m2||0))} متر · ${money(u.price)}${u.holder?" · "+esc(u.holder):""}</div></div><span class="pill ${u.status==="sold"?"sale":u.status==="reserved"?"rent":"build"}">${UNIT_ST[u.status]||u.status}</span></div>`).join("")||'<div class="m">واحدی ثبت نشده</div>'}
+    ${A?'<button class="g" style="width:100%;margin-top:8px" id="ua">+ واحد</button>':""}
+    ${A?`<h2>پرداخت‌ها</h2>${r.payments.map(y=>`<div class="card row" data-py="${y.id}"><div class="grow"><div class="t">${esc(y.label)}</div><div class="m">${money(y.amount)}</div></div><span class="pill ${y.state==1?"sale":y.state==0?"build":"rent"}">${PAY_ST[y.state]}</span></div>`).join("")||'<div class="m">پرداختی ثبت نشده</div>'}<button class="g" style="width:100%;margin-top:8px" id="ya">+ پرداخت</button>`:""}
+    <h2>مدارک</h2>
+    ${r.docs.map(d=>`<div class="card row" data-dc="${d.id}"><div class="grow"><div class="t">${esc(d.title)}</div><div class="m">${esc(d.note||"")}</div></div><span class="pill ${d.ok?"sale":"build"}">${d.ok?"✓ تأیید":"در انتظار"}</span></div>`).join("")||'<div class="m">مدرکی ثبت نشده</div>'}
+    ${A?'<button class="g" style="width:100%;margin-top:8px" id="da">+ مدرک</button>':""}`);
+  $("#x",s).onclick=()=>s.remove(); $("#back",s).onclick=()=>{ s.remove(); projectsSheet(); };
+  if(!A) return;
+  $("#pe",s).onclick=()=>form("ویرایش پروژه",[{id:"n",label:"نام",value:p.name},{id:"a",label:"منطقه",value:p.area||""},{id:"f",label:"طبقه",num:true,value:p.floors||0},{id:"v",label:"ارزش کل",num:true,value:p.total_value||0},{id:"k",label:"نوع",options:kEntries,value:p.kind||"join"},{id:"p",label:"پیشرفت (۰ تا ۱۰۰)",num:true,value:p.progress||0}],"ذخیره",async(v,f)=>{
+    await act("project_update",{id,name:v.n,area:v.a,floors:v.f,total_value:v.v,kind:v.k,progress:v.p}); f.remove(); reopen(); });
+  $("#pd",s).onclick=async()=>{ if(!confirm("کل پروژه با واحدها و پرداخت‌هایش حذف شود؟")) return; await act("project_delete",{id}); s.remove(); projectsSheet(); };
+  s.querySelectorAll("[data-ph]").forEach(el=>el.onclick=async()=>{ await act("phase_cycle",{id:Number(el.dataset.ph)}); reopen(); });
+  const unitForm=(u)=>form(u?"ویرایش واحد":"واحد جدید",[{id:"c",label:"کد واحد",value:u?.code||""},{id:"fl",label:"طبقه",num:true,value:u?.floor||0},{id:"m",label:"متراژ",num:true,value:Math.round(u?.m2||0)},
+    {id:"st",label:"وضعیت",options:Object.entries(UNIT_ST),value:u?.status||"free"},{id:"pr",label:"قیمت",num:true,value:u?.price||0},{id:"h",label:"خریدار / مالک",value:u?.holder||""}],"ذخیره",async(v,f)=>{
+    await act("unit_save",{id:u?.id,project_id:id,code:v.c,floor:v.fl,m2:v.m,status:v.st,price:v.pr,holder:v.h}); f.remove(); reopen(); });
+  $("#ua",s).onclick=()=>unitForm(null);
+  s.querySelectorAll("[data-un]").forEach(el=>el.onclick=()=>{ const u=r.units.find(x=>x.id==el.dataset.un); const f=unitForm(u);
+    const del=document.createElement("button"); del.className="g"; del.style.cssText="width:100%;margin-top:8px;color:var(--danger);border-color:var(--danger)"; del.textContent="حذف واحد";
+    del.onclick=async()=>{ if(confirm("این واحد حذف شود؟")){ await act("unit_delete",{id:u.id}); f.remove(); reopen(); } }; f.appendChild(del); });
+  const payForm=(y)=>form(y?"ویرایش پرداخت":"پرداخت جدید",[{id:"l",label:"عنوان",value:y?.label||""},{id:"a",label:"مبلغ (تومان)",num:true,value:y?.amount||0},{id:"st",label:"وضعیت",options:Object.entries(PAY_ST),value:y?String(y.state):"2"}],"ذخیره",async(v,f)=>{
+    await act("payment_save",{id:y?.id,project_id:id,label:v.l,amount:v.a,state:v.st}); f.remove(); reopen(); });
+  $("#ya",s).onclick=()=>payForm(null);
+  s.querySelectorAll("[data-py]").forEach(el=>el.onclick=()=>{ const y=r.payments.find(x=>x.id==el.dataset.py); const f=payForm(y);
+    const del=document.createElement("button"); del.className="g"; del.style.cssText="width:100%;margin-top:8px;color:var(--danger);border-color:var(--danger)"; del.textContent="حذف پرداخت";
+    del.onclick=async()=>{ if(confirm("این پرداخت حذف شود؟")){ await act("payment_delete",{id:y.id}); f.remove(); reopen(); } }; f.appendChild(del); });
+  $("#da",s).onclick=()=>form("مدرک جدید",[{id:"t",label:"عنوان"},{id:"n",label:"توضیح"}],"ثبت",async(v,f)=>{ await act("doc_save",{project_id:id,title:v.t,note:v.n}); f.remove(); reopen(); });
+  s.querySelectorAll("[data-dc]").forEach(el=>el.onclick=async()=>{ await act("doc_toggle",{id:Number(el.dataset.dc)}); reopen(); });
+}
+async function commissionsSheet(){
+  const r = await act("commissions_get");
+  const s = sheet(`<div class="row"><div class="grow t" style="font-size:18px">کمیسیون ماهانه</div><button class="g sm" id="x">بستن</button></div>
+    <div class="card row"><div class="grow"><div class="m">هدف ماهانه</div><div class="t">${money(r.target)}</div></div><button class="g sm" id="tg">تغییر</button></div>
+    ${r.rows.slice().reverse().map(c=>`<div class="card row" data-cm="${esc(c.ym)}"><div class="grow"><div class="t">${esc(c.label)} <span class="m">${esc(c.ym)}</span></div></div><b>${money(c.amount)}</b></div>`).join("")||'<div class="empty">چیزی ثبت نشده</div>'}
+    <button class="p" style="width:100%;margin-top:10px" id="add">+ ماه جدید</button>`);
+  $("#x",s).onclick=()=>s.remove();
+  $("#tg",s).onclick=()=>form("هدف ماهانه",[{id:"t",label:"مبلغ (تومان)",num:true,value:r.target}],"ذخیره",async(v,f)=>{ await act("commission_target",{target:v.t}); f.remove(); s.remove(); commissionsSheet(); });
+  const cf=(c)=>{ const f=form(c?"ویرایش":"ماه جدید",[{id:"y",label:"ماه (مثل 2026-12)",value:c?.ym||new Date().toISOString().slice(0,7)},{id:"l",label:"نام ماه (مثل آذر)",value:c?.label||""},{id:"a",label:"کمیسیون (تومان)",num:true,value:c?.amount||0}],"ذخیره",async(v,g)=>{
+    await act("commission_save",{ym:v.y,label:v.l,amount:v.a}); g.remove(); s.remove(); commissionsSheet(); });
+    if(c){ const del=document.createElement("button"); del.className="g"; del.style.cssText="width:100%;margin-top:8px;color:var(--danger);border-color:var(--danger)"; del.textContent="حذف";
+      del.onclick=async()=>{ if(confirm("حذف شود؟")){ await act("commission_delete",{ym:c.ym}); f.remove(); s.remove(); commissionsSheet(); } }; f.appendChild(del); } };
+  $("#add",s).onclick=()=>cf(null);
+  s.querySelectorAll("[data-cm]").forEach(el=>el.onclick=()=>cf(r.rows.find(x=>x.ym===el.dataset.cm)));
+}
+
+// ---- more: account, Telegram link, projects, audit, backup, users ----
+async function tgSheet(){
+  const [c, st2] = await Promise.all([act("tg_code"), act("tg_status")]);
+  const s = sheet(`<div class="row"><div class="grow t" style="font-size:18px">اتصال تلگرام</div><button class="g sm" id="x">بستن</button></div>
+    <p class="m">${st2.linked?"✅ حساب تو به تلگرام وصل است.":"هنوز وصل نیست."}</p>
+    <div class="card"><p>۱) تلگرام را باز کن و به بات «کلید» پیام بده (بات همان است که مدیر ساخته).<br>۲) این پیام را بفرست:</p>
+    <div class="t" style="font-size:24px;text-align:center;direction:ltr;margin:10px 0">/link ${c.code}</div><p class="m">کد ۱۰ دقیقه اعتبار دارد. بعد از اتصال هر روز صبح پیگیری‌های امروز و ملک‌های مناسب مشتری‌هایت را می‌فرستد.</p></div>
+    ${st2.linked?'<button class="g" style="width:100%;color:var(--danger);border-color:var(--danger)" id="ul">قطع اتصال</button>':""}`);
+  $("#x",s).onclick=()=>s.remove();
+  if($("#ul",s)) $("#ul",s).onclick=async()=>{ await act("tg_unlink"); s.remove(); toast("قطع شد"); };
+}
+async function auditSheet(){
+  const r = await act("audit",{limit:150});
+  const s = sheet(`<div class="row"><div class="grow t" style="font-size:18px">گزارش فعالیت</div><button class="g sm" id="x">بستن</button></div>
+    ${r.rows.map(a=>`<div class="card"><div class="row"><b>${esc(a.user)}</b><span class="m grow" style="text-align:left;direction:ltr">${esc(a.at)}</span></div><div class="m">${esc(a.method)}</div><div class="m" style="direction:ltr;text-align:left;word-break:break-all">${esc((a.args||"").slice(0,120))}</div></div>`).join("")||'<div class="empty">چیزی ثبت نشده</div>'}`);
+  $("#x",s).onclick=()=>s.remove();
+}
+async function viewMore(m){
+  m.innerHTML = `<div class="card"><div class="t">${esc(me.name)}</div><div class="m">${isAdmin()?"مدیر":"مشاور"}</div>
+    <div class="row" style="margin-top:10px"><button class="g grow" id="pw">تغییر رمز من</button><button class="g grow" id="tgb">اتصال تلگرام</button></div></div>
+    <div class="card"><div class="t">پروژه‌ها</div><div class="m">مراحل، واحدها، مدارک${isAdmin()?"، پرداخت‌ها":""}</div><button class="p" id="pj" style="margin-top:10px">باز کردن پروژه‌ها</button></div>
+    ${isAdmin()?`<div class="card"><div class="t">مدیریت</div><div class="m">کاربران، کمیسیون، گزارش فعالیت و پشتیبان</div>
+      <div class="row" style="margin-top:10px;flex-wrap:wrap"><button class="p" id="us">کاربران</button><button class="g" id="cm">کمیسیون</button><button class="g" id="au">گزارش فعالیت</button><button class="g" id="bk">دانلود پشتیبان</button></div></div>`:""}
+    <div class="card"><div class="t">نصب روی گوشی</div><div class="m">در منوی مرورگر «Add to Home screen / افزودن به صفحه اصلی» را بزن تا مثل یک برنامه باز شود.</div></div>`;
+  $("#pw").onclick = () => form("تغییر رمز من",[{id:"o",label:"رمز فعلی",type:"password"},{id:"n",label:"رمز جدید (حداقل ۶ نویسه)",type:"password"}],"تغییر", async(v,s)=>{
+    await post("/mypass",{old:v.o,new:v.n}); s.remove(); toast("رمز عوض شد ✓"); });
+  $("#tgb").onclick = () => tgSheet().catch(e=>toast(e.message));
+  $("#pj").onclick = () => projectsSheet().catch(e=>toast(e.message));
+  if($("#us")){ $("#us").onclick = usersSheet; $("#cm").onclick = () => commissionsSheet().catch(e=>toast(e.message)); $("#au").onclick = () => auditSheet().catch(e=>toast(e.message));
+    $("#bk").onclick = () => { location.href = "/backup?k=" + encodeURIComponent(token); }; }
+}
+async function usersSheet(){
+  const r = await post("/users",{action:"list"});
+  const s = sheet(`<div class="row"><div class="grow t" style="font-size:18px">کاربران</div><button class="g sm" id="x">بستن</button></div>
+    <p class="m">«نام‌های مشاور» همان نامی است که در ملک‌ها و معامله‌های قدیمی نوشته شده؛ با آن، این کاربر آن‌ها را هم می‌بیند.</p>
+    ${r.users.map(u=>`<div class="card"><div class="row"><div class="grow"><div class="t">${esc(u.name)}</div><div class="m">${u.role==="admin"?"مدیر":"مشاور"}${u.tg?" · تلگرام ✓":""}${u.alias?" · "+esc(u.alias):""}</div></div></div>
+      <div class="row" style="margin-top:8px;flex-wrap:wrap"><button class="g sm" data-pw="${esc(u.name)}" data-role="${u.role}">رمز / نقش</button><button class="g sm" data-al="${esc(u.name)}" data-v="${esc(u.alias||"")}">نام‌های مشاور</button>
+      ${u.name!==me.name?`<button class="g sm" data-rm="${esc(u.name)}" style="color:var(--danger);border-color:var(--danger)">حذف</button>`:""}</div></div>`).join("")}
+    <button class="p" style="width:100%;margin-top:10px" id="add">+ کاربر جدید</button>`);
+  $("#x",s).onclick = () => s.remove();
+  const roles = [["agent","مشاور"],["admin","مدیر"]];
+  const save = (title,name,role) => form(title,[...(name?[]:[{id:"n",label:"نام کاربری (بدون فاصله)"}]),
+    {id:"p",label:"رمز (حداقل ۶ نویسه)",type:"password"},{id:"r",label:"نقش",options:roles,value:role||"agent"}],"ذخیره", async(v,f)=>{
+    await post("/users",{action:"save",name:name||v.n,password:v.p,role:v.r}); f.remove(); s.remove(); toast("ذخیره شد ✓"); usersSheet(); });
+  $("#add",s).onclick = () => save("کاربر جدید",null,"agent");
+  s.querySelectorAll("[data-pw]").forEach(b=>b.onclick=()=>save("رمز و نقش «"+b.dataset.pw+"»",b.dataset.pw,b.dataset.role));
+  s.querySelectorAll("[data-al]").forEach(b=>b.onclick=()=>form("نام‌های مشاور «"+b.dataset.al+"»",[{id:"a",label:"با ویرگول جدا کن (مثل: سارا نوری، علی کریمی)",value:b.dataset.v}],"ذخیره", async(v,f)=>{
+    await act("set_alias",{name:b.dataset.al,alias:v.a}); f.remove(); s.remove(); toast("ذخیره شد ✓"); usersSheet(); }));
+  s.querySelectorAll("[data-rm]").forEach(b=>b.onclick=async()=>{ if(!confirm("کاربر «"+b.dataset.rm+"» حذف شود؟")) return;
+    try{ await post("/users",{action:"delete",name:b.dataset.rm}); s.remove(); toast("حذف شد"); usersSheet(); }catch(e){toast(e.message);} });
+}
+if("serviceWorker" in navigator){ try{ navigator.serviceWorker.register("/sw.js"); }catch(e){} }
 
 render();
 </script>

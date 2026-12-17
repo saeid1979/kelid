@@ -77,6 +77,12 @@ def run_bot():
                         tg.send(text)
             except Exception:  # noqa: BLE001
                 pass
+            try:
+                from . import team
+                if tg.ready():
+                    team.send_digests(db, tg)
+            except Exception:  # noqa: BLE001
+                pass
             time.sleep(20)
     finally:
         if bot:

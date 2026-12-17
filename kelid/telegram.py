@@ -606,6 +606,13 @@ class BotListener:
                 if first:
                     continue  # never replay old messages the first time
                 m = u.get("message") or {}
+                if m.get("text") and str(m.get("chat", {}).get("id")) != owner:
+                    try:  # a colleague linking his account (or a stranger being told this bot is private)
+                        from . import team
+                        self.tg.send(team.try_link(db, m["text"], m["chat"]["id"]), chat=str(m["chat"]["id"]))
+                    except Exception as e:  # noqa: BLE001
+                        print("[kelid-bot] link error:", e, flush=True)
+                    continue
                 if str(m.get("chat", {}).get("id")) != owner:
                     print(f"[kelid-bot] ignored a message from chat {m.get('chat', {}).get('id')} (owner is {owner})", flush=True)
                     continue

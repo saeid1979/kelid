@@ -48,6 +48,7 @@ class DB:
         self.con.row_factory = sqlite3.Row
         self.con.executescript(SCHEMA)
         self._migrate_deals()
+        self._migrate_cols()
         if not seed:
             self.put("seeded", 1)
             self.put("seeded_clients", 1)
@@ -56,6 +57,12 @@ class DB:
             self._migrate_deals()
         if not self.get("seeded_clients"):
             self.seed_clients()
+
+    def _migrate_cols(self):
+        cols = {r[1] for r in self.con.execute("PRAGMA table_info(clients)")}
+        if "agent" not in cols:
+            self.con.execute("ALTER TABLE clients ADD COLUMN agent TEXT DEFAULT ''")
+            self.con.commit()
 
     # ---- generic ----
     def q(self, sql, *a):
