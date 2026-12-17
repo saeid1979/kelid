@@ -8,6 +8,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
@@ -21,6 +24,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.lang.reflect.Field;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -43,6 +48,10 @@ public class KelidService extends Service {
     private Thread tunnel;
     private volatile Process tunnelProc;
     private volatile Process process;
+    private volatile boolean netKick;
+    private volatile long appStarted;
+    private Thread watchdog;
+    private ConnectivityManager.NetworkCallback netCb;
     private PowerManager.WakeLock wakeLock;
 
     static File homeDir(Context c) { return new File(c.getFilesDir(), "kelid_home"); }
@@ -115,6 +124,9 @@ public class KelidService extends Service {
             worker.start();
             tunnel = new Thread(this::tunnelLoop, "kelid-tunnel");
             tunnel.start();
+            watchdog = new Thread(this::watchdogLoop, "kelid-watchdog");
+            watchdog.start();
+            registerNet();
         }
         return START_STICKY;
     }
@@ -128,6 +140,91 @@ public class KelidService extends Service {
         try (FileOutputStream o = new FileOutputStream(logFile(this), true)) {
             o.write((line + "\n").getBytes(StandardCharsets.UTF_8));
         } catch (IOException ignored) { }
+    }
+
+
+    /** Network switches (Wi-Fi <-> mobile data, airplane mode, signal loss): reconnect the tunnel right away. */
+    private void registerNet() {
+        try {
+            final ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            if (cm == null) return;
+            netCb = new ConnectivityManager.NetworkCallback() {
+                @Override public void onAvailable(Network n) {
+                    log("[net] network available/changed -> reconnecting the tunnel");
+                    kickTunnel();
+                }
+                @Override public void onLost(Network n) {
+                    log("[net] network lost (waiting for a new one)");
+                    note("اینترنت قطع است؛ منتظر اتصال…");
+                }
+            };
+            cm.registerDefaultNetworkCallback(netCb);
+        } catch (Throwable t) {
+            log("[net] callback error: " + t);
+        }
+    }
+
+    private void kickTunnel() {
+        netKick = true;
+        final Process tp = tunnelProc;
+        if (tp != null) tp.destroy();   // the loop starts it again at once on the new network
+    }
+
+    private boolean online() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            Network n = cm == null ? null : cm.getActiveNetwork();
+            NetworkCapabilities c = n == null ? null : cm.getNetworkCapabilities(n);
+            return c != null && c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        } catch (Throwable t) { return true; }
+    }
+
+    private boolean serverAnswers() {
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL("http://127.0.0.1:8765/").openConnection();
+            c.setConnectTimeout(4000); c.setReadTimeout(6000);
+            int code = c.getResponseCode();
+            c.disconnect();
+            return code > 0 && code < 500;
+        } catch (Throwable t) { return false; }
+    }
+
+    /** Every 30 s: is the server answering, is the tunnel alive while the phone is online? If not, restart it. */
+    private void watchdogLoop() {
+        int serverFails = 0, tunnelDown = 0;
+        boolean wasOnline = true;
+        while (running) {
+            try { Thread.sleep(30_000); } catch (InterruptedException e) { return; }
+            try {
+                boolean on = online();
+                if (on && !wasOnline) { log("[watchdog] internet is back"); kickTunnel(); }
+                wasOnline = on;
+                Process pr = process;
+                if (pr != null && pr.isAlive() && System.currentTimeMillis() - appStarted > 90_000) {
+                    if (serverAnswers()) serverFails = 0;
+                    else if (++serverFails >= 3) {
+                        log("[watchdog] server not answering -> restarting it");
+                        serverFails = 0;
+                        pr.destroy();
+                    }
+                }
+                boolean wantTunnel = !prefs(this).getString("cf_token", "").isEmpty();
+                Process tp = tunnelProc;
+                if (wantTunnel && on && (tp == null || !tp.isAlive())) {
+                    if (++tunnelDown >= 2) { log("[watchdog] tunnel is down -> restarting it"); netKick = true; tunnelDown = 0; }
+                } else tunnelDown = 0;
+                if (on && pr != null && pr.isAlive()) note("فعال و آنلاین ✓");
+            } catch (Throwable t) {
+                log("[watchdog] error: " + t);
+            }
+        }
+    }
+
+    private void tunnelWait(long ms) throws InterruptedException {
+        for (long t = 0; t < ms && running; t += 1000) {
+            if (netKick) { netKick = false; return; }
+            Thread.sleep(1000);
+        }
     }
 
     private void loop() {
@@ -213,8 +310,8 @@ public class KelidService extends Service {
                 log("[tunnel] error: " + t);
             }
             if (!running) return;
-            long wait = System.currentTimeMillis() - t0 < 30_000 ? 30_000 : 5_000;
-            try { Thread.sleep(wait); } catch (InterruptedException e) { return; }
+            long wait = System.currentTimeMillis() - t0 < 30_000 ? 15_000 : 3_000;
+            try { tunnelWait(wait); } catch (InterruptedException e) { return; }
         }
     }
 
@@ -309,6 +406,7 @@ public class KelidService extends Service {
 
         log("[app] starting Kelid");
         Process proc = pb.start();
+        appStarted = System.currentTimeMillis();
         process = proc;
         note("فعال — ربات تلگرام و سرور در حال اجرا");
         try (BufferedReader r = new BufferedReader(new InputStreamReader(proc.getInputStream(), StandardCharsets.UTF_8))) {
@@ -329,6 +427,11 @@ public class KelidService extends Service {
 
     @Override public void onDestroy() {
         running = false;
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            if (cm != null && netCb != null) cm.unregisterNetworkCallback(netCb);
+        } catch (Throwable ignored) { }
+        if (watchdog != null) watchdog.interrupt();
         final Process pr = process;
         if (pr != null) {
             pr.destroy(); // SIGTERM: Kelid saves the data to the cloud before it exits
