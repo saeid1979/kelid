@@ -281,6 +281,181 @@ async function addDeal(){
     try{ await rpc("add_deal",v("t"),v("k"),num(v("v")),v("c"),v("ag")); s.remove(); toast("معامله ثبت شد ✓"); tab="deals"; st.stage=0; render(); }catch(e){toast(e.message);} };
 }
 
+// ======== v2: edit / delete, call log, matches, user management (later declarations override the earlier ones) ========
+const CKINDS = {sale:"خرید", rent:"اجاره (مستأجر)", build:"ساخت", join:"مشارکت"};
+const ckEntries = Object.entries(CKINDS), kEntries = Object.entries(KINDS);
+const isAdmin = () => me && me.role === "admin";
+
+function form(title, fields, okText, onok){
+  const inp = f => f.options
+    ? `<select id="f_${f.id}">${f.options.map(([v,t])=>`<option value="${esc(v)}" ${v==f.value?"selected":""}>${esc(t)}</option>`).join("")}</select>`
+    : f.area ? `<textarea id="f_${f.id}" rows="3">${esc(f.value??"")}</textarea>`
+    : `<input id="f_${f.id}" type="${f.type||"text"}" ${f.num?'inputmode="numeric"':""} autocomplete="off" value="${esc(f.num?fnum(f.value):(f.value??""))}">`;
+  const s = sheet(`<div class="row"><div class="grow t" style="font-size:18px">${esc(title)}</div><button class="g sm" id="x">بستن</button></div>`
+    + fields.map(f=>`<label>${esc(f.label)}</label>${inp(f)}`).join("")
+    + `<button class="p" style="width:100%;margin-top:14px" id="ok">${esc(okText)}</button>`);
+  $("#x",s).onclick = () => s.remove();
+  fields.filter(f=>f.num).forEach(f=>{ $("#f_"+f.id,s).oninput = e => e.target.value = fnum(num(e.target.value)); });
+  $("#ok",s).onclick = async () => {
+    const v = {}; fields.forEach(f=>{ const raw=$("#f_"+f.id,s).value.trim(); v[f.id] = f.num ? num(raw) : raw; });
+    try{ await onok(v, s); }catch(e){ toast(e.message); }
+  };
+  return s;
+}
+
+function render(){
+  if(!token){ return loginView(); }
+  const tabs=[["today","☀️","امروز"],["clients","👥","مشتری‌ها"],["props","🏠","ملک‌ها"],["deals","🤝","معامله‌ها"],["more","⚙️","بیشتر"]];
+  app.innerHTML = `<header><h1>🔑 کلید</h1><span class="m" style="color:#cfe">${esc(me?.name)}</span><button id="out">خروج</button></header>
+  <main id="main"></main>${tab==="more"?"":'<button class="fab" id="fab" aria-label="جدید">+</button>'}
+  <nav>${tabs.map(([k,i,t])=>`<button data-t="${k}" class="${tab===k?"on":""}"><b>${i}</b>${t}</button>`).join("")}</nav>`;
+  $("#out").onclick = logout;
+  document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{tab=b.dataset.t; st={q:"",kind:""}; render();});
+  if($("#fab")) $("#fab").onclick = () => ({clients:addClient,props:addProp,deals:addDeal,today:addClient})[tab]();
+  load();
+}
+async function load(){
+  const m=$("#main"); m.innerHTML='<div class="empty">در حال بارگذاری…</div>';
+  try{ await ({today:viewToday,clients:viewClients,props:viewProps,deals:viewDeals,more:viewMore})[tab](m); }
+  catch(e){ m.innerHTML=`<div class="card late">${esc(e.message)}<br><button class="g sm" onclick="load()">دوباره</button></div>`; }
+}
+
+// ---- clients ----
+function addClient(){
+  form("مشتری جدید",[{id:"n",label:"نام"},{id:"ph",label:"تلفن",type:"tel"},{id:"k",label:"نیاز",options:ckEntries,value:"sale"},
+    {id:"b",label:"بودجه (تومان)",num:true},{id:"no",label:"توضیح",area:true}],"ثبت", async(v,s)=>{
+    if(!v.n) throw new Error("نام را بنویس");
+    await rpc("add_client",v.n,v.ph,v.k,v.b,v.no); s.remove(); toast("مشتری ثبت شد ✓"); tab="clients"; render(); });
+}
+async function viewClients(m){
+  const all = await rpc("clients", st.q);
+  const list = st.kind ? all.filter(c=>c.kind===st.kind) : all;
+  const cnt = k => all.filter(c=>c.kind===k).length;
+  m.innerHTML = `<input id="q" placeholder="جستجوی نام، تلفن، توضیح" value="${esc(st.q)}">
+    <div class="chips" style="margin-top:8px">${[["","همه ("+fa(all.length)+")"],...ckEntries.map(([k,v])=>[k,v+" ("+fa(cnt(k))+")"])]
+      .map(([k,t])=>`<button class="chip ${st.kind===k?"on":""}" data-k="${k}">${esc(t)}</button>`).join("")}</div>
+    ${list.map(c=>`<div class="card row" data-c="${c.id}">
+    <div class="grow"><div class="t">${esc(c.name)}</div><div class="m">${esc((c.note||c.phone||"").split("\n").pop())}</div></div>
+    <div style="text-align:left"><span class="pill ${c.kind}">${CKINDS[c.kind]||""}</span><div class="m">${c.budget?money(c.budget):""}</div></div></div>`).join("")||'<div class="empty">مشتری‌ای پیدا نشد</div>'}`;
+  $("#q").oninput = debounce(e=>{st.q=e.target.value; viewClients(m).then(()=>{const i=$("#q");i.focus();i.setSelectionRange(i.value.length,i.value.length);});});
+  m.querySelectorAll("[data-k]").forEach(b=>b.onclick=()=>{st.kind=b.dataset.k; viewClients(m);});
+  m.querySelectorAll("[data-c]").forEach(el=>el.onclick=()=>clientSheet(Number(el.dataset.c)));
+}
+const matchCards = (arr, what) => arr.length ? arr.map(x=>`<div class="card"><div class="row"><div class="grow t">${esc(what==="p"?x.item.title:x.item.name)}</div><span class="pill sale">${fa(x.score)}٪</span></div>
+  <div class="m">${what==="p"?esc(x.item.area||"")+" · "+money(x.item.price):esc(x.item.phone||"")+(x.item.budget?" · بودجه "+money(x.item.budget):"")}</div>
+  <div class="m">${esc((x.reasons||[]).join("، "))}</div></div>`).join("") : '<div class="m">فعلاً مورد مناسبی نیست</div>';
+async function clientSheet(id){
+  const [c, fus, deals, mt] = await Promise.all([rpc("one","SELECT * FROM clients WHERE id=?",id), rpck("followups",[id],{}), rpc("deals_of_client",id),
+    post("/match",{client:id}).then(r=>r.result).catch(()=>[])]);
+  const s = sheet(`<div class="row"><div class="grow"><div class="t" style="font-size:18px">${esc(c.name)}</div>
+    <div class="m">${CKINDS[c.kind]||""} · ${c.budget?"بودجه "+money(c.budget):"بودجه ثبت نشده"}</div></div><button class="g sm" id="x">بستن</button></div>
+    ${c.phone?`<p><a class="tel" href="tel:${esc(en(c.phone))}">📞 ${esc(c.phone)}</a></p>`:""}
+    ${c.note?`<div class="card" style="white-space:pre-wrap">${esc(c.note)}</div>`:""}
+    <div class="row" style="margin:8px 0"><button class="p grow" id="cl">ثبت تماس</button><button class="g" id="ed">ویرایش</button><button class="g" id="dl" style="color:var(--danger);border-color:var(--danger)">حذف</button></div>
+    <h2>ملک‌های مناسب</h2>${matchCards(mt,"p")}
+    <h2>معامله‌ها</h2>${deals.map(d=>`<div class="card row"><div class="grow t">${esc(d.title)}</div><span class="pill sale">${STAGES[d.stage]}</span></div>`).join("")||'<div class="m">معامله‌ای ثبت نشده</div>'}
+    <h2>پیگیری‌ها</h2><div id="fl">${fus.map(f=>fuCard(f,false)).join("")||'<div class="m">پیگیری‌ای نیست</div>'}</div>
+    <label>پیگیری جدید</label><input id="ft" placeholder="مثلاً تماس برای بازدید">
+    <label>چند روز دیگر؟</label><input id="fd" inputmode="numeric" value="${fa(2)}">
+    <button class="p" style="width:100%;margin-top:12px" id="fa">ثبت پیگیری</button>`);
+  $("#x",s).onclick=()=>s.remove();
+  bindFu(s, ()=>{s.remove(); clientSheet(id);});
+  $("#fa",s).onclick=async()=>{
+    const t=$("#ft",s).value.trim(); if(!t) return $("#ft",s).focus();
+    try{ await rpc("add_followup",id,t,num($("#fd",s).value)); s.remove(); toast("ثبت شد ✓"); if(tab==="today"||tab==="clients") load(); }catch(e){toast(e.message);}
+  };
+  $("#cl",s).onclick=()=>form("ثبت تماس با "+c.name,[{id:"t",label:"چه گفتید؟",area:true},{id:"d",label:"پیگیری بعدی چند روز دیگر؟ (۰ = بدون پیگیری)",num:true,value:0}],"ثبت", async(v,f)=>{
+    if(!v.t) throw new Error("متن تماس را بنویس");
+    const note=(c.note?c.note+"\n":"")+"تماس "+jdate(new Date().toISOString())+": "+v.t;
+    await rpc("x","UPDATE clients SET note=? WHERE id=?",note,id);
+    if(v.d>0) await rpc("add_followup",id,"پیگیری: "+v.t.slice(0,40),v.d);
+    f.remove(); s.remove(); toast("ثبت شد ✓"); clientSheet(id); if(tab==="clients"||tab==="today") load(); });
+  $("#ed",s).onclick=()=>form("ویرایش مشتری",[{id:"n",label:"نام",value:c.name},{id:"ph",label:"تلفن",type:"tel",value:c.phone||""},
+    {id:"k",label:"نیاز",options:ckEntries,value:c.kind},{id:"b",label:"بودجه (تومان)",num:true,value:c.budget||0},{id:"no",label:"توضیح",area:true,value:c.note||""}],"ذخیره", async(v,f)=>{
+    if(!v.n) throw new Error("نام را بنویس");
+    await rpc("x","UPDATE clients SET name=?,phone=?,kind=?,budget=?,note=? WHERE id=?",v.n,v.ph,v.k,v.b,v.no,id);
+    f.remove(); s.remove(); toast("ذخیره شد ✓"); clientSheet(id); if(tab==="clients") load(); });
+  $("#dl",s).onclick=async()=>{ if(!confirm("«"+c.name+"» و پیگیری‌هایش حذف شود؟")) return;
+    try{ await rpc("x","DELETE FROM followups WHERE client_id=?",id); await rpc("x","DELETE FROM clients WHERE id=?",id); s.remove(); toast("حذف شد"); load(); }catch(e){toast(e.message);} };
+}
+
+// ---- properties ----
+function propForm(title, p, okText, onok){
+  const v0 = p || {};
+  return form(title,[{id:"t",label:"عنوان",value:v0.title||""},{id:"k",label:"نوع",options:kEntries,value:v0.kind||"sale"},{id:"a",label:"منطقه",value:v0.area||""},
+    {id:"m",label:"متراژ",num:true,value:Math.round(v0.m2||0)},{id:"pr",label:"قیمت یا ارزش (تومان)",num:true,value:v0.price||0},{id:"ad",label:"نشانی",value:v0.address||""},
+    {id:"fl",label:"طبقه",value:v0.floor||""},{id:"pl",label:"پلاک ثبتی",value:v0.plate||""},{id:"ag",label:"مشاور",value:v0.agent||me?.name||""}],okText,onok);
+}
+async function propSheet(p){
+  const mt = await post("/match",{property:p.id}).then(r=>r.result).catch(()=>[]);
+  const s=sheet(`<div class="row"><div class="grow t" style="font-size:18px">${esc(p.title)}</div><button class="g sm" id="x">بستن</button></div>
+  <div class="card"><span class="pill ${p.kind}">${KINDS[p.kind]}</span><p>${esc(p.area||"")}${p.address?" · "+esc(p.address):""}</p>
+  <p>${p.m2?fa(Math.round(p.m2))+" متر · ":""}${p.floor&&p.floor!=="-"?"طبقه "+esc(p.floor)+" · ":""}${money(p.price)}</p>
+  <div class="m">مشاور: ${esc(p.agent||"—")} · آخرین به‌روزرسانی: ${ago(p.updated_at)}</div></div>
+  <div class="row" style="margin-top:10px"><button class="p grow" id="cf">✓ هنوز موجود است</button><button class="g" id="ed">ویرایش</button><button class="g" id="ar">بایگانی</button></div>
+  <h2>مشتریان مناسب</h2>${matchCards(mt,"c")}`);
+  $("#x",s).onclick=()=>s.remove();
+  $("#cf",s).onclick=async()=>{try{await rpc("confirm_property",p.id);s.remove();toast("به‌روز شد ✓");load();}catch(e){toast(e.message);}};
+  $("#ar",s).onclick=async()=>{if(!confirm("این ملک بایگانی شود؟"))return;try{await rpc("set_property_status",p.id,"archived");s.remove();toast("بایگانی شد");load();}catch(e){toast(e.message);}};
+  $("#ed",s).onclick=()=>propForm("ویرایش ملک",p,"ذخیره", async(v,f)=>{
+    if(!v.t) throw new Error("عنوان را بنویس");
+    const key = await rpc("dup_key", v.ad, v.m, v.fl, v.pl);
+    await rpc("x","UPDATE properties SET title=?,kind=?,area=?,m2=?,price=?,agent=?,address=?,floor=?,plate=?,dup_key=? WHERE id=?",v.t,v.k,v.a,v.m,v.pr,v.ag,v.ad,v.fl,v.pl,key,p.id);
+    await rpc("confirm_property",p.id);
+    f.remove(); s.remove(); toast("ذخیره شد ✓"); load(); });
+}
+
+// ---- deals ----
+async function viewDeals(m){
+  const deals = await rpc("deals");
+  if(st.stage===undefined) st.stage=0;
+  const by=i=>deals.filter(d=>d.stage===i);
+  m.innerHTML = `<div class="chips">${STAGES.map((n,i)=>`<button class="chip ${st.stage===i?"on":""}" data-s="${i}">${n} (${fa(by(i).length)})</button>`).join("")}</div>
+  ${by(st.stage).map(d=>`<div class="card"><div class="row"><div class="grow t">${esc(d.title)}</div><span class="pill ${d.kind}">${KINDS[d.kind]}</span></div>
+   <div class="m">${esc(d.client||"")} · ${money(d.value)} · ${ago(d.stage_since)} در این مرحله</div>
+   <div class="row" style="margin-top:8px">${d.stage>0?`<button class="g sm" data-mv="${d.id}:${d.stage-1}">→ ${STAGES[d.stage-1]}</button>`:""}
+   ${d.stage<3?`<button class="p sm" data-mv="${d.id}:${d.stage+1}">${STAGES[d.stage+1]} ←</button>`:""}
+   <span class="grow"></span><button class="g sm" data-ed="${d.id}">ویرایش</button><button class="g sm" data-rm="${d.id}" style="color:var(--danger);border-color:var(--danger)">حذف</button></div></div>`).join("")||'<div class="empty">معامله‌ای در این مرحله نیست</div>'}`;
+  m.querySelectorAll("[data-s]").forEach(b=>b.onclick=()=>{st.stage=Number(b.dataset.s); viewDeals(m);});
+  m.querySelectorAll("[data-mv]").forEach(b=>b.onclick=async()=>{const [id,s]=b.dataset.mv.split(":").map(Number);
+    try{await rpc("move_deal",id,s); st.stage=s; viewDeals(m);}catch(e){toast(e.message);} });
+  m.querySelectorAll("[data-rm]").forEach(b=>b.onclick=async()=>{ if(!confirm("این معامله حذف شود؟")) return;
+    try{ await rpc("x","DELETE FROM deals WHERE id=?",Number(b.dataset.rm)); toast("حذف شد"); viewDeals(m);}catch(e){toast(e.message);} });
+  m.querySelectorAll("[data-ed]").forEach(b=>b.onclick=()=>{ const d=deals.find(x=>x.id==b.dataset.ed);
+    form("ویرایش معامله",[{id:"t",label:"عنوان",value:d.title},{id:"k",label:"نوع",options:kEntries,value:d.kind},{id:"v",label:"ارزش (تومان)",num:true,value:d.value||0},
+      {id:"c",label:"مشتری",value:d.client||""},{id:"ag",label:"مشاور",value:d.agent||""}],"ذخیره", async(v,f)=>{
+      if(!v.t) throw new Error("عنوان را بنویس");
+      await rpc("x","UPDATE deals SET title=?,kind=?,value=?,client=?,agent=? WHERE id=?",v.t,v.k,v.v,v.c,v.ag,d.id); f.remove(); toast("ذخیره شد ✓"); viewDeals(m); }); });
+}
+
+// ---- more: my account and user management ----
+async function viewMore(m){
+  m.innerHTML = `<div class="card"><div class="t">${esc(me.name)}</div><div class="m">${isAdmin()?"مدیر":"مشاور"}</div>
+    <button class="g" id="pw" style="margin-top:10px">تغییر رمز من</button></div>
+    ${isAdmin()?`<div class="card"><div class="t">همکاران</div><div class="m">ساخت و حذف کاربر، تغییر رمز و نقش</div><button class="p" id="us" style="margin-top:10px">مدیریت کاربران</button></div>`:""}
+    <div class="card"><div class="m">کلید، نسخهٔ وب. داده‌ها روی سرور خودت نگهداری می‌شود و هر چند دقیقه پشتیبان‌گیری می‌شود.</div></div>`;
+  $("#pw").onclick = () => form("تغییر رمز من",[{id:"o",label:"رمز فعلی",type:"password"},{id:"n",label:"رمز جدید (حداقل ۶ نویسه)",type:"password"}],"تغییر", async(v,s)=>{
+    await post("/mypass",{old:v.o,new:v.n}); s.remove(); toast("رمز عوض شد ✓"); });
+  if($("#us")) $("#us").onclick = usersSheet;
+}
+async function usersSheet(){
+  const r = await post("/users",{action:"list"});
+  const s = sheet(`<div class="row"><div class="grow t" style="font-size:18px">کاربران</div><button class="g sm" id="x">بستن</button></div>
+    ${r.users.map(u=>`<div class="card row"><div class="grow"><div class="t">${esc(u.name)}</div><div class="m">${u.role==="admin"?"مدیر":"مشاور"}</div></div>
+      <button class="g sm" data-pw="${esc(u.name)}" data-role="${u.role}">رمز / نقش</button>
+      ${u.name!==me.name?`<button class="g sm" data-rm="${esc(u.name)}" style="color:var(--danger);border-color:var(--danger)">حذف</button>`:""}</div>`).join("")}
+    <button class="p" style="width:100%;margin-top:10px" id="add">+ کاربر جدید</button>`);
+  $("#x",s).onclick = () => s.remove();
+  const roles = [["agent","مشاور"],["admin","مدیر"]];
+  const save = (title,name,role) => form(title,[...(name?[]:[{id:"n",label:"نام کاربری (انگلیسی یا فارسی، بدون فاصله)"}]),
+    {id:"p",label:"رمز (حداقل ۶ نویسه)",type:"password"},{id:"r",label:"نقش",options:roles,value:role||"agent"}],"ذخیره", async(v,f)=>{
+    await post("/users",{action:"save",name:name||v.n,password:v.p,role:v.r}); f.remove(); s.remove(); toast("ذخیره شد ✓"); usersSheet(); });
+  $("#add",s).onclick = () => save("کاربر جدید",null,"agent");
+  s.querySelectorAll("[data-pw]").forEach(b=>b.onclick=()=>save("رمز و نقش «"+b.dataset.pw+"»",b.dataset.pw,b.dataset.role));
+  s.querySelectorAll("[data-rm]").forEach(b=>b.onclick=async()=>{ if(!confirm("کاربر «"+b.dataset.rm+"» حذف شود؟")) return;
+    try{ await post("/users",{action:"delete",name:b.dataset.rm}); s.remove(); toast("حذف شد"); usersSheet(); }catch(e){toast(e.message);} });
+}
+
 render();
 </script>
 </body>

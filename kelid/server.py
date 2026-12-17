@@ -11,6 +11,7 @@ import getpass
 import hashlib
 import hmac
 import json
+import re
 import secrets
 import socket
 import sqlite3
@@ -85,6 +86,69 @@ class State:
         self.sessions[tok] = (r["name"], r["role"], time.time() + SESSION_HOURS * 3600)
         return {"token": tok, "name": r["name"], "role": r["role"]}, None
 
+    def has_user(self, name):
+        return self.db.con.execute("SELECT 1 FROM users WHERE name=?", (name,)).fetchone() is not None
+
+    def manage_users(self, me, data):
+        """Admin only: list / save (create or change password+role) / delete."""
+        act = data.get("action")
+        if act == "list":
+            return {"users": self.users()}
+        name = str(data.get("name", "")).strip()
+        if act == "save":
+            pw, role = str(data.get("password", "")), data.get("role", "agent")
+            if not re.fullmatch(r"[A-Za-z0-9_.\-\u0600-\u06FF]{2,30}", name):
+                raise ValueError("نام کاربری ۲ تا ۳۰ نویسه باشد (حرف، عدد، _ . -)")
+            if len(pw) < 6:
+                raise ValueError("رمز حداقل ۶ نویسه باشد")
+            if role not in ("admin", "agent"):
+                raise ValueError("نقش نامعتبر است")
+            if name != me and role != "admin" and self._is_last_admin(name):
+                raise ValueError("باید دست‌کم یک مدیر بماند")
+            self.add_user(name, pw, role)
+            self._drop_sessions(name)
+            return {"ok": True}
+        if act == "delete":
+            if name == me:
+                raise ValueError("نمی‌توانی خودت را حذف کنی")
+            if self._is_last_admin(name):
+                raise ValueError("باید دست‌کم یک مدیر بماند")
+            with self.lock:
+                self.db.con.execute("DELETE FROM users WHERE name=?", (name,))
+                self.db.con.commit()
+            self._drop_sessions(name)
+            return {"ok": True}
+        raise ValueError("دستور نامعتبر")
+
+    def _is_last_admin(self, name):
+        admins = [u["name"] for u in self.users() if u["role"] == "admin"]
+        return admins == [name]
+
+    def _drop_sessions(self, name):
+        for t in [t for t, v in self.sessions.items() if v[0] == name]:
+            self.sessions.pop(t, None)
+
+    def change_own_password(self, name, old, new, ip):
+        if len(new) < 6:
+            raise ValueError("رمز جدید حداقل ۶ نویسه باشد")
+        with self.lock:
+            r = self.db.con.execute("SELECT * FROM users WHERE name=?", (name,)).fetchone()
+        if not r or not hmac.compare_digest(_hash(old, r["salt"]), r["hash"]):
+            raise ValueError("رمز فعلی درست نیست")
+        self.add_user(name, new, r["role"])
+        return {"ok": True}
+
+    def match(self, data):
+        from . import match
+        with self.lock:
+            if data.get("client"):
+                c = self.db.one("SELECT * FROM clients WHERE id=?", int(data["client"]))
+                res = match.props_for_client(self.db, c, 5) if c else []
+            else:
+                p = self.db.one("SELECT * FROM properties WHERE id=?", int(data.get("property", 0)))
+                res = match.clients_for_property(self.db, p, 5) if p else []
+        return [{"score": sc, "reasons": why, "item": _ser(it)} for sc, why, it in res]
+
     def who(self, tok):
         s = self.sessions.get(tok)
         if not s or s[2] < time.time():
@@ -158,11 +222,21 @@ def make_handler(state):
                 s = state.who((self.headers.get("Authorization") or "").replace("Bearer ", ""))
                 if not s:
                     return self._send(401, {"error": "نشست تمام شده؛ دوباره وارد شو"})
+                if self.path == "/users":
+                    if s[1] != "admin":
+                        return self._send(403, {"error": "فقط مدیر"})
+                    return self._send(200, state.manage_users(s[0], data))
+                if self.path == "/mypass":
+                    return self._send(200, state.change_own_password(s[0], str(data.get("old", "")), str(data.get("new", "")), self.client_address[0]))
+                if self.path == "/match":
+                    return self._send(200, {"result": state.match(data)})
                 if self.path == "/rpc":
                     return self._send(200, {"result": state.rpc(s[0], s[1], data["method"], data.get("args", []), data.get("kwargs", {}))})
                 self._send(404, {"error": "پیدا نشد"})
             except PermissionError as e:
                 self._send(403, {"error": str(e)})
+            except ValueError as e:
+                self._send(400, {"error": str(e)})
             except Exception as e:  # noqa: BLE001
                 self._send(500, {"error": f"{type(e).__name__}: {e}"})
     return H

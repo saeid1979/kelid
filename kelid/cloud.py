@@ -223,7 +223,8 @@ def start_server(path, port):
     for line in os.environ.get("KELID_USERS", "").splitlines():  # "name:password" per line -> a colleague account (role agent)
         name, _, pwd = line.strip().partition(":")
         if name and name != "admin" and len(pwd) >= 6:
-            st.add_user(name, pwd, "agent")
+            if not st.has_user(name):  # never overwrite a password that was changed in the web page
+                st.add_user(name, pwd, "agent")
             log(f"colleague account ready: {name}")
         elif line.strip():
             log("skipped a colleague line (needs name:password with 6+ characters, name must not be admin)")
