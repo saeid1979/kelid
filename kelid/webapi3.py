@@ -385,8 +385,16 @@ def import_csv(state, what, text):
 # ---------- health ----------
 def health(state):
     db = state.db
-    q = db.con.execute("PRAGMA quick_check").fetchone()[0]
-    counts = {t: db.one(f"SELECT COUNT(*) c FROM {t}")["c"] for t in ("clients", "properties", "deals", "visits", "users")}
+    try:
+        q = db.con.execute("PRAGMA quick_check").fetchone()[0]
+    except Exception as e:  # noqa: BLE001
+        q = "خراب: " + str(e)[:60]
+    counts = {}
+    for t in ("clients", "properties", "deals", "visits", "users"):
+        try:
+            counts[t] = db.one(f"SELECT COUNT(*) c FROM {t}")["c"]
+        except Exception:  # noqa: BLE001
+            counts[t] = 0
     last_backup = ""
     try:
         from .webapi2 import _hub

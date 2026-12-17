@@ -8,6 +8,7 @@ import json
 import os
 import secrets
 import signal
+import shutil
 import sqlite3
 import sys
 import tempfile
@@ -77,6 +78,18 @@ class HubApi:
         except urllib.error.HTTPError as e:
             if e.code != 409:
                 raise
+
+    def download_one(self, repo, path, dest):
+        r = self._open(f"{self.base}/datasets/{repo}/resolve/main/{urllib.parse.quote(path)}")
+        dest = Path(dest)
+        tmp = dest.with_name(dest.name + ".part")
+        with open(tmp, "wb") as f:
+            while True:
+                chunk = r.read(1 << 16)
+                if not chunk:
+                    break
+                f.write(chunk)
+        os.replace(tmp, dest)
 
     def download_all(self, repo, folder):
         folder = Path(folder)
@@ -155,6 +168,123 @@ class Sync:
                 log(f"restore failed ({i + 1}/{tries}): {e}")
                 time.sleep(5 * (i + 1))
         return False
+
+
+    # ---- integrity / repair (at start) ----
+    @staticmethod
+    def _ok(path):
+        try:
+            c = sqlite3.connect(path)
+            try:
+                return c.execute("PRAGMA quick_check").fetchone()[0] == "ok"
+            finally:
+                c.close()
+        except Exception:  # noqa: BLE001
+            return False
+
+    @staticmethod
+    def _score(path):
+        try:
+            c = sqlite3.connect(path)
+            n = 0
+            for t in ("clients", "properties", "deals", "visits"):
+                try:
+                    n += c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+                except Exception:  # noqa: BLE001
+                    pass
+            c.close()
+            return n
+        except Exception:  # noqa: BLE001
+            return -1
+
+    @staticmethod
+    def _salvage(src, dst):
+        """Copy every readable row of a damaged database into a fresh file. Returns True when something was copied."""
+        try:
+            s = sqlite3.connect(src)
+            items = s.execute("SELECT type,name,sql FROM sqlite_master WHERE sql IS NOT NULL").fetchall()
+        except Exception as e:  # noqa: BLE001
+            log("salvage: cannot read schema:", e)
+            return False
+        Path(dst).unlink(missing_ok=True)
+        d = sqlite3.connect(dst)
+        copied = 0
+        for typ, name, sql in items:
+            if typ == "table" and not name.startswith("sqlite_"):
+                try:
+                    d.execute(sql)
+                except Exception:  # noqa: BLE001
+                    continue
+        for typ, name, sql in items:
+            if typ != "table" or name.startswith("sqlite_"):
+                continue
+            try:
+                cur = s.execute(f'SELECT * FROM "{name}"')
+                n = len(cur.description)
+                ph = ",".join("?" * n)
+                while True:
+                    try:
+                        row = cur.fetchone()
+                    except Exception:  # noqa: BLE001
+                        break
+                    if row is None:
+                        break
+                    try:
+                        d.execute(f'INSERT OR IGNORE INTO "{name}" VALUES({ph})', row)
+                        copied += 1
+                    except Exception:  # noqa: BLE001
+                        pass
+            except Exception as e:  # noqa: BLE001
+                log(f"salvage: table {name} unreadable:", e)
+        for typ, name, sql in items:
+            if typ in ("index", "trigger", "view"):
+                try:
+                    d.execute(sql)
+                except Exception:  # noqa: BLE001
+                    pass
+        d.commit(); d.close(); s.close()
+        return copied > 0
+
+    def ensure_good(self):
+        """If the restored database is damaged, rebuild it from readable rows or from the newest healthy daily backup.
+        Returns 'ok' | 'repaired' | 'none'. The damaged file is kept as kelid.db.corrupt."""
+        if not self.db_path.exists() or self._ok(self.db_path):
+            return "ok"
+        log("RESTORED DATABASE IS DAMAGED - trying to repair")
+        bad = self.folder / (self.DB_NAME + ".corrupt")
+        for ext in ("-wal", "-shm"):
+            (self.folder / (self.DB_NAME + ext)).unlink(missing_ok=True)
+        shutil.copy2(self.db_path, bad)
+        cands = []
+        sal = self.folder / "salvaged.db"
+        if self._salvage(bad, sal) and self._ok(sal):
+            cands.append(("salvage", sal))
+        try:
+            names = sorted((p for p, _ in (self.api.list_files(self.repo) or []) if p.startswith("backups/kelid-")), reverse=True)
+        except Exception:  # noqa: BLE001
+            names = []
+        for nm in names[:14]:
+            f = self.folder / ("bk_" + Path(nm).name)
+            try:
+                self.api.download_one(self.repo, nm, f)
+            except Exception as e:  # noqa: BLE001
+                log("backup download failed:", nm, e)
+                continue
+            if self._ok(f):
+                cands.append((nm, f))
+                break
+            f.unlink(missing_ok=True)
+        if not cands:
+            log("repair failed: no usable copy")
+            return "none"
+        cands.sort(key=lambda c: self._score(c[1]), reverse=True)
+        name, f = cands[0]
+        shutil.copy2(f, self.db_path)
+        for _, g in cands:
+            Path(g).unlink(missing_ok=True)
+        log(f"database repaired from: {name}")
+        self.last_hash = None
+        return "repaired"
 
     # ---- save ----
     def _snapshot(self):
@@ -278,6 +408,8 @@ def main():
         if not sync.restore():
             log("could not read the data store; stopping so nothing gets overwritten")
             sys.exit(1)
+        if sync.ensure_good() == "repaired":
+            sync.push(force=True)
     else:
         log("WARNING: HF_DATASET / HF_TOKEN are not set. Data lives only on this machine's disk (no cloud backup).")
     db = DB(path, seed=False)  # creates tables on a fresh start, without demo data
