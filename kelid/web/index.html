@@ -1132,7 +1132,7 @@ async function usersSheet(){
 
 // ======== v5: scores, smart reminders, dues, finance, tags, checklists, notes/chat, search, CSV, health, devices, AI helpers, appearance ========
 (function(){ const st5=document.createElement("style");
-  st5.textContent="html.dark{filter:invert(1) hue-rotate(180deg)}html.dark img,html.dark iframe,html.dark video{filter:invert(1) hue-rotate(180deg)}.bd{display:inline-block;border-radius:10px;padding:1px 8px;font-size:12px;color:#fff}.bd.h{background:#c0392b}.bd.w{background:#d68910}.bd.c{background:#5d6d7e}.bd.b{background:#000}.bar{height:8px;border-radius:6px;background:#e3e8ec;overflow:hidden}.bar i{display:block;height:100%;background:var(--accent)}#bell{position:relative}#bell b{position:absolute;top:-4px;left:-4px;background:#c0392b;color:#fff;border-radius:9px;font-size:10px;padding:0 5px}";
+  st5.textContent="html.dark{filter:invert(1) hue-rotate(180deg)}html.dark img,html.dark iframe,html.dark video{filter:invert(1) hue-rotate(180deg)}.bd{display:inline-block;border-radius:10px;padding:1px 8px;font-size:12px;color:#fff}.bd.h{background:#c0392b}.bd.w{background:#d68910}.bd.c{background:#5d6d7e}.bd.b{background:#000}.bar{height:8px;border-radius:6px;background:#e3e8ec;overflow:hidden}.bar i{display:block;height:100%;background:var(--accent)}#bell{position:relative}.row.tools{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}.row.tools button{white-space:normal;min-width:0;margin:0}#bell b{position:absolute;top:-4px;left:-4px;background:#c0392b;color:#fff;border-radius:9px;font-size:10px;padding:0 5px}";
   document.head.appendChild(st5);
   try{ if(localStorage.getItem("kelid_dark")==="1") document.documentElement.classList.add("dark"); const fs=localStorage.getItem("kelid_fs"); if(fs) document.body.style.fontSize=fs+"px"; }catch(e){} })();
 
@@ -1417,6 +1417,7 @@ async function addClientTools(id){
       <button class="g grow" id="n_tp">📝 قالب پیام‌ها</button><button class="g grow" id="n_cv">📥 اکسل / CSV</button><button class="g grow" id="n_ql">🧹 ملک تکراری</button><button class="g grow" id="n_ap">🌓 ظاهر</button><button class="g grow" id="n_dv">📱 دستگاه‌ها</button><button class="g grow" id="n_nt">🔔 اعلان‌ها</button>
       ${adm?`<button class="g grow" id="n_fn">🧾 مالی بنگاه</button><button class="g grow" id="n_in">🔗 فرم مشتری</button><button class="g grow" id="n_hl">🩺 سلامت</button>`:""}</div>`;
     m.insertBefore(card, m.children[2]||null);
+    m.querySelectorAll(".row").forEach(r=>{ if(r.querySelectorAll(":scope > button.grow").length>=3) r.classList.add("tools"); });
     const on=(id,fn)=>{ const b=$("#"+id,card); if(b) b.onclick=()=>{ try{ const r=fn(); if(r&&r.catch) r.catch(e=>toast(e.message)); }catch(e){ toast(e.message); } }; };
     on("n_gs",gsearchSheet); on("n_as",askSheet); on("n_sc",scoresSheet); on("n_du",duesSheet); on("n_ch",chatSheet); on("n_lb",boardSheet); on("n_dl",dealsListSheet); on("n_mk",marketSheet);
     on("n_tp",templatesSheet); on("n_cv",csvSheet); on("n_ql",qualitySheet); on("n_ap",appearanceSheet); on("n_dv",devicesSheet); on("n_nt",notifSheet);
