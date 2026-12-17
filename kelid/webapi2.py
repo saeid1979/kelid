@@ -181,7 +181,13 @@ def comm_report(state, month=""):
             continue
         com = int((d["value"] or 0) * cs["rate"] / 100)
         part = int(com * cs["agent_share"] / 100)
-        rows.append({"id": d["id"], "title": d["title"], "agent": d["agent"] or "—", "value": d["value"] or 0, "commission": com, "agent_part": part, "agency_part": com - part, "ym": ym})
+        part2 = int(part * (d["split2"] or 0) / 100) if d["agent2"] else 0
+        part -= part2
+        if part2:
+            q2 = per.setdefault(d["agent2"], {"agent": d["agent2"], "n": 0, "commission": 0, "agent_part": 0})
+            q2["n"] += 1
+            q2["agent_part"] += part2
+        rows.append({"id": d["id"], "title": d["title"], "agent": d["agent"] or "—", "agent2": d["agent2"] or "", "value": d["value"] or 0, "commission": com, "agent_part": part, "part2": part2, "agency_part": com - part - part2, "ym": ym})
         p = per.setdefault(d["agent"] or "—", {"agent": d["agent"] or "—", "n": 0, "commission": 0, "agent_part": 0})
         p["n"] += 1
         p["commission"] += com

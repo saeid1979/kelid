@@ -38,6 +38,10 @@ CREATE TABLE IF NOT EXISTS deal_steps(id INTEGER PRIMARY KEY, deal_id INTEGER, o
 CREATE TABLE IF NOT EXISTS dues(id INTEGER PRIMARY KEY, kind TEXT, title TEXT, amount INTEGER, due TEXT, done INTEGER DEFAULT 0, agent TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS expenses(id INTEGER PRIMARY KEY, day TEXT, cat TEXT, amount INTEGER, note TEXT, user TEXT);
 CREATE TABLE IF NOT EXISTS templates(id INTEGER PRIMARY KEY, name TEXT, body TEXT);
+CREATE TABLE IF NOT EXISTS deal_pay(id INTEGER PRIMARY KEY, deal_id INTEGER, side TEXT, label TEXT, amount INTEGER, due TEXT DEFAULT '', paid INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS deal_docs(id INTEGER PRIMARY KEY, deal_id INTEGER, name TEXT, path TEXT, created TEXT);
+CREATE TABLE IF NOT EXISTS tasks(id INTEGER PRIMARY KEY, title TEXT, assignee TEXT, by TEXT, due TEXT DEFAULT '', done INTEGER DEFAULT 0, note TEXT DEFAULT '', created TEXT);
+CREATE TABLE IF NOT EXISTS history(id INTEGER PRIMARY KEY, at TEXT, user TEXT, tbl TEXT, rid INTEGER, op TEXT, data TEXT);
 CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, ref TEXT, user TEXT, text TEXT, at TEXT);
 """
 
@@ -70,13 +74,16 @@ class DB:
         cols = {r[1] for r in self.con.execute("PRAGMA table_info(clients)")}
         if "agent" not in cols:
             self.con.execute("ALTER TABLE clients ADD COLUMN agent TEXT DEFAULT ''")
-        for col, typ in (("blocked", "INTEGER DEFAULT 0"), ("block_note", "TEXT DEFAULT ''"), ("birthday", "TEXT DEFAULT ''"), ("src", "TEXT DEFAULT ''")):
+        for col, typ in (("ref_by", "TEXT DEFAULT ''"), ("blocked", "INTEGER DEFAULT 0"), ("block_note", "TEXT DEFAULT ''"), ("birthday", "TEXT DEFAULT ''"), ("src", "TEXT DEFAULT ''")):
             if col not in cols:
                 self.con.execute(f"ALTER TABLE clients ADD COLUMN {col} {typ}")
         pc = {r[1] for r in self.con.execute("PRAGMA table_info(properties)")}
-        for col, typ in (("tags", "TEXT DEFAULT ''"), ("expires", "TEXT DEFAULT ''"), ("owner_name", "TEXT DEFAULT ''"), ("owner_phone", "TEXT DEFAULT ''"), ("lat", "REAL"), ("lng", "REAL")):
+        for col, typ in (("public", "INTEGER DEFAULT 0"), ("tags", "TEXT DEFAULT ''"), ("expires", "TEXT DEFAULT ''"), ("owner_name", "TEXT DEFAULT ''"), ("owner_phone", "TEXT DEFAULT ''"), ("lat", "REAL"), ("lng", "REAL")):
             if col not in pc:
                 self.con.execute(f"ALTER TABLE properties ADD COLUMN {col} {typ}")
+        for tbl, col, typ in (("visits", "result", "TEXT DEFAULT ''"), ("visits", "feedback", "TEXT DEFAULT ''"), ("deals", "agent2", "TEXT DEFAULT ''"), ("deals", "split2", "INTEGER DEFAULT 0")):
+            if col not in {r[1] for r in self.con.execute(f"PRAGMA table_info({tbl})")}:
+                self.con.execute(f"ALTER TABLE {tbl} ADD COLUMN {col} {typ}")
         self.con.commit()
 
     # ---- generic ----

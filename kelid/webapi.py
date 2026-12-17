@@ -22,7 +22,7 @@ def names_of(state, user):
 
 
 def can(role, names, agent):
-    return role == "admin" or not (agent or "").strip() or agent.strip() in names
+    return role in ("admin", "viewer") or not (agent or "").strip() or agent.strip() in names
 
 
 def _row(db, sql, *a):

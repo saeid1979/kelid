@@ -34,7 +34,8 @@ READ_ACT = {"audit", "project_list", "tg_code", "analytics", "nl_search", "price
             "contract_html", "report_html", "broadcast", "photo_list", "comm_settings", "totp_setup",
             "client_scores", "smart_followups", "client_info", "occasions", "market", "dup_check", "dup_scan", "compare", "tag_list", "props_by_tag",
             "deal_progress", "notif", "gsearch", "export_csv", "health", "finance_report", "receipt_html", "leaderboard", "sessions_list", "prop_meta_get", "price_hist_get",
-            "ask", "call_summary", "translate_ad"}
+            "ask", "call_summary", "translate_ad", "history_restore_x", "daily_plan", "calendar", "forecast", "valuation", "data_gaps", "ad_pack",
+            "props_inactive", "lock_touch", "activity_report", "sources_report", "prop_feedback", "prop_public_get", "showcase_set", "contract_extra", "ad_parse", "client_source_get", "deal_split_get"}
 # what an agent may call through /rpc (everything else: admin only). Lists are filtered to his own / unassigned items.
 AGENT_RPC = {"properties", "deals", "clients", "followups", "deals_of_client", "stats", "alerts", "find_duplicates", "dup_key",
              "project", "phases", "units", "docs", "add_followup", "toggle_followup", "move_deal", "confirm_property", "set_property_status"}
@@ -129,7 +130,7 @@ class State:
                 raise ValueError("نام کاربری ۲ تا ۳۰ نویسه باشد (حرف، عدد، _ . -)")
             if len(pw) < 6:
                 raise ValueError("رمز حداقل ۶ نویسه باشد")
-            if role not in ("admin", "agent"):
+            if role not in ("admin", "agent", "viewer"):
                 raise ValueError("نقش نامعتبر است")
             if name != me and role != "admin" and self._is_last_admin(name):
                 raise ValueError("باید دست‌کم یک مدیر بماند")
@@ -200,10 +201,18 @@ class State:
         from . import webapi, webapi2
         if action in webapi2.SLOW:
             return _ser(webapi2.act_slow(self, user, role, action, data))
-        from . import webapi3
+        from . import webapi3, webapi4
+        if role == "viewer" and not (action in READ_ACT or action.endswith(("_list", "_get", "_status", "_info", "get"))):
+            raise PermissionError("حساب «مشاهده‌گر» فقط اجازهٔ دیدن دارد")
         if action in webapi3.SLOW:
             return _ser(webapi3.act_slow(self, user, role, action, data))
+        if action in webapi4.SLOW:
+            return _ser(webapi4.act_slow(self, user, role, action, data))
         with self.lock:
+            try:
+                webapi4.before(self, user, action, data)
+            except Exception:  # noqa: BLE001
+                pass
             out = webapi.act(self, user, role, action, data)
             try:
                 webapi3.after(self, action, data, out)
@@ -253,6 +262,8 @@ class State:
             raise PermissionError("این دستور مجاز نیست")
         if role != "admin" and method not in AGENT_RPC:
             raise PermissionError("این کار فقط برای مدیر است")
+        if role == "viewer" and method not in READ:
+            raise PermissionError("حساب «مشاهده‌گر» فقط اجازهٔ دیدن دارد")
         if method in ("q", "one", "x") and args and "users" in str(args[0]).lower().replace("audit", ""):
             raise PermissionError("دسترسی به جدول کاربران مجاز نیست")
         if method in ("q", "one", "x") and args and "audit" in str(args[0]).lower() and role != "admin":
@@ -363,6 +374,10 @@ def make_handler(state):
                               {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}]}, ensure_ascii=False).encode())
             if u.path == "/sw.js":
                 return self._raw(200, "application/javascript", b"self.addEventListener('install',e=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));self.addEventListener('fetch',e=>{});")
+            if u.path in ("/v", "/v/"):
+                from . import webapi4
+                page = webapi4.showcase_page(state)
+                return self._raw(200, "text/html; charset=utf-8", page.encode()) if page else self._send(404, {"error": "ویترین فعال نیست"})
             if u.path.startswith("/f/"):
                 from . import webapi3
                 page = webapi3.intake_page(state, u.path[3:])
@@ -383,6 +398,22 @@ def make_handler(state):
                 return self._raw(200, {".png": "image/png", ".webp": "image/webp"}.get(fp.suffix.lower(), "image/jpeg"), fp.read_bytes(), cache="public, max-age=3600")
             if u.path in ("/icon-192.png", "/icon-512.png"):
                 return self._raw(200, "image/png", _icon(192 if "192" in u.path else 512), cache="max-age=86400")
+            if u.path.startswith("/ddoc/"):
+                s2 = state.who(q.get("k", [""])[0])
+                if not s2:
+                    return self._send(401, {"error": "نشست تمام شده"})
+                try:
+                    from . import webapi
+                    with state.lock:
+                        f = state.db.con.execute("SELECT dd.*, d.agent AS dagent FROM deal_docs dd JOIN deals d ON d.id=dd.deal_id WHERE dd.id=?", (int(u.path.rsplit("/", 1)[1]),)).fetchone()
+                        ok = f and webapi.can(s2[1], webapi.names_of(state, s2[0]), f["dagent"])
+                    path = Path(f["path"]) if ok else None
+                    if not path or not path.is_file():
+                        return self._send(404, {"error": "پیدا نشد"})
+                    ct = {".png": "image/png", ".webp": "image/webp", ".pdf": "application/pdf"}.get(path.suffix.lower(), "image/jpeg")
+                    return self._raw(200, ct, path.read_bytes(), cache="private, max-age=3600")
+                except (ValueError, IndexError):
+                    return self._send(404, {"error": "پیدا نشد"})
             if u.path.startswith(("/photo/", "/backup")):
                 s = state.who(q.get("k", [""])[0])
                 if not s:

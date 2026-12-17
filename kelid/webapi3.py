@@ -167,6 +167,11 @@ def alert_lines(state, role, names):
         lines.append(f"⏰ انقضای وکالت/انحصار: {p['title']} ({p['expires']})")
     for o in occasions(state, role, names):
         lines.append("🎉 " + o["text"])
+    try:
+        from . import webapi4
+        lines += webapi4.extra_alerts(state, role, names)
+    except Exception:  # noqa: BLE001
+        pass
     return lines
 
 
@@ -594,6 +599,8 @@ def act(state, user, role, names, action, d):
         return {"rows": occasions(state, role, names)}
     if action == "intake_link":
         need_admin()
+        if w._s(d, "origin", 200).startswith("http"):
+            db.put("public_url", w._s(d, "origin", 200))
         if d.get("off"):
             db.put("intake_token", "")
             return {"token": ""}
@@ -795,4 +802,5 @@ def act(state, user, role, names, action, d):
         return sessions_list(state, user, role)
     if action == "session_kill":
         return session_kill(state, user, role, w._s(d, "id", 12))
-    raise ValueError("دستور نامعتبر")
+    from . import webapi4
+    return webapi4.act(state, user, role, names, action, d)

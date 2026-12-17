@@ -19,6 +19,12 @@ def try_link(db, text, chat_id):
     """Message from a chat that is not the owner. Returns the reply text."""
     m = re.fullmatch(r"\s*/?(?:link|start)?\s*(\d{6})\s*", text or "", re.I)
     if not m:
+        try:
+            from .webapi4 import public_reply
+            if not db.get("tg_public_off"):
+                return public_reply(db)
+        except Exception:  # noqa: BLE001
+            pass
         return HELP
     key = "tglink_" + m.group(1)
     v = db.get(key)
@@ -120,3 +126,8 @@ def send_weekly_and_visits(db, tg):
         except Exception:  # noqa: BLE001
             pass
         tg.send(txt)
+        try:
+            from .webapi4 import backup_to_telegram
+            backup_to_telegram(db, tg)
+        except Exception:  # noqa: BLE001
+            pass
