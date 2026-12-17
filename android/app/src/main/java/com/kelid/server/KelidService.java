@@ -1,0 +1,261 @@
+package com.kelid.server;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ServiceInfo;
+import android.os.Build;
+import android.os.IBinder;
+import android.os.PowerManager;
+
+import com.yausername.youtubedl_android.YoutubeDL;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+
+/**
+ * Runs the Kelid real-estate server + Telegram bot inside this app, using the Python 3.12 that the
+ * yt-dlp library already unpacks. Kelid itself ships as assets/kelid.zip (pure Python, standard library only).
+ */
+public class KelidService extends Service {
+    static final String PREFS = "kelid_prefs";
+    static final String ACTION_STOP = "com.kelid.server.KELID_STOP";
+    private static final String CHANNEL = "kelid_server";
+    private static final int NOTIFICATION_ID = 7711;
+
+    private volatile boolean running;
+    private Thread worker;
+    private volatile Process process;
+    private PowerManager.WakeLock wakeLock;
+
+    static File homeDir(Context c) { return new File(c.getFilesDir(), "kelid_home"); }
+    static File logFile(Context c) { return new File(homeDir(c), "kelid.log"); }
+    static SharedPreferences prefs(Context c) { return c.getSharedPreferences(PREFS, MODE_PRIVATE); }
+
+    static void start(Context c) {
+        Intent i = new Intent(c, KelidService.class);
+        if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i);
+    }
+
+    static void stop(Context c) {
+        prefs(c).edit().putBoolean("enabled", false).apply();
+        c.stopService(new Intent(c, KelidService.class));
+    }
+
+    @Override public void onCreate() {
+        super.onCreate();
+        NotificationManager m = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (m != null) {
+            NotificationChannel ch = new NotificationChannel(CHANNEL, "سرور و ربات کلید", NotificationManager.IMPORTANCE_LOW);
+            ch.setDescription("سرور املاک «کلید» و ربات تلگرام آن روی همین گوشی فعال است");
+            m.createNotificationChannel(ch);
+        }
+    }
+
+    private Notification notification(String text) {
+        Intent open = new Intent(this, KelidActivity.class);
+        android.app.PendingIntent pi = android.app.PendingIntent.getActivity(this, 0, open,
+                android.app.PendingIntent.FLAG_IMMUTABLE | android.app.PendingIntent.FLAG_UPDATE_CURRENT);
+        return new Notification.Builder(this, CHANNEL)
+                .setContentTitle("کلید")
+                .setContentText(text)
+                .setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
+                .setOngoing(true)
+                .setContentIntent(pi)
+                .build();
+    }
+
+    @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(NOTIFICATION_ID, notification("در حال راه‌اندازی..."), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+        } else {
+            startForeground(NOTIFICATION_ID, notification("در حال راه‌اندازی..."));
+        }
+        // after a system kill the intent is null: only continue if the owner left it switched on
+        if (intent == null && !prefs(this).getBoolean("enabled", false)) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        prefs(this).edit().putBoolean("enabled", true).apply();
+        if (!running) {
+            running = true;
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            if (pm != null && wakeLock == null) {
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "kelid:server");
+                wakeLock.acquire();
+            }
+            worker = new Thread(this::loop, "kelid-runner");
+            worker.start();
+        }
+        return START_STICKY;
+    }
+
+    private void note(String t) {
+        NotificationManager m = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (m != null) m.notify(NOTIFICATION_ID, notification(t));
+    }
+
+    private void log(String line) {
+        try (FileOutputStream o = new FileOutputStream(logFile(this), true)) {
+            o.write((line + "\n").getBytes(StandardCharsets.UTF_8));
+        } catch (IOException ignored) { }
+    }
+
+    private void loop() {
+        homeDir(this).mkdirs();
+        File lf = logFile(this);
+        if (lf.length() > 800_000) lf.delete();
+        while (running) {
+            long t0 = System.currentTimeMillis();
+            try {
+                File app = unpackKelid();
+                runOnce(app);
+            } catch (Throwable t) {
+                log("[app] error: " + t);
+                note("خطا: " + t.getClass().getSimpleName());
+            }
+            if (!running) break;
+            long ran = System.currentTimeMillis() - t0;
+            long wait = ran < 30_000 ? 30_000 : 5_000; // crash loops back off
+            log("[app] stopped, restarting in " + (wait / 1000) + "s");
+            try { Thread.sleep(wait); } catch (InterruptedException e) { break; }
+        }
+    }
+
+    /** Copies assets/kelid.zip to files/kelid_app (again after every app update). */
+    private File unpackKelid() throws Exception {
+        File dir = new File(getFilesDir(), "kelid_app");
+        long stamp = getPackageManager().getPackageInfo(getPackageName(), 0).lastUpdateTime;
+        File mark = new File(dir, ".stamp");
+        if (mark.exists() && new String(java.nio.file.Files.readAllBytes(mark.toPath()), StandardCharsets.UTF_8).trim().equals(String.valueOf(stamp))
+                && new File(dir, "kelid/cloud.py").exists()) {
+            return dir;
+        }
+        deleteRec(dir);
+        dir.mkdirs();
+        try (InputStream in = getAssets().open("kelid.zip"); ZipInputStream z = new ZipInputStream(in)) {
+            ZipEntry e;
+            byte[] buf = new byte[1 << 16];
+            while ((e = z.getNextEntry()) != null) {
+                File out = new File(dir, e.getName());
+                if (!out.getCanonicalPath().startsWith(dir.getCanonicalPath() + File.separator)) continue; // zip-slip guard
+                if (e.isDirectory()) { out.mkdirs(); continue; }
+                out.getParentFile().mkdirs();
+                try (FileOutputStream o = new FileOutputStream(out)) {
+                    int n;
+                    while ((n = z.read(buf)) > 0) o.write(buf, 0, n);
+                }
+            }
+        }
+        java.nio.file.Files.write(mark.toPath(), String.valueOf(stamp).getBytes(StandardCharsets.UTF_8));
+        log("[app] Kelid files unpacked");
+        return dir;
+    }
+
+    private static void deleteRec(File f) {
+        File[] k = f.listFiles();
+        if (k != null) for (File c : k) deleteRec(c);
+        f.delete();
+    }
+
+    private static String strField(Object o, String name) {
+        Object v = field(o, name);
+        return v == null ? null : String.valueOf(v);
+    }
+
+    private static Object field(Object o, String name) {
+        try {
+            Field f = o.getClass().getDeclaredField(name);
+            f.setAccessible(true);
+            return f.get(o);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private void runOnce(File appDir) throws Exception {
+        YoutubeDL yt = YoutubeDL.getInstance();
+        yt.init(getApplicationContext()); // unpacks python once, then returns fast
+        Object py = field(yt, "pythonPath");
+        File pythonExe = py instanceof File ? (File) py : new File(getApplicationInfo().nativeLibraryDir, "libpython.so");
+        File base = new File(getNoBackupFilesDir(), "youtubedl-android/packages/python");
+        String ld = strField(yt, "ENV_LD_LIBRARY_PATH");
+        String ssl = strField(yt, "ENV_SSL_CERT_FILE");
+        String phome = strField(yt, "ENV_PYTHONHOME");
+        if (phome == null) phome = new File(base, "usr").getAbsolutePath();
+        if (ld == null) ld = new File(base, "usr/lib").getAbsolutePath();
+        if (ssl == null) ssl = new File(base, "usr/etc/tls/cert.pem").getAbsolutePath();
+
+        SharedPreferences p = prefs(this);
+        List<String> cmd = new ArrayList<>();
+        cmd.add(pythonExe.getAbsolutePath());
+        cmd.add("-u");
+        cmd.add("-m");
+        cmd.add("kelid.cloud");
+        ProcessBuilder pb = new ProcessBuilder(cmd);
+        pb.directory(appDir);
+        pb.redirectErrorStream(true);
+        Map<String, String> env = pb.environment();
+        env.put("LD_LIBRARY_PATH", ld);
+        env.put("SSL_CERT_FILE", ssl);
+        env.put("PYTHONHOME", phome);
+        env.put("PYTHONPATH", appDir.getAbsolutePath());
+        env.put("HOME", homeDir(this).getAbsolutePath());
+        env.put("TMPDIR", getCacheDir().getAbsolutePath());
+        env.put("PYTHONDONTWRITEBYTECODE", "1");
+        env.put("TZ", java.util.TimeZone.getDefault().getID());
+        env.put("PORT", "8765");
+        env.put("HF_TOKEN", p.getString("hf_token", ""));
+        env.put("HF_DATASET", p.getString("hf_dataset", "Kelid/kelid-data"));
+        env.put("KELID_ADMIN_PASSWORD", p.getString("admin_pw", ""));
+
+        log("[app] starting Kelid");
+        Process proc = pb.start();
+        process = proc;
+        note("فعال — ربات تلگرام و سرور در حال اجرا");
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(proc.getInputStream(), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = r.readLine()) != null) {
+                // never write secrets into the log
+                String tok = p.getString("hf_token", "");
+                if (!tok.isEmpty()) line = line.replace(tok, "***");
+                log(line);
+            }
+        }
+        int code = proc.waitFor();
+        process = null;
+        log("[app] Kelid exited with code " + code);
+    }
+
+    @Override public void onDestroy() {
+        running = false;
+        final Process pr = process;
+        if (pr != null) {
+            pr.destroy(); // SIGTERM: Kelid saves the data to the cloud before it exits
+            new Thread(() -> {
+                try { Thread.sleep(8000); } catch (InterruptedException ignored) { }
+                if (pr.isAlive()) pr.destroyForcibly();
+            }).start();
+        }
+        if (worker != null) worker.interrupt();
+        if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+        super.onDestroy();
+    }
+
+    @Override public IBinder onBind(Intent intent) { return null; }
+}

@@ -1,0 +1,28 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.kelid.server'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.kelid.server'
+        minSdk 29
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+        ndk { abiFilters 'arm64-v8a' }
+    }
+    buildTypes {
+        release { minifyEnabled false }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    packaging { jniLibs { useLegacyPackaging = true } }
+}
+
+dependencies {
+    // only used to get a ready Python 3.12 for Android (no downloader features are used)
+    implementation 'io.github.junkfood02.youtubedl-android:library:0.18.1'
+}
