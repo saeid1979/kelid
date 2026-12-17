@@ -144,6 +144,8 @@ class Sync:
                     self.api.create_repo(self.repo)
                 else:
                     self.folder.mkdir(parents=True, exist_ok=True)
+                    for ext in ("-wal", "-shm"):  # stale WAL files from an older copy would corrupt the fresh download
+                        (self.folder / (self.DB_NAME + ext)).unlink(missing_ok=True)
                     self.api.download_all(self.repo, self.folder)
                 if self.db_path.exists():
                     self.last_hash = self._snapshot_hash()
@@ -178,6 +180,16 @@ class Sync:
             tmp = self._snapshot()
             h = hashlib.sha1(tmp.read_bytes()).hexdigest()
             sent = False
+            try:
+                chk = sqlite3.connect(tmp)
+                ok = chk.execute("PRAGMA quick_check").fetchone()[0] == "ok"
+                chk.close()
+            except Exception:  # noqa: BLE001
+                ok = False
+            if not ok:
+                log("local database failed the integrity check - NOT uploading (cloud copy kept)")
+                tmp.unlink(missing_ok=True)
+                return False
             try:
                 if force or h != self.last_hash:
                     self.api.upload_file(path_or_fileobj=str(tmp), path_in_repo=self.DB_NAME, repo_id=self.repo,

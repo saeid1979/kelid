@@ -333,8 +333,29 @@ def backup_restore(state, path):
         cur = sqlite3.connect(keep / f"before-{time.strftime('%Y%m%d-%H%M%S')}.db")
         state.db.con.backup(cur)
         cur.close()
-        src.backup(state.db.con)
-        state.db.con.commit()
+        src.close()
+        con = state.db.con
+        con.commit()
+        con.execute("ATTACH DATABASE ? AS bk", (str(tmp),))
+        try:
+            live = [r[0] for r in con.execute("SELECT name FROM main.sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
+            old = {r[0] for r in con.execute("SELECT name FROM bk.sqlite_master WHERE type='table'")}
+            con.execute("BEGIN")
+            try:
+                for t in live:
+                    if t not in old:
+                        continue
+                    lc = [r[1] for r in con.execute(f'PRAGMA main.table_info("{t}")')]
+                    oc = {r[1] for r in con.execute(f'PRAGMA bk.table_info("{t}")')}
+                    cols = ",".join(f'"{c}"' for c in lc if c in oc)
+                    con.execute(f'DELETE FROM main."{t}"')
+                    con.execute(f'INSERT INTO main."{t}"({cols}) SELECT {cols} FROM bk."{t}"')
+                con.execute("COMMIT")
+            except Exception:
+                con.execute("ROLLBACK")
+                raise
+        finally:
+            con.execute("DETACH DATABASE bk")
     finally:
         src.close()
         tmp.unlink(missing_ok=True)
