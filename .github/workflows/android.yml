@@ -40,7 +40,11 @@ jobs:
           "$SDKMGR" "platforms;android-35" "build-tools;35.0.0"
       - name: Build APK
         working-directory: android
-        run: gradle --no-daemon :app:assembleDebug --stacktrace
+        env:
+          KS_B64: ${{ secrets.KELID_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS_B64" ]; then echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/k.jks"; export KELID_KEYSTORE_FILE="$RUNNER_TEMP/k.jks"; echo "fixed signing key in use"; else echo "WARNING: no signing secret"; fi
+          gradle --no-daemon :app:assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: Kelid-Android-APK
