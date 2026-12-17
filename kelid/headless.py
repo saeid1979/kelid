@@ -42,6 +42,9 @@ def run_bot():
     STOP.unlink(missing_ok=True)
     db = DB(default_path())
     tg, ai = Telegram(db), AI(db)
+    print(f"[kelid-bot] token {'set (bot id ' + tg.token.split(':')[0] + ')' if tg.token else 'MISSING'}, owner chat {tg.chat or 'MISSING'}", flush=True)
+    if not tg.ready():
+        print("[kelid-bot] the data has no bot token/owner chat: upload the current kelid.db from Windows to the dataset", flush=True)
     bot = None
     last_cfg = None
     try:

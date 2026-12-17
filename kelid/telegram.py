@@ -585,10 +585,20 @@ class BotListener:
         offset = int(db.get("tg_offset") or 0)
         first = offset == 0
         pending = {}
+        last_err, ok_once = None, False
+        print(f"[kelid-bot] polling started (owner chat id {owner})", flush=True)
         while not self._stop.is_set():
             try:
                 ups = self.tg.updates(offset, 0 if first else 25)
-            except Exception:  # noqa: BLE001
+                if not ok_once:
+                    ok_once = True
+                    print("[kelid-bot] connected to Telegram", flush=True)
+                last_err = None
+            except Exception as e:  # noqa: BLE001
+                msg = str(e).replace(self.tg.token, "***") if self.tg.token else str(e)
+                if msg != last_err:
+                    print(f"[kelid-bot] Telegram error: {msg[:200]}", flush=True)
+                    last_err = msg
                 self._stop.wait(15)
                 continue
             for u in ups:
@@ -597,7 +607,9 @@ class BotListener:
                     continue  # never replay old messages the first time
                 m = u.get("message") or {}
                 if str(m.get("chat", {}).get("id")) != owner:
+                    print(f"[kelid-bot] ignored a message from chat {m.get('chat', {}).get('id')} (owner is {owner})", flush=True)
                     continue
+                print("[kelid-bot] message received", flush=True)
                 try:
                     if m.get("photo") or m.get("document") or m.get("voice") or m.get("audio"):
                         try:
