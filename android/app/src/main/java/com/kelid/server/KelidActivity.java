@@ -25,7 +25,7 @@ import java.nio.charset.StandardCharsets;
 
 /** Settings and status screen for the in-app Kelid server (second launcher icon: «کلید (سرور)»). */
 public class KelidActivity extends Activity {
-    private EditText hf, dataset, pw;
+    private EditText hf, dataset, pw, tgtoken;
     private TextView status;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable tick = new Runnable() {
@@ -90,6 +90,7 @@ public class KelidActivity extends Activity {
         hf = field(root, "توکن Hugging Face (با دسترسی نوشتن)", p.getString("hf_token", ""), true);
         dataset = field(root, "نام دیتاست", p.getString("hf_dataset", "Kelid/kelid-data"), false);
         pw = field(root, "رمز مدیر سرور (حداقل ۶ نویسه)", p.getString("admin_pw", ""), true);
+        tgtoken = field(root, "توکن ربات تلگرام از BotFather (اختیاری؛ اگر پر باشد، جای توکن داخل داده‌ها را می‌گیرد)", p.getString("tg_token", ""), true);
 
         button(root, "ذخیره و روشن کردن", v -> {
             String t = hf.getText().toString().trim(), d = dataset.getText().toString().trim(), a = pw.getText().toString();
@@ -97,7 +98,7 @@ public class KelidActivity extends Activity {
                 Toast.makeText(this, "توکن، نام دیتاست (مثل Kelid/kelid-data) و رمز ۶ نویسه‌ای لازم است", Toast.LENGTH_LONG).show();
                 return;
             }
-            p.edit().putString("hf_token", t).putString("hf_dataset", d).putString("admin_pw", a).putBoolean("enabled", true).apply();
+            p.edit().putString("hf_token", t).putString("hf_dataset", d).putString("admin_pw", a).putString("tg_token", tgtoken.getText().toString().trim()).putBoolean("enabled", true).apply();
             // start the service first, while the app is still in front; the permission dialog comes after
             try {
                 stopService(new Intent(this, KelidService.class));

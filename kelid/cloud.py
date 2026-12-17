@@ -239,7 +239,15 @@ def main():
             sys.exit(1)
     else:
         log("WARNING: HF_DATASET / HF_TOKEN are not set. Data lives only on this machine's disk (no cloud backup).")
-    DB(path, seed=False).con.close()  # creates tables on a fresh start, without demo data
+    db = DB(path, seed=False)  # creates tables on a fresh start, without demo data
+    tgt, chat = os.environ.get("KELID_TG_TOKEN", "").strip(), os.environ.get("KELID_TG_CHAT", "").strip()
+    if tgt:  # a token typed into the phone app wins over the one stored in the data
+        db.put("tg_token", tgt)
+        log("bot token taken from the app settings (bot id " + tgt.split(":")[0] + ")")
+    if chat:
+        db.put("tg_chat", chat)
+    db.con.commit()
+    db.con.close()
     start_server(path, int(os.environ.get("PORT", "7860")))
     if sync:
         threading.Thread(target=sync.loop, daemon=True).start()

@@ -233,6 +233,7 @@ public class KelidService extends Service {
         env.put("HF_TOKEN", p.getString("hf_token", ""));
         env.put("HF_DATASET", p.getString("hf_dataset", "Kelid/kelid-data"));
         env.put("KELID_ADMIN_PASSWORD", p.getString("admin_pw", ""));
+        env.put("KELID_TG_TOKEN", p.getString("tg_token", ""));
 
         log("[app] starting Kelid");
         Process proc = pb.start();
@@ -244,6 +245,8 @@ public class KelidService extends Service {
                 // never write secrets into the log
                 String tok = p.getString("hf_token", "");
                 if (!tok.isEmpty()) line = line.replace(tok, "***");
+                String tgt = p.getString("tg_token", "");
+                if (!tgt.isEmpty()) line = line.replace(tgt, "***");
                 log(line);
             }
         }
