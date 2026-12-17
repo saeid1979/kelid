@@ -116,6 +116,13 @@ public class KelidActivity extends Activity {
             KelidService.stop(this);
             Toast.makeText(this, "خاموش شد", Toast.LENGTH_SHORT).show();
         });
+        button(root, "باز کردن «کلید» در مرورگر", v -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("http://127.0.0.1:8765/")));
+            } catch (Throwable e) {
+                Toast.makeText(this, "مرورگری پیدا نشد", Toast.LENGTH_LONG).show();
+            }
+        });
         button(root, "تنظیمات باتری (بدون محدودیت)", v -> {
             try {
                 startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));

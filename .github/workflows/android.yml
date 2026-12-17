@@ -18,7 +18,7 @@ jobs:
       - name: Put Kelid (Python) into the app
         run: |
           mkdir -p android/app/src/main/assets
-          find kelid -name '__pycache__' -prune -o -type f -name '*.py' -print | zip -q android/app/src/main/assets/kelid.zip -@
+          find kelid -name '__pycache__' -prune -o -type f \( -name '*.py' -o -name '*.html' -o -name 'Vazirmatn-Regular.ttf' -o -name 'Vazirmatn-Bold.ttf' \) -print | zip -q android/app/src/main/assets/kelid.zip -@
           unzip -l android/app/src/main/assets/kelid.zip | grep -q kelid/cloud.py
       - uses: actions/setup-java@v4
         with:
