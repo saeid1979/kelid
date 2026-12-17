@@ -61,6 +61,17 @@ public class KelidActivity extends Activity {
 
     @Override protected void onCreate(Bundle s) {
         super.onCreate(s);
+        final File crashFile = new File(getFilesDir(), "crash.txt");
+        final Thread.UncaughtExceptionHandler old = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((th, ex) -> {
+            try (java.io.FileOutputStream o = new java.io.FileOutputStream(crashFile)) {
+                java.io.StringWriter sw = new java.io.StringWriter();
+                ex.printStackTrace(new java.io.PrintWriter(sw));
+                String t = sw.toString();
+                o.write((t.length() > 2500 ? t.substring(0, 2500) : t).getBytes(StandardCharsets.UTF_8));
+            } catch (Throwable ignored) { }
+            if (old != null) old.uncaughtException(th, ex);
+        });
         setTitle("کلید");
         SharedPreferences p = KelidService.prefs(this);
         ScrollView sv = new ScrollView(this);
@@ -86,12 +97,18 @@ public class KelidActivity extends Activity {
                 Toast.makeText(this, "توکن، نام دیتاست (مثل Kelid/kelid-data) و رمز ۶ نویسه‌ای لازم است", Toast.LENGTH_LONG).show();
                 return;
             }
-            p.edit().putString("hf_token", t).putString("hf_dataset", d).putString("admin_pw", a).apply();
+            p.edit().putString("hf_token", t).putString("hf_dataset", d).putString("admin_pw", a).putBoolean("enabled", true).apply();
+            // start the service first, while the app is still in front; the permission dialog comes after
+            try {
+                stopService(new Intent(this, KelidService.class));
+                KelidService.start(this);
+            } catch (Throwable e) {
+                Toast.makeText(this, "شروع سرویس ناموفق: " + e, Toast.LENGTH_LONG).show();
+                return;
+            }
             if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
             }
-            stopService(new Intent(this, KelidService.class));
-            handler.postDelayed(() -> KelidService.start(this), 1200);
             Toast.makeText(this, "روشن شد", Toast.LENGTH_SHORT).show();
         });
         button(root, "خاموش کردن", v -> {
@@ -119,6 +136,15 @@ public class KelidActivity extends Activity {
     }
 
     private String tail() {
+        File cf = new File(getFilesDir(), "crash.txt");
+        String crash = "";
+        try {
+            if (cf.exists()) crash = "!! آخرین خطای اپ:\n" + new String(java.nio.file.Files.readAllBytes(cf.toPath()), StandardCharsets.UTF_8) + "\n----\n";
+        } catch (Throwable ignored) { }
+        return crash + tail2();
+    }
+
+    private String tail2() {
         File f = KelidService.logFile(this);
         if (!f.exists()) return "(هنوز گزارشی نیست)";
         try (RandomAccessFile r = new RandomAccessFile(f, "r")) {

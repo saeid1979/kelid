@@ -59,6 +59,16 @@ public class KelidService extends Service {
 
     @Override public void onCreate() {
         super.onCreate();
+        final Thread.UncaughtExceptionHandler old = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((th, ex) -> {
+            try (FileOutputStream o = new FileOutputStream(new File(getFilesDir(), "crash.txt"))) {
+                java.io.StringWriter sw = new java.io.StringWriter();
+                ex.printStackTrace(new java.io.PrintWriter(sw));
+                String t = sw.toString();
+                o.write((t.length() > 2500 ? t.substring(0, 2500) : t).getBytes(StandardCharsets.UTF_8));
+            } catch (Throwable ignored) { }
+            if (old != null) old.uncaughtException(th, ex);
+        });
         NotificationManager m = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         if (m != null) {
             NotificationChannel ch = new NotificationChannel(CHANNEL, "سرور و ربات کلید", NotificationManager.IMPORTANCE_LOW);
