@@ -116,6 +116,7 @@ public class KelidActivity extends Activity {
                 requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
             }
             Toast.makeText(this, "روشن شد", Toast.LENGTH_SHORT).show();
+            if (!(Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED)) askBatteryExemption();
         });
         button(root, "خاموش کردن", v -> {
             KelidService.stop(this);
@@ -130,6 +131,7 @@ public class KelidActivity extends Activity {
         });
         button(root, "تنظیمات باتری (بدون محدودیت)", v -> {
             try {
+                if (askBatteryExemption()) return;
                 startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
             } catch (Throwable e) {
                 startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
@@ -173,4 +175,14 @@ public class KelidActivity extends Activity {
 
     @Override protected void onResume() { super.onResume(); handler.post(tick); }
     @Override protected void onPause() { handler.removeCallbacks(tick); super.onPause(); }
+
+    /** Asks Android to exempt this app from battery optimisation (Doze would otherwise cut its network at night). */
+    private boolean askBatteryExemption() {
+        try {
+            android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+            if (pm == null || pm.isIgnoringBatteryOptimizations(getPackageName())) return false;
+            startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName())));
+            return true;
+        } catch (Throwable e) { return false; }
+    }
 }

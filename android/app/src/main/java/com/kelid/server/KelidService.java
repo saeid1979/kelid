@@ -13,6 +13,7 @@ import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.os.Build;
 import android.os.IBinder;
+import android.net.wifi.WifiManager;
 import android.os.PowerManager;
 
 import com.yausername.youtubedl_android.YoutubeDL;
@@ -51,6 +52,7 @@ public class KelidService extends Service {
     private volatile boolean netKick;
     private volatile long appStarted;
     private Thread watchdog;
+    private WifiManager.WifiLock wifiLock;
     private ConnectivityManager.NetworkCallback netCb;
     private PowerManager.WakeLock wakeLock;
 
@@ -120,6 +122,14 @@ public class KelidService extends Service {
                 wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "kelid:server");
                 wakeLock.acquire();
             }
+            try {
+                WifiManager wm = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+                if (wm != null && wifiLock == null) {
+                    wifiLock = wm.createWifiLock(Build.VERSION.SDK_INT >= 29 ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY : WifiManager.WIFI_MODE_FULL_HIGH_PERF, "kelid:wifi");
+                    wifiLock.setReferenceCounted(false);
+                    wifiLock.acquire();
+                }
+            } catch (Throwable t) { log("[net] wifi lock error: " + t); }
             worker = new Thread(this::loop, "kelid-runner");
             worker.start();
             tunnel = new Thread(this::tunnelLoop, "kelid-tunnel");
@@ -138,7 +148,8 @@ public class KelidService extends Service {
 
     private void log(String line) {
         try (FileOutputStream o = new FileOutputStream(logFile(this), true)) {
-            o.write((line + "\n").getBytes(StandardCharsets.UTF_8));
+            String ts = new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(new java.util.Date());
+            o.write((ts + " " + line + "\n").getBytes(StandardCharsets.UTF_8));
         } catch (IOException ignored) { }
     }
 
@@ -191,12 +202,17 @@ public class KelidService extends Service {
 
     /** Every 30 s: is the server answering, is the tunnel alive while the phone is online? If not, restart it. */
     private void watchdogLoop() {
-        int serverFails = 0, tunnelDown = 0;
+        int serverFails = 0, tunnelDown = 0, beat = 0;
         boolean wasOnline = true;
         while (running) {
             try { Thread.sleep(30_000); } catch (InterruptedException e) { return; }
             try {
                 boolean on = online();
+                if (++beat % 20 == 0) {
+                    PowerManager pm2 = (PowerManager) getSystemService(POWER_SERVICE);
+                    log("[watchdog] alive: online=" + on + " server=" + (process != null && process.isAlive()) + " tunnel=" + (tunnelProc != null && tunnelProc.isAlive())
+                        + " idle=" + (pm2 != null && pm2.isDeviceIdleMode()) + " batteryExempt=" + (pm2 != null && pm2.isIgnoringBatteryOptimizations(getPackageName())));
+                }
                 if (on && !wasOnline) { log("[watchdog] internet is back"); kickTunnel(); }
                 wasOnline = on;
                 Process pr = process;
@@ -445,6 +461,7 @@ public class KelidService extends Service {
         if (tunnel != null) tunnel.interrupt();
         if (worker != null) worker.interrupt();
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+        try { if (wifiLock != null && wifiLock.isHeld()) wifiLock.release(); } catch (Throwable ignored) { }
         super.onDestroy();
     }
 
