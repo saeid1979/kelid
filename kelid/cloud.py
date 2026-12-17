@@ -2,7 +2,9 @@
 The database is kept in a PRIVATE Hugging Face dataset: restored at start, saved again every couple of minutes and on shutdown.
 
 Environment: HF_TOKEN (write token, secret), HF_DATASET (e.g. "username/kelid-data"), KELID_ADMIN_PASSWORD (secret), PORT (7860)."""
+import base64
 import hashlib
+import json
 import os
 import secrets
 import signal
@@ -11,12 +13,112 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 
 def log(*a):
     print("[kelid-cloud]", *a, flush=True)
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+class HubApi:
+    """Minimal Hugging Face Hub client on plain urllib (no pip packages: also runs inside the Android app / Termux)."""
+
+    def __init__(self, token, base="https://huggingface.co"):
+        self.token, self.base = token, base.rstrip("/")
+
+    def _open(self, url, data=None, headers=None, method=None, timeout=90):
+        h = {"Authorization": f"Bearer {self.token}", "User-Agent": "kelid/1.0"}
+        h.update(headers or {})
+        opener = urllib.request.build_opener(_NoRedirect)
+        for _ in range(6):
+            req = urllib.request.Request(url, data=data, headers=h, method=method)
+            try:
+                return opener.open(req, timeout=timeout)
+            except urllib.error.HTTPError as e:
+                if e.code in (301, 302, 303, 307, 308) and e.headers.get("Location"):
+                    url = urllib.parse.urljoin(url, e.headers["Location"])
+                    if urllib.parse.urlparse(url).netloc != urllib.parse.urlparse(self.base).netloc:
+                        h.pop("Authorization", None)  # never send the token to the CDN host
+                    continue
+                raise
+        raise OSError("too many redirects")
+
+    def list_files(self, repo):
+        """[(path, size)] of the dataset, or None when the dataset does not exist."""
+        out, url = [], f"{self.base}/api/datasets/{repo}/tree/main?recursive=true"
+        while url:
+            try:
+                r = self._open(url)
+            except urllib.error.HTTPError as e:
+                if e.code == 404:
+                    return None
+                raise
+            for it in json.loads(r.read().decode("utf-8")):
+                if it.get("type") == "file":
+                    out.append((it["path"], it.get("size", 0)))
+            nxt = (r.headers.get("Link") or "")
+            url = nxt.split(";")[0].strip("<> ") if 'rel="next"' in nxt else None
+        return out
+
+    def create_repo(self, repo, private=True):
+        org, name = repo.split("/", 1)
+        body = json.dumps({"type": "dataset", "name": name, "organization": org, "private": private}).encode()
+        try:
+            self._open(f"{self.base}/api/repos/create", data=body, headers={"Content-Type": "application/json"}, method="POST")
+        except urllib.error.HTTPError as e:
+            if e.code != 409:
+                raise
+
+    def download_all(self, repo, folder):
+        folder = Path(folder)
+        for path, _size in self.list_files(repo) or []:
+            if path == ".gitattributes":
+                continue
+            r = self._open(f"{self.base}/datasets/{repo}/resolve/main/{urllib.parse.quote(path)}")
+            dest = folder / path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            tmp = dest.with_name(dest.name + ".part")
+            with open(tmp, "wb") as f:
+                while True:
+                    chunk = r.read(1 << 16)
+                    if not chunk:
+                        break
+                    f.write(chunk)
+            os.replace(tmp, dest)
+
+    def commit(self, repo, files, message="sync"):
+        """files: [(path_in_repo, bytes)] in ONE commit."""
+        lines = [json.dumps({"key": "header", "value": {"summary": message}})]
+        for path, data in files:
+            lines.append(json.dumps({"key": "file", "value": {"content": base64.b64encode(data).decode(), "path": path, "encoding": "base64"}}))
+        self._open(f"{self.base}/api/datasets/{repo}/commit/main", data="\n".join(lines).encode(),
+                   headers={"Content-Type": "application/x-ndjson"}, method="POST", timeout=300)
+
+    def upload_file(self, path_or_fileobj, path_in_repo, repo_id, repo_type="dataset", commit_message="sync"):
+        self.commit(repo_id, [(path_in_repo, Path(path_or_fileobj).read_bytes())], commit_message)
+
+    def upload_folder(self, folder_path, path_in_repo, repo_id, repo_type="dataset", commit_message="sync"):
+        batch, size = [], 0
+        for p in sorted(Path(folder_path).rglob("*")):
+            if not p.is_file():
+                continue
+            data = p.read_bytes()
+            if batch and size + len(data) > 12 * 1024 * 1024:
+                self.commit(repo_id, batch, commit_message)
+                batch, size = [], 0
+            batch.append((f"{path_in_repo}/{p.relative_to(folder_path).as_posix()}", data))
+            size += len(data)
+        if batch:
+            self.commit(repo_id, batch, commit_message)
 
 
 class Sync:
@@ -28,19 +130,18 @@ class Sync:
         self.lock = threading.Lock()
         self.last_hash = None
         self.last_files = None
-        self.api = api
-        if self.api is None:
-            from huggingface_hub import HfApi
-            self.api = HfApi(token=token)
+        self.api = api or HubApi(token)
 
     # ---- restore (at start) ----
     def restore(self, tries=5):
         """True when the dataset was read (even if still empty). False -> do NOT start: an empty DB must never overwrite real data."""
-        from huggingface_hub import snapshot_download
         for i in range(tries):
             try:
-                self.api.create_repo(self.repo, repo_type="dataset", private=True, exist_ok=True)
-                snapshot_download(repo_id=self.repo, repo_type="dataset", local_dir=str(self.folder), token=self.token)
+                if self.api.list_files(self.repo) is None:
+                    self.api.create_repo(self.repo)
+                else:
+                    self.folder.mkdir(parents=True, exist_ok=True)
+                    self.api.download_all(self.repo, self.folder)
                 if self.db_path.exists():
                     self.last_hash = self._snapshot_hash()
                 log("restored" if self.db_path.exists() else "dataset is empty (fresh start)")
@@ -81,14 +182,6 @@ class Sync:
                     self.last_hash = h
                     sent = True
                     log("database saved")
-                fdir = self.folder / "files"
-                if fdir.exists():
-                    sig = sorted((str(p), p.stat().st_size) for p in fdir.rglob("*") if p.is_file())
-                    if sig != self.last_files:
-                        self.api.upload_folder(folder_path=str(fdir), path_in_repo="files", repo_id=self.repo,
-                                               repo_type="dataset", commit_message="sync files")
-                        self.last_files = sig
-                        log("files saved")
             except Exception as e:  # noqa: BLE001
                 log("save failed (will retry):", e)
                 return False
@@ -98,6 +191,17 @@ class Sync:
                     tmp.parent.rmdir()
                 except OSError:
                     pass
+            try:  # photos: failure here must not block the database
+                fdir = self.folder / "files"
+                if fdir.exists():
+                    sig = sorted((str(p), p.stat().st_size) for p in fdir.rglob("*") if p.is_file())
+                    if sig != self.last_files:
+                        self.api.upload_folder(folder_path=str(fdir), path_in_repo="files", repo_id=self.repo,
+                                               repo_type="dataset", commit_message="sync files")
+                        self.last_files = sig
+                        log("files saved")
+            except Exception as e:  # noqa: BLE001
+                log("photo save failed (will retry):", e)
             return sent
 
     def loop(self, every=120):
