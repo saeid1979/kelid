@@ -1,0 +1,35 @@
+name: Kelid uptime check
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Is the Kelid server reachable?
+        env:
+          URL: https://kelid.casadekebab.com/
+          TG_TOKEN: ${{ secrets.KELID_TG_TOKEN }}
+          TG_CHAT: ${{ secrets.KELID_TG_CHAT }}
+        run: |
+          ok=0
+          for i in 1 2 3; do
+            if curl -fsS -m 20 -o /dev/null "$URL"; then ok=1; break; fi
+            sleep 20
+          done
+          if [ "$ok" = 1 ]; then echo "server is up"; exit 0; fi
+          echo "server is DOWN"
+          # one reminder per hour at most (this job runs every 15 minutes)
+          if [ -n "$TG_TOKEN" ] && [ -n "$TG_CHAT" ] && [ "$(date -u +%M)" -lt 15 ]; then
+            curl -sS -m 20 "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
+              --data-urlencode "chat_id=${TG_CHAT}" \
+              --data-urlencode "text=⚠️ سرور کلید جواب نمی‌دهد. گوشی را چک کن: اینترنت، اپ «کلید» و تنظیمات باتری." >/dev/null || true
+          fi
+          exit 0

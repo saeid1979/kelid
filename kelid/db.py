@@ -31,6 +31,8 @@ CREATE TABLE IF NOT EXISTS commissions(ym TEXT PRIMARY KEY, label TEXT, amount I
 CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS clients(id INTEGER PRIMARY KEY, name TEXT, phone TEXT, kind TEXT, budget INTEGER, note TEXT, created TEXT);
 CREATE TABLE IF NOT EXISTS followups(id INTEGER PRIMARY KEY, client_id INTEGER, text TEXT, due TEXT, done INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS visits(id INTEGER PRIMARY KEY, property_id INTEGER, client_id INTEGER, at TEXT, note TEXT, agent TEXT, done INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS pub_links(token TEXT PRIMARY KEY, property_id INTEGER, created TEXT);
 """
 
 
@@ -62,7 +64,11 @@ class DB:
         cols = {r[1] for r in self.con.execute("PRAGMA table_info(clients)")}
         if "agent" not in cols:
             self.con.execute("ALTER TABLE clients ADD COLUMN agent TEXT DEFAULT ''")
-            self.con.commit()
+        pc = {r[1] for r in self.con.execute("PRAGMA table_info(properties)")}
+        for col, typ in (("owner_name", "TEXT DEFAULT ''"), ("owner_phone", "TEXT DEFAULT ''"), ("lat", "REAL"), ("lng", "REAL")):
+            if col not in pc:
+                self.con.execute(f"ALTER TABLE properties ADD COLUMN {col} {typ}")
+        self.con.commit()
 
     # ---- generic ----
     def q(self, sql, *a):

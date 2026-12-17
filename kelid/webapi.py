@@ -54,6 +54,14 @@ def _f(d, k):
         raise ValueError("عدد نامعتبر است")
 
 
+def _geo(d, k):
+    try:
+        v = float(d.get(k))
+        return v if -180 <= v <= 180 else None
+    except (TypeError, ValueError):
+        return None
+
+
 def files_dir():
     d = default_path().parent / "files"
     d.mkdir(parents=True, exist_ok=True)
@@ -119,6 +127,7 @@ def act(state, user, role, action, d):
         agent = _s(d, "agent", 80) if adm and d.get("agent") is not None else user
         if action == "property_add":
             pid = db.add_property(title, _s(d, "kind", 10) or "sale", _s(d, "area", 120), m2, _i(d, "price"), agent, addr, fl, plate)
+            db.x("UPDATE properties SET owner_name=?, owner_phone=?, lat=?, lng=? WHERE id=?", _s(d, "owner_name", 120), _s(d, "owner_phone", 40), _geo(d, "lat"), _geo(d, "lng"), pid)
             return {"id": pid}
         pid = _i(d, "id")
         p = _need(_row(db, "SELECT * FROM properties WHERE id=?", pid))
@@ -126,9 +135,10 @@ def act(state, user, role, action, d):
             raise PermissionError("این ملک برای تو نیست")
         if not adm:
             agent = p["agent"]
-        db.x("UPDATE properties SET title=?,kind=?,area=?,m2=?,price=?,agent=?,address=?,floor=?,plate=?,dup_key=?,updated_at=? WHERE id=?",
+        db.x("UPDATE properties SET title=?,kind=?,area=?,m2=?,price=?,agent=?,address=?,floor=?,plate=?,dup_key=?,updated_at=?,owner_name=?,owner_phone=?,lat=?,lng=? WHERE id=?",
              title, _s(d, "kind", 10) or "sale", _s(d, "area", 120), m2, _i(d, "price"), agent, addr, fl, plate,
-             db.dup_key(addr, m2, fl, plate), time.strftime("%Y-%m-%dT%H:%M:%S"), pid)
+             db.dup_key(addr, m2, fl, plate), time.strftime("%Y-%m-%dT%H:%M:%S"), _s(d, "owner_name", 120), _s(d, "owner_phone", 40),
+             _geo(d, "lat") if d.get("lat") not in (None, "") else p.get("lat"), _geo(d, "lng") if d.get("lng") not in (None, "") else p.get("lng"), pid)
         return {"ok": True}
 
     # ------------ deals ------------
@@ -166,7 +176,7 @@ def act(state, user, role, action, d):
         if not can(role, names, p["agent"]):
             raise PermissionError("این ملک برای تو نیست")
         if action == "photo_list":
-            return {"files": [{"id": r["id"], "name": r["name"], "kind": r["kind"]} for r in db.pfiles(pid)]}
+            return {"files": [{"id": r["id"], "name": r["name"], "kind": r["kind"]} for r in db.pfiles(pid)], "owner_name": p.get("owner_name") or "", "owner_phone": p.get("owner_phone") or ""}
         if action == "photo_del":
             db.del_pfile(f["id"])
             return {"ok": True}
@@ -185,7 +195,8 @@ def act(state, user, role, action, d):
         folder.mkdir(parents=True, exist_ok=True)
         path = folder / f"{int(time.time() * 1000)}_{random.randrange(10**6)}{ext}"
         path.write_bytes(data)
-        fid = db.add_pfile(pid, "photo" + ext, path, "image")
+        kind = "doc" if _s(d, "kind") == "doc" else "image"
+        fid = db.add_pfile(pid, ("doc" if kind == "doc" else "photo") + ext, path, kind)
         db.x("UPDATE properties SET updated_at=? WHERE id=?", time.strftime("%Y-%m-%dT%H:%M:%S"), pid)
         return {"id": fid}
 
@@ -310,7 +321,8 @@ def act(state, user, role, action, d):
         db.con.execute("UPDATE users SET alias=? WHERE name=?", (_s(d, "alias", 300), _s(d, "name", 40)))
         db.con.commit()
         return {"ok": True}
-    raise ValueError("دستور نامعتبر")
+    from . import webapi2
+    return webapi2.act(state, user, role, names, action, d)
 
 
 # --------- scoped dashboard numbers for agents ---------

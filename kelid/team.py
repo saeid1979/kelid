@@ -59,6 +59,13 @@ def digest_for(db, user):
     if stale:
         lines.append("\n🏠 ملک‌هایی که باید تأیید شوند:")
         lines += [f"• {p['title']}" for p in stale[:6]]
+    try:
+        from .webapi2 import visits_text
+        vt = visits_text(db, names)
+        if vt:
+            lines.insert(0, vt + "\n")
+    except Exception:  # noqa: BLE001
+        pass
     return ("☀️ صبح بخیر " + user + "\n" + "\n".join(lines)) if lines else ""
 
 
@@ -78,3 +85,19 @@ def send_digests(db, tg):
                 tg.send(text, chat=r["tg_chat"])
             except Exception:  # noqa: BLE001
                 pass
+
+
+def send_weekly_and_visits(db, tg):
+    """Owner only: today's visits every morning, and the weekly summary on Saturday morning."""
+    t = now()
+    if t.hour < 8 or not tg.ready():
+        return
+    from .webapi2 import visits_text, week_summary
+    if db.get("tg_visits_day") != t.date().isoformat():
+        db.put("tg_visits_day", t.date().isoformat())
+        txt = visits_text(db)
+        if txt:
+            tg.send(txt)
+    if t.weekday() == 5 and t.hour >= 9 and db.get("tg_week_day") != t.date().isoformat():
+        db.put("tg_week_day", t.date().isoformat())
+        tg.send(week_summary(db))

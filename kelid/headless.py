@@ -81,6 +81,7 @@ def run_bot():
                 from . import team
                 if tg.ready():
                     team.send_digests(db, tg)
+                    team.send_weekly_and_visits(db, tg)
             except Exception:  # noqa: BLE001
                 pass
             time.sleep(20)

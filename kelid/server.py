@@ -30,6 +30,8 @@ READ = {"q", "one", "get", "properties", "deals", "stats", "alerts", "clients", 
         "units", "payments", "docs", "find_duplicates", "deals_of_client", "commissions"}
 SECRET_KEYS = {"ai_key", "ai_base", "ai_model", "tg_token", "tg_chat", "tg_daily"}
 SESSION_HOURS = 12
+READ_ACT = {"audit", "project_list", "tg_code", "analytics", "nl_search", "price_suggest", "comm_report", "week_summary", "agency_get",
+            "contract_html", "report_html", "broadcast", "photo_list", "comm_settings", "totp_setup"}
 # what an agent may call through /rpc (everything else: admin only). Lists are filtered to his own / unassigned items.
 AGENT_RPC = {"properties", "deals", "clients", "followups", "deals_of_client", "stats", "alerts", "find_duplicates", "dup_key",
              "project", "phases", "units", "docs", "add_followup", "toggle_followup", "move_deal", "confirm_property", "set_property_status"}
@@ -60,9 +62,11 @@ class State:
         self.db.con.row_factory = sqlite3.Row
         self.db.con.executescript(USERS_SQL)
         cols = {r[1] for r in self.db.con.execute("PRAGMA table_info(users)")}
-        for c in ("alias", "tg_chat"):
+        for c in ("alias", "tg_chat", "totp_secret"):
             if c not in cols:
                 self.db.con.execute(f"ALTER TABLE users ADD COLUMN {c} TEXT DEFAULT ''")
+        if "totp_on" not in cols:
+            self.db.con.execute("ALTER TABLE users ADD COLUMN totp_on INTEGER DEFAULT 0")
         self.db.con.commit()
         self.lock = threading.Lock()
         self.sessions = {}  # token -> (name, role, expires)
@@ -80,7 +84,7 @@ class State:
     def users(self):
         return [dict(r) for r in self.db.con.execute("SELECT name, role, created, alias, (tg_chat<>'' AND tg_chat IS NOT NULL) AS tg FROM users")]
 
-    def login(self, name, pw, ip):
+    def login(self, name, pw, ip, code=None):
         c, t0 = self.fails.get(ip, (0, time.time()))
         if time.time() - t0 > 600:
             c, t0 = 0, time.time()
@@ -92,6 +96,13 @@ class State:
         if not ok:
             self.fails[ip] = (c + 1, t0)
             return None, "نام کاربری یا رمز درست نیست"
+        if r["totp_on"]:
+            from .webapi2 import totp_ok
+            if not code:
+                return {"need_code": True}, None
+            if not totp_ok(r["totp_secret"], code):
+                self.fails[ip] = (c + 1, t0)
+                return None, "کد دومرحله‌ای درست نیست"
         self.fails.pop(ip, None)
         tok = secrets.token_urlsafe(32)
         self.sessions[tok] = (r["name"], r["role"], time.time() + SESSION_HOURS * 3600)
@@ -180,10 +191,12 @@ class State:
         return s
 
     def act(self, user, role, action, data):
-        from . import webapi
+        from . import webapi, webapi2
+        if action in webapi2.SLOW:
+            return _ser(webapi2.act_slow(self, user, role, action, data))
         with self.lock:
             out = webapi.act(self, user, role, action, data)
-            if not action.endswith(("_list", "_get", "_status", "get")) and action not in ("audit", "project_list", "tg_code"):
+            if not action.endswith(("_list", "_get", "_status", "get")) and action not in READ_ACT:
                 self.db.con.execute("INSERT INTO audit(at,user,method,args) VALUES(datetime('now'),?,?,?)",
                                     (user, action, json.dumps(data, ensure_ascii=False)[:300] if action != "photo_add" else "photo"))
                 self.db.con.commit()
@@ -337,6 +350,20 @@ def make_handler(state):
                               {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}]}, ensure_ascii=False).encode())
             if u.path == "/sw.js":
                 return self._raw(200, "application/javascript", b"self.addEventListener('install',e=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));self.addEventListener('fetch',e=>{});")
+            if u.path.startswith("/p/"):
+                from . import webapi2
+                page = webapi2.public_page(state, u.path[3:], "")
+                return self._raw(200, "text/html; charset=utf-8", page.encode()) if page else self._send(404, {"error": "این آگهی دیگر فعال نیست"})
+            if u.path.startswith("/pp/"):
+                from . import webapi2
+                try:
+                    _x, _y, tk, fid = u.path.split("/")
+                    fp = webapi2.public_photo(state, tk, int(fid))
+                except (ValueError, TypeError):
+                    fp = None
+                if not fp:
+                    return self._send(404, {"error": "پیدا نشد"})
+                return self._raw(200, {".png": "image/png", ".webp": "image/webp"}.get(fp.suffix.lower(), "image/jpeg"), fp.read_bytes(), cache="public, max-age=3600")
             if u.path in ("/icon-192.png", "/icon-512.png"):
                 return self._raw(200, "image/png", _icon(192 if "192" in u.path else 512), cache="max-age=86400")
             if u.path.startswith(("/photo/", "/backup")):
@@ -381,7 +408,7 @@ def make_handler(state):
                     return self._send(413, {"error": "حجم زیاد است"})
                 data = json.loads(self.rfile.read(n) or b"{}")
                 if self.path == "/login":
-                    res, err = state.login(str(data.get("name", "")), str(data.get("password", "")), self.client_address[0])
+                    res, err = state.login(str(data.get("name", "")), str(data.get("password", "")), self.client_address[0], str(data.get("code", "") or ""))
                     return self._send(200, res) if res else self._send(401, {"error": err})
                 s = state.who((self.headers.get("Authorization") or "").replace("Bearer ", ""))
                 if not s:
