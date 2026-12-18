@@ -1770,6 +1770,65 @@ async function followupSheet(){
     b.onclick=()=>form("بازگردانی آخرین پشتیبان سالم",[{id:"c",label:"برای تأیید بنویس: بازگردانی"}],"بازگردانی", async(v,f)=>{ b.disabled=true; try{ const x=await act("backup_restore_latest",{confirm:v.c}); f.remove(); toast("بازگردانی شد از "+x.restored.slice(-13,-3)+" — اپ را یک بار ببند و باز کن"); }catch(e){ toast(e.message); b.disabled=false; } });
     }catch(e){} return r; }; }
 
+// ===== v9: symbolic maps from OpenStreetMap (neighbourhood map per property + city map) =====
+function dlBlob9(blob,name){ const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },1500); }
+function svgPng9(svg){ return new Promise((res,rej)=>{ const url=URL.createObjectURL(new Blob([svg],{type:"image/svg+xml;charset=utf-8"})); const img=new Image();
+  img.onload=()=>{ const c=document.createElement("canvas"); c.width=c.height=1600; c.getContext("2d").drawImage(img,0,0,1600,1600); c.toBlob(b=>{ URL.revokeObjectURL(url); b?res(b):rej(new Error("ساخت تصویر ممکن نشد")); },"image/png"); };
+  img.onerror=()=>rej(new Error("ساخت تصویر ممکن نشد")); img.src=url; }); }
+async function shareMap9(svg,name){ const b=await svgPng9(svg); const f=new File([b],name+".png",{type:"image/png"});
+  if(navigator.canShare&&navigator.canShare({files:[f]})){ try{ await navigator.share({files:[f],title:name}); return; }catch(e){ if(e&&e.name==="AbortError") return; } }
+  dlBlob9(b,name+".png"); toast("تصویر دانلود شد؛ از گالری بفرست"); }
+function mapBtns9(box,getSvg,name){
+  box.insertAdjacentHTML("beforeend",`<div class="row tools" style="margin-top:8px"><button class="g" data-m="svg">⬇ دانلود SVG</button><button class="g" data-m="png">⬇ دانلود PNG</button><button class="p" data-m="share" style="grid-column:1/-1">📤 ارسال برای مشتری (واتس‌اپ…)</button></div>`);
+  box.querySelector('[data-m="svg"]').onclick=()=>dlBlob9(new Blob([getSvg()],{type:"image/svg+xml"}),name+".svg");
+  box.querySelector('[data-m="png"]').onclick=()=>svgPng9(getSvg()).then(b=>dlBlob9(b,name+".png")).catch(e=>toast(e.message));
+  box.querySelector('[data-m="share"]').onclick=()=>shareMap9(getSvg(),name).catch(e=>toast(e.message)); }
+async function mapSymSheet(p){
+  const s=S5("🗺 نقشهٔ نمادین ملک",`<div id="ms9"></div>`); const body=$("#ms9",s);
+  if(!p.lat||!p.lng){
+    body.innerHTML=`<div class="card">برای این ملک موقعیتی ثبت نشده. یکی از دو راه:</div><button class="p" id="mg9" style="width:100%;margin-top:8px">🔎 پیدا کردن از نام محله (${esc(p.area||"—")})</button><button class="g" id="ml9" style="width:100%;margin-top:8px">📍 ثبت موقعیت من (وقتی کنار ملک هستی؛ دقیق‌تر)</button>`;
+    $("#mg9",s).onclick=async()=>{ try{ const c=await act("city_get"); if(!c.name){ toast("اول شهر را انتخاب کن"); s.remove(); return citySheet(); } toast("در حال جستجو…"); const r=await act("prop_geo_find",{property_id:p.id}); p.lat=r.lat; p.lng=r.lng; s.remove(); mapSymSheet(p); }catch(e){ toast(e.message); } };
+    $("#ml9",s).onclick=()=>{ if(!navigator.geolocation) return toast("مرورگر موقعیت‌یابی ندارد"); navigator.geolocation.getCurrentPosition(async pos=>{ try{ await act("prop_geo_set",{property_id:p.id,lat:pos.coords.latitude,lng:pos.coords.longitude}); p.lat=pos.coords.latitude; p.lng=pos.coords.longitude; s.remove(); mapSymSheet(p); }catch(e){ toast(e.message); } },()=>toast("اجازهٔ موقعیت داده نشد"),{enableHighAccuracy:true,timeout:15000}); };
+    return; }
+  let radius=1000, approx=false, cur="";
+  body.innerHTML=`<div class="row" style="gap:8px;flex-wrap:wrap"><select id="mr9"><option value="500">شعاع ۵۰۰ متر</option><option value="1000" selected>شعاع ۱ کیلومتر</option><option value="2000">شعاع ۲ کیلومتر</option></select>
+    <select id="mm9"><option value="0">دقیق (برای خودم)</option><option value="1">تقریبی (برای مشتری)</option></select><button class="g sm" id="mf9">🔄 دادهٔ تازه</button></div><div id="mv9" class="card" style="margin-top:8px;padding:6px;text-align:center">در حال ساخت نقشه…</div><div id="mp9"></div><div id="mb9"></div>
+    <div class="m" style="margin-top:8px">داده از OpenStreetMap است. بار اول به اینترنت نیاز دارد؛ بعد از آن در برنامه ذخیره می‌شود.</div>`;
+  const draw=async refresh=>{ $("#mv9",s).textContent="در حال ساخت نقشه…"; try{
+      const r=await act("map_render",{property_id:p.id,radius,approx,refresh:refresh?1:0}); cur=r.svg;
+      $("#mv9",s).innerHTML=r.svg; const sv=$("#mv9 svg",s); if(sv){ sv.removeAttribute("width"); sv.removeAttribute("height"); sv.style.cssText="width:100%;height:auto;border-radius:10px"; }
+      $("#mp9",s).innerHTML=r.pois.length?`<div class="card"><div class="t">اطراف ملک</div>`+r.pois.map(x=>`<div class="m">${x.emoji} ${esc(x.name||x.label)}${approx?" حدود ":" "}${fa(x.d)} متر</div>`).join("")+`</div>`:"";
+      const b=$("#mb9",s); b.innerHTML=""; mapBtns9(b,()=>cur,"نقشه-"+(p.title||"ملک").slice(0,30));
+      const pub=r.public; b.insertAdjacentHTML("beforeend",`<div class="row" style="margin-top:8px"><div class="grow m">نقشهٔ تقریبی در لینک عمومی ملک: ${pub?"روشن ✓":"خاموش"}</div><button class="${pub?"g":"p"} sm" id="mt9">${pub?"خاموش کن":"روشن کن"}</button></div>`);
+      $("#mt9",s).onclick=async()=>{ try{ const x=await act("map_public_set",{property_id:p.id,on:!pub}); toast(pub?"خاموش شد":"روشن شد — لینک عمومی ملک نقشه دارد"); if(x.token&&!pub) copyText(location.origin+"/p/"+x.token); draw(false); }catch(e){ toast(e.message); } };
+    }catch(e){ $("#mv9",s).textContent=e.message; } };
+  $("#mr9",s).onchange=e=>{ radius=Number(e.target.value); draw(false); }; $("#mm9",s).onchange=e=>{ approx=e.target.value==="1"; draw(false); }; $("#mf9",s).onclick=()=>draw(true);
+  draw(false);
+}
+async function citySheet(){
+  const c=await act("city_get");
+  const s=S5("🏙 شهر و نقشهٔ شهر",`<div class="card"><div class="t">شهر فعلی: ${c.name?esc(c.name):"انتخاب نشده"}</div><div class="m">شهر برای پیدا کردن موقعیت ملک‌ها از روی نام محله استفاده می‌شود.</div></div>
+    <div class="row" style="gap:8px"><input id="cq" placeholder="نام شهر (مثلاً اردبیل یا Salamanca)" class="grow"><button class="p sm" id="cg">جستجو</button></div><div id="cr"></div>
+    ${c.name?'<button class="g" id="cmap9" style="width:100%;margin-top:10px">🗺 نقشهٔ شهر با همهٔ ملک‌های دارای موقعیت</button>':""}`);
+  $("#cg",s).onclick=async()=>{ const q=$("#cq",s).value.trim(); if(!q) return; $("#cr",s).innerHTML='<div class="m">در حال جستجو…</div>'; try{ const r=await act("geo_search",{q});
+      $("#cr",s).innerHTML=r.rows.map((x,i)=>`<button class="g" data-i="${i}" style="width:100%;margin-top:6px;text-align:right">${esc(x.name.slice(0,90))}</button>`).join("")||'<div class="empty">چیزی پیدا نشد</div>';
+      $("#cr",s).querySelectorAll("[data-i]").forEach(b=>b.onclick=async()=>{ const x=r.rows[Number(b.dataset.i)]; await act("city_set",{name:x.name.split(",")[0],lat:x.lat,lon:x.lon}); toast("شهر ذخیره شد ✓"); s.remove(); citySheet(); });
+    }catch(e){ $("#cr",s).innerHTML=`<div class="m">${esc(e.message)}</div>`; } };
+  const cm=$("#cmap9",s); if(cm) cm.onclick=()=>cityMapSheet().catch(e=>toast(e.message));
+}
+async function cityMapSheet(){
+  const s=S5("🗺 نقشهٔ شهر",`<div id="cv9" class="card" style="padding:6px;text-align:center">در حال ساخت نقشهٔ شهر… (بار اول چند ثانیه طول می‌کشد)</div><div id="cb9"></div><div id="cl9"></div>`);
+  try{ const r=await act("map_city",{}); $("#cv9",s).innerHTML=r.svg; const sv=$("#cv9 svg",s); if(sv){ sv.removeAttribute("width"); sv.removeAttribute("height"); sv.style.cssText="width:100%;height:auto;border-radius:10px"; }
+    mapBtns9($("#cb9",s),()=>r.svg,"نقشه-شهر");
+    $("#cl9",s).innerHTML=r.pins.length?`<div class="card"><div class="t">ملک‌های روی نقشه</div>`+r.pins.map(x=>`<div class="m">${fa(x.n)}. ${esc(x.title)}</div>`).join("")+`</div>`:'<div class="empty">ملکی با موقعیت ثبت‌شده نیست. داخل هر ملک «🗺 نقشهٔ نمادین» را بزن.</div>';
+  }catch(e){ $("#cv9",s).textContent=e.message; }
+}
+{ const _ap9=addPropTools2; addPropTools2=async function(p){ await _ap9.apply(this,arguments); try{ const box=document.querySelector("#pt6"); if(!box||box.querySelector("#pm9")) return;
+    box.insertAdjacentHTML("beforeend",'<button class="p" id="pm9" style="grid-column:1/-1">🗺 نقشهٔ نمادین موقعیت ملک</button>'); box.querySelector("#pm9").onclick=()=>mapSymSheet(p).catch(e=>toast(e.message)); }catch(e){} }; }
+{ const _m9=viewMore; viewMore=async function(m){ await _m9.apply(this,arguments); try{
+    const q=m.querySelector("#q_cl"); if(!q||m.querySelector("#q_ct")||!isAdmin()) return; const b=document.createElement("button"); b.className="g"; b.id="q_ct"; b.textContent="🏙 شهر و نقشهٔ شهر"; q.parentNode.insertBefore(b,q);
+    b.onclick=()=>citySheet().catch(e=>toast(e.message)); }catch(e){} }; }
+
 render();
 </script>
 </body>

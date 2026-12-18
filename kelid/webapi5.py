@@ -12,7 +12,7 @@ from . import webapi as w
 from .db import KINDS, STAGES
 
 VOTES = {1: "پسندید", -1: "نپسندید"}
-SLOW = {"backup_restore_latest"}
+SLOW = {"backup_restore_latest", "geo_search", "prop_geo_find", "map_render", "map_city"}
 
 
 def _e(x):
@@ -91,7 +91,8 @@ def cpage_page(state, token, origin=""):
                 continue
             ph = [r["id"] for r in db.pfiles(p["id"]) if r["kind"] == "image"]
             cards.append({"pid": p["id"], "t": p["title"], "d": _pdesc(p), "pm": money(p["price"]) if p["price"] else "توافقی",
-                          "img": ph[0] if ph else 0, "vote": i["vote"], "visit": i["visit_at"], "lk": _ensure_link(db, p["id"])})
+                          "img": ph[0] if ph else 0, "vote": i["vote"], "visit": i["visit_at"], "lk": _ensure_link(db, p["id"]),
+                          "map": 1 if db.get(f"mappub_{p['id']}") == "1" else 0})
     data = json.dumps({"cards": cards, "token": token}, ensure_ascii=True).replace("</", "<\\/")
     return f"""<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{_e(agency)}</title>
 <style>@font-face{{font-family:V;src:url(/font.ttf)}}body{{font-family:V,Tahoma;margin:0;background:#f4f6f7;color:#14212B}}header{{background:#0f5c4d;color:#fff;padding:18px;text-align:center}}
@@ -105,7 +106,7 @@ a.t{{display:block;text-align:center;background:#0f5c4d;color:#fff;padding:12px;
 function esc(s){{return String(s).replace(/[&<>"]/g,c=>({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}}[c]))}}
 async function send(pid,body){{const r=await fetch('/c/'+D.token,{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(Object.assign({{pid}},body))}});const j=await r.json();if(!r.ok)throw new Error(j.error||'خطا');return j}}
 function draw(){{document.getElementById('g').innerHTML=D.cards.map(c=>'<div class="c">'+(c.img?'<img loading="lazy" src="/cph/'+D.token+'/'+c.img+'">':'')+'<div class="b"><b>'+esc(c.t)+'</b><div class="m">'+esc(c.d)+'</div><div class="p">'+esc(c.pm)+'</div>'
-+'<div class="r"><button class="'+(c.vote==1?'on':'')+'" onclick="vt('+c.pid+',1)">👍 می‌پسندم</button><button class="bad '+(c.vote==-1?'on':'')+'" onclick="vt('+c.pid+',-1)">👎 نمی‌پسندم</button><a class="m" href="/p/'+c.lk+'" target="_blank" style="align-self:center">جزئیات</a></div>'
++'<div class="r"><button class="'+(c.vote==1?'on':'')+'" onclick="vt('+c.pid+',1)">👍 می‌پسندم</button><button class="bad '+(c.vote==-1?'on':'')+'" onclick="vt('+c.pid+',-1)">👎 نمی‌پسندم</button><a class="m" href="/p/'+c.lk+'" target="_blank" style="align-self:center">جزئیات</a>'+(c.map?'<a class="m" href="/pm/'+c.lk+'" target="_blank" style="align-self:center">📍 نقشه</a>':'')+'</div>'
 +'<div class="r"><input type="datetime-local" id="v'+c.pid+'"><button onclick="vs('+c.pid+')">📅 درخواست بازدید</button></div><div class="ok" id="o'+c.pid+'">'+(c.visit?'درخواست بازدید شما ثبت شده: '+esc(c.visit.replace('T',' '))+' (منتظر تأیید مشاور)':'')+'</div></div></div>').join('')||'<p class="m">فعلاً ملکی نیست.</p>'}}
 async function vt(pid,v){{const c=D.cards.find(x=>x.pid==pid);const nv=c.vote==v?0:v;try{{await send(pid,{{vote:nv}});c.vote=nv;draw()}}catch(e){{alert(e.message)}}}}
 async function vs(pid){{const el=document.getElementById('v'+pid);if(!el.value){{alert('تاریخ و ساعت را انتخاب کنید');return}}try{{await send(pid,{{visit:el.value}});const c=D.cards.find(x=>x.pid==pid);c.visit=el.value;draw()}}catch(e){{alert(e.message)}}}}
@@ -337,11 +338,55 @@ def morning_push(db, force=False):
 
 
 # ------------------------------------------------------------ restore newest healthy backup
+
+# ------------------------------------------------------------ symbolic maps (OpenStreetMap)
+def _cache_get(db, key):
+    r = db.one("SELECT data FROM map_cache WHERE key=?", key)
+    return json.loads(r["data"]) if r else None
+
+
+def _cache_put(db, key, data):
+    db.x("INSERT OR REPLACE INTO map_cache(key,data,at) VALUES(?,?,?)", key, json.dumps(data, ensure_ascii=False), now().isoformat())
+    db.x("DELETE FROM map_cache WHERE key NOT IN (SELECT key FROM map_cache ORDER BY at DESC LIMIT 60)")
+
+
+def _area_key(pid, radius):
+    return f"p{pid}:{radius}"
+
+
+def area_svg(state, pid, radius, approx):
+    """Re-draw from the cache only (never goes to the network): used by public pages."""
+    db = state.db
+    p = db.one("SELECT * FROM properties WHERE id=?", pid)
+    if not p or p["lat"] is None:
+        return None
+    data = _cache_get(db, _area_key(pid, radius))
+    if not data:
+        return None
+    from . import geomap
+    return geomap.render_area(data, p["lat"], p["lng"], radius, p["title"], p["area"] or "", approx=approx, seed=pid)
+
+
+def public_map(state, token):
+    from . import geomap  # noqa: F401
+    with state.lock:
+        lk = state.db.one("SELECT * FROM pub_links WHERE token=?", token)
+        if not lk or state.db.get(f"mappub_{lk['property_id']}") != "1":
+            return None
+        pr = state.db.one("SELECT status FROM properties WHERE id=?", lk["property_id"])
+        if not pr or pr["status"] != "active":
+            return None
+        r = area_svg(state, lk["property_id"], int(state.db.get(f"maprad_{lk['property_id']}") or 1000), True)
+    return r[0] if r else None
+
+
 def act_slow(state, user, role, action, d):
     import sqlite3 as _sq
     import tempfile
     from pathlib import Path
     from . import webapi2
+    if action in ("geo_search", "prop_geo_find", "map_render", "map_city"):
+        return _map_slow(state, user, role, action, d)
     if role != "admin":
         raise PermissionError("فقط مدیر")
     if w._s(d, "confirm") != "بازگردانی":
@@ -375,6 +420,75 @@ def act_slow(state, user, role, action, d):
     return {"restored": chosen, "result": res}
 
 
+def _map_slow(state, user, role, action, d):
+    from . import geomap
+    names = w.names_of(state, user)
+    db = state.db
+    if role == "viewer":
+        raise PermissionError("حساب «مشاهده‌گر» فقط اجازهٔ دیدن دارد")
+    if action == "geo_search":
+        q = w._s(d, "q", 120)
+        if len(q) < 2:
+            raise ValueError("نام شهر را بنویس")
+        return {"rows": geomap.geocode(q)}
+    if action == "prop_geo_find":
+        with state.lock:
+            p = w._need(w._row(db, "SELECT * FROM properties WHERE id=?", w._i(d, "property_id")))
+            if not w.can(role, names, p["agent"]):
+                raise PermissionError("این ملک برای تو نیست")
+            city = db.get("city_name") or ""
+            q = ", ".join(x for x in ((p["area"] or p["title"]), city) if x)
+        rows = geomap.geocode(q, 1)
+        if not rows:
+            raise ValueError("این محله پیدا نشد؛ از «📍 ثبت موقعیت من» داخل خود ملک استفاده کن")
+        with state.lock:
+            db.x("UPDATE properties SET lat=?, lng=? WHERE id=?", rows[0]["lat"], rows[0]["lon"], p["id"])
+        return {"lat": rows[0]["lat"], "lng": rows[0]["lon"], "name": rows[0]["name"]}
+    if action == "map_render":
+        radius = {500: 500, 1000: 1000, 2000: 2000}.get(w._i(d, "radius") or 1000, 1000)
+        approx = bool(d.get("approx"))
+        with state.lock:
+            p = w._need(w._row(db, "SELECT * FROM properties WHERE id=?", w._i(d, "property_id")))
+            if not w.can(role, names, p["agent"]):
+                raise PermissionError("این ملک برای تو نیست")
+            if p["lat"] is None or p["lng"] is None:
+                raise ValueError("اول موقعیت ملک را ثبت کن")
+            data = _cache_get(db, _area_key(p["id"], radius))
+            lat, lng = p["lat"], p["lng"]
+        cached = bool(data) and not d.get("refresh")
+        if not cached:
+            data = geomap.fetch_area(lat, lng, radius)
+            with state.lock:
+                _cache_put(db, _area_key(p["id"], radius), data)
+        svg, pois = geomap.render_area(data, lat, lng, radius, p["title"], p["area"] or "", approx=approx, seed=p["id"])
+        with state.lock:
+            db.put(f"maprad_{p['id']}", str(radius))
+            pub = db.get(f"mappub_{p['id']}") == "1"
+            tok = db.one("SELECT token FROM pub_links WHERE property_id=?", p["id"])
+        return {"svg": svg, "pois": [{"emoji": geomap.POI_KINDS[x["k"]][0], "label": geomap.POI_KINDS[x["k"]][1], "name": x["n"], "d": x["d"]} for x in pois],
+                "cached": cached, "public": pub, "token": tok["token"] if tok else None}
+    if action == "map_city":
+        with state.lock:
+            if role != "admin":
+                raise PermissionError("فقط مدیر")
+            lat, lon = db.get("city_lat"), db.get("city_lon")
+            if not lat:
+                raise ValueError("اول شهر را انتخاب کن")
+            lat, lon = float(lat), float(lon)
+            pins = []
+            for i, p in enumerate([x for x in db.q("SELECT * FROM properties WHERE status='active' AND lat IS NOT NULL AND lng IS NOT NULL ORDER BY id")][:40], 1):
+                pins.append({"n": i, "lat": p["lat"], "lon": p["lng"], "title": p["title"], "pid": p["id"]})
+            data = _cache_get(db, "city")
+        radius = 5000
+        if not data or d.get("refresh"):
+            data = geomap.fetch_city(lat, lon, radius)
+            with state.lock:
+                _cache_put(db, "city", data)
+        svg = geomap.render_city(data, lat, lon, radius, pins, db.get("city_name") or "شهر")
+        return {"svg": svg, "pins": [{"n": x["n"], "title": x["title"], "pid": x["pid"]} for x in pins]}
+    raise ValueError("دستور نامعتبر")
+
+
 # ------------------------------------------------------------ dispatcher
 def act(state, user, role, names, action, d):
     db = state.db
@@ -392,6 +506,36 @@ def act(state, user, role, names, action, d):
             raise PermissionError("این معامله برای تو نیست")
         return x
 
+    if action == "prop_geo_set":
+        pid = w._i(d, "property_id")
+        p = w._need(w._row(db, "SELECT * FROM properties WHERE id=?", pid))
+        if not w.can(role, names, p["agent"]):
+            raise PermissionError("این ملک برای تو نیست")
+        la, lo = float(d["lat"]), float(d["lng"])
+        if not (-90 <= la <= 90 and -180 <= lo <= 180):
+            raise ValueError("مختصات درست نیست")
+        db.x("UPDATE properties SET lat=?, lng=? WHERE id=?", la, lo, pid)
+        return {"ok": True}
+    if action == "city_get":
+        return {"name": db.get("city_name") or "", "lat": db.get("city_lat") or "", "lon": db.get("city_lon") or ""}
+    if action == "city_set":
+        if role != "admin":
+            raise PermissionError("فقط مدیر")
+        db.put("city_name", w._s(d, "name", 80))
+        db.put("city_lat", str(float(d["lat"])))
+        db.put("city_lon", str(float(d["lon"])))
+        db.x("DELETE FROM map_cache WHERE key='city'")
+        return {"ok": True}
+    if action == "map_public_set":
+        pid = w._i(d, "property_id")
+        p = w._need(w._row(db, "SELECT * FROM properties WHERE id=?", pid))
+        if not w.can(role, names, p["agent"]):
+            raise PermissionError("این ملک برای تو نیست")
+        on = bool(d.get("on"))
+        if on and not db.one("SELECT 1 FROM map_cache WHERE key LIKE ?", f"p{pid}:%"):
+            raise ValueError("اول نقشهٔ ملک را یک بار بساز")
+        db.put(f"mappub_{pid}", "1" if on else "0")
+        return {"ok": True, "token": _ensure_link(db, pid) if on else None}
     if action == "followup_plan_list":
         return {"rows": followup_plan(state, role, names, origin)}
     if action in ("followup_sent", "followup_snooze"):

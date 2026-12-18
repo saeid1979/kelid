@@ -280,7 +280,9 @@ def public_page(state, token, origin):
             return None
         ph = [r["id"] for r in db.pfiles(p["id"]) if r["kind"] == "image"]
         agency, phone = db.get("agency_name") or "", db.get("agency_phone") or ""
+        has_map = db.get(f"mappub_{p['id']}") == "1"
     from .db import KINDS
+    mapimg = f'<div class="c"><b>📍 موقعیت روی نقشه</b><img src="/pm/{token}" style="width:100%;border-radius:12px;margin-top:8px"></div>' if has_map else ""
     imgs = "".join(f'<img src="/pp/{token}/{i}" onerror="this.remove()">' for i in ph[:8])
     bits = [KINDS.get(p["kind"], ""), p["area"] or "", f"{fa(int(p['m2']))} متر" if p["m2"] else "", f"طبقه {p['floor']}" if p["floor"] and p["floor"] != "-" else ""]
     body = (f'<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -288,7 +290,7 @@ def public_page(state, token, origin):
             f'.w{{max-width:560px;margin:auto;padding:14px}}.g{{display:flex;gap:8px;overflow-x:auto}}.g img{{height:220px;border-radius:12px}}'
             f'.c{{background:#fff;border-radius:14px;padding:14px;margin-top:12px;box-shadow:0 1px 4px #0001}}a.b{{display:block;text-align:center;background:#0f5c4d;color:#fff;padding:14px;border-radius:12px;text-decoration:none;margin-top:12px}}</style></head>'
             f'<body><div class="w"><div class="g">{imgs}</div><div class="c"><h2 style="margin:0">{_e(p["title"])}</h2><p>{_e(" · ".join(b for b in bits if b))}</p>'
-            f'<p style="font-size:20px"><b>{money(p["price"])}</b></p><div style="color:#667">{_e(agency)}</div></div>'
+            f'<p style="font-size:20px"><b>{money(p["price"])}</b></p><div style="color:#667">{_e(agency)}</div></div>' + mapimg
             + (f'<a class="b" href="tel:{_e(phone)}">📞 تماس با ما: {_e(phone)}</a>' if phone else "") + '</div></body></html>')
     return body
 

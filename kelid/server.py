@@ -402,6 +402,10 @@ def make_handler(state):
                 from . import webapi5
                 page = (webapi5.cpage_page if u.path[1] == "c" else webapi5.deal_page)(state, u.path[3:])
                 return self._raw(200, "text/html; charset=utf-8", page.encode()) if page else self._send(404, {"error": "این صفحه فعال نیست"})
+            if u.path.startswith("/pm/"):
+                from . import webapi5
+                svg = webapi5.public_map(state, u.path[4:])
+                return self._raw(200, "image/svg+xml; charset=utf-8", svg.encode(), cache="public, max-age=300") if svg else self._send(404, {"error": "پیدا نشد"})
             if u.path.startswith("/cph/"):
                 from . import webapi5
                 try:
