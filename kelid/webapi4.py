@@ -135,6 +135,8 @@ def extra_alerts(state, role, names):
     for t in db.q("SELECT * FROM tasks WHERE done=0 AND due<>'' AND due<=?", today):
         if role == "admin" or t["assignee"] in names or t["by"] in names:
             out.append(f"✅ وظیفه: {t['title']} ({t['assignee']})")
+    from . import webapi5
+    out += webapi5.feedback_alerts(state, role, names)
     return out
 
 
@@ -675,7 +677,8 @@ def act(state, user, role, names, action, d):
         return {"ok": True}
     if action == "contract_extra":
         return {"html": doc_extra(state, d, w._s(d, "origin", 200))}
-    raise ValueError("دستور نامعتبر")
+    from . import webapi5
+    return webapi5.act(state, user, role, names, action, d)
 
 
 def backup_to_telegram(db, tg):

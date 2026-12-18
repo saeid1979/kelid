@@ -1697,6 +1697,54 @@ async function dealDocsSheet(did){
 { const _r6=render; render=function(){ const x=_r6.apply(this,arguments); try{ document.body.classList.toggle("viewer", !!(me&&me.role==="viewer")); }catch(e){} return x; }; }
 { const st6=document.createElement("style"); st6.textContent="body.viewer .fab{display:none}"; document.head.appendChild(st6); }
 
+// ===== v7: match center, client page, deal tracker =====
+async function matchSheet(){
+  const r=await act("match_center_list",{origin:location.origin});
+  const s=S5("🎯 مرکز تطبیق", `<div class="m" style="margin-bottom:8px">بهترین جفت‌های مشتری و ملک (امتیاز ۵۵ به بالا). پیام آمادهٔ واتس‌اپ را با یک لمس بفرست.</div>`
+    +(r.rows.map((x,i)=>`<div class="card"><div class="row"><div class="grow"><div class="t">${esc(x.cname)} ← ${esc(x.ptitle)}</div><div class="m">${esc(x.pdesc)} · ${esc(x.price)}</div><div class="m">✔ ${x.why.map(esc).join(" · ")}</div></div><div class="t" style="color:var(--pri)">${fa(x.score)}٪</div></div>
+      <div class="row" style="margin-top:8px;gap:6px"><button class="p sm" data-w="${i}">💬 ارسال واتس‌اپ</button><button class="g sm" data-c="${i}">📋 کپی</button><button class="g sm" data-s="${i}">نادیده</button></div></div>`).join("")||'<div class="empty">فعلاً جفت قوی‌ای پیدا نشد</div>'));
+  s.querySelectorAll("[data-w]").forEach(b=>b.onclick=()=>{ const x=r.rows[Number(b.dataset.w)]; waOpen(x.phone,x.msg); });
+  s.querySelectorAll("[data-c]").forEach(b=>b.onclick=()=>copyText(r.rows[Number(b.dataset.c)].msg));
+  s.querySelectorAll("[data-s]").forEach(b=>b.onclick=async()=>{ const x=r.rows[Number(b.dataset.s)]; await act("match_skip",{client_id:x.cid,property_id:x.pid}); s.remove(); matchSheet(); });
+}
+async function cpageSheet(cid){
+  const r=await act("cpage_get",{client_id:cid}); const url=r.token?location.origin+"/c/"+r.token:"";
+  const have=new Set(r.items.map(i=>i.pid)); const opts=new Map(); r.items.forEach(i=>opts.set(i.pid,i.title)); r.suggest.forEach(i=>{ if(!opts.has(i.pid)) opts.set(i.pid,i.title); });
+  const pre=have.size?have:new Set(r.suggest.slice(0,4).map(i=>i.pid));
+  const res=r.items.length?`<div class="card"><div class="t">واکنش مشتری</div>`+r.items.map(i=>`<div class="m">${i.vote===1?"👍":i.vote===-1?"👎":"•"} ${esc(i.title)}${i.visit_at?" — 📅 درخواست بازدید "+esc(i.visit_at.replace("T"," ")):""}${i.unseen?" 🆕":""}</div>`).join("")+`</div>`:"";
+  const s=S5("📄 صفحهٔ اختصاصی مشتری", `<div class="m">ملک‌های منتخب را انتخاب کن؛ مشتری با یک لینک آن‌ها را می‌بیند، می‌پسندد یا رد می‌کند و وقت بازدید می‌خواهد.</div>`+res
+    +`<div class="card">`+([...opts].map(([pid,t])=>`<label style="display:flex;gap:8px;padding:6px 0"><input type="checkbox" data-p="${pid}" ${pre.has(pid)?"checked":""}> <span>${esc(t)}</span></label>`).join("")||'<div class="empty">ملکی برای پیشنهاد نیست؛ از لیست ملک‌ها اضافه کن</div>')+`</div>`
+    +`<button class="p" style="width:100%" id="sv">${r.token?"به‌روزرسانی صفحه":"ساخت صفحه و لینک"}</button>`
+    +(r.token?`<div class="row tools" style="margin-top:8px"><button class="g" id="cp">📋 کپی لینک</button><button class="g" id="wa">💬 ارسال واتس‌اپ</button><button class="g" id="of" style="color:var(--danger)">غیرفعال کردن</button></div><div class="m" style="word-break:break-all;margin-top:6px">${esc(url)}</div>`:""));
+  $("#sv",s).onclick=async()=>{ const ids=[...s.querySelectorAll("[data-p]:checked")].map(x=>Number(x.dataset.p)); if(!ids.length) return toast("حداقل یک ملک انتخاب کن");
+    await act("cpage_create",{client_id:cid,property_ids:ids,origin:location.origin}); toast("ذخیره شد ✓"); s.remove(); cpageSheet(cid); };
+  if(r.token){ act("cpage_seen",{client_id:cid}).catch(()=>{});
+    $("#cp",s).onclick=()=>copyText(url);
+    $("#wa",s).onclick=()=>waOpen(r.phone,`سلام ${(r.client||"").split(" ")[0]} 🌿\nچند ملک متناسب با نیاز شما انتخاب کردم. اینجا ببینید، بپسندید و برای بازدید وقت بگیرید:\n${url}`);
+    $("#of",s).onclick=async()=>{ if(confirm("لینک غیرفعال شود؟")){ await act("cpage_off",{client_id:cid}); s.remove(); toast("غیرفعال شد"); } }; }
+}
+async function dealTrackSheet(did){
+  const r=await act("dealtrack_get",{deal_id:did}); const url=r.token?location.origin+"/d/"+r.token:"";
+  const s=S5("🔗 پیگیری معامله برای مشتری", `<div class="m">مشتری با این لینک مرحله‌ها، چک‌لیست و وضعیت پرداخت‌ها را می‌بیند (بدون نام و تلفن). هر وقت چیزی را در معامله تیک بزنی، همان‌جا هم به‌روز می‌شود.</div>`
+    +(r.token?`<div class="card" style="word-break:break-all">${esc(url)}</div><div class="row tools"><button class="g" id="cp">📋 کپی لینک</button><button class="g" id="wa">💬 واتس‌اپ</button><button class="g" id="of" style="color:var(--danger)">غیرفعال کردن</button></div>`:`<button class="p" style="width:100%;margin-top:10px" id="mk">ساخت لینک پیگیری</button>`));
+  if(r.token){ $("#cp",s).onclick=()=>copyText(url); $("#wa",s).onclick=()=>waOpen("",`سلام 🌿\nوضعیت مرحله‌به‌مرحلهٔ معامله‌تان را از این لینک می‌توانید ببینید:\n${url}`);
+    $("#of",s).onclick=async()=>{ if(confirm("لینک غیرفعال شود؟")){ await act("dealtrack_off",{deal_id:did}); s.remove(); toast("غیرفعال شد"); } }; }
+  else $("#mk",s).onclick=async()=>{ await act("dealtrack_link",{deal_id:did,origin:location.origin}); s.remove(); dealTrackSheet(did); };
+}
+{ const _c7=clientSheet; clientSheet=async function(id){ const r=await _c7.apply(this,arguments); try{
+    const cid=typeof id==="object"?id.id:id; const s=[...document.querySelectorAll(".sheet")].pop(); if(!s||s.querySelector("#ct7")||me.role==="viewer") return r;
+    const box=document.createElement("div"); box.id="ct7"; box.className="row tools"; box.style.marginTop="8px";
+    box.innerHTML=`<button class="g" id="c7a">📄 صفحهٔ اختصاصی مشتری</button>`; (s.firstElementChild||s).appendChild(box);
+    $("#c7a",s).onclick=()=>cpageSheet(cid).catch(e=>toast(e.message)); }catch(e){} return r; }; }
+{ const _d7=dealToolsSheet; dealToolsSheet=async function(did){ const r=await _d7.apply(this,arguments); try{
+    const s=[...document.querySelectorAll(".sheet")].pop(); if(!s||s.querySelector("#dt7")||me.role==="viewer") return r;
+    const box=document.createElement("div"); box.id="dt7"; box.className="row tools"; box.style.margin="8px 0";
+    box.innerHTML=`<button class="g" id="e7">🔗 لینک پیگیری برای مشتری</button>`; (s.firstElementChild||s).insertBefore(box,(s.firstElementChild||s).children[3]||null);
+    $("#e7",s).onclick=()=>dealTrackSheet(did).catch(e=>toast(e.message)); }catch(e){} return r; }; }
+{ const _m7=viewMore; viewMore=async function(m){ await _m7.apply(this,arguments); try{
+    const q=m.querySelector("#q_cl"); if(!q||m.querySelector("#q_mc")) return; const b=document.createElement("button"); b.className="p"; b.id="q_mc"; b.textContent="🎯 مرکز تطبیق"; q.parentNode.insertBefore(b,q);
+    b.onclick=()=>matchSheet().catch(e=>toast(e.message)); }catch(e){} }; }
+
 render();
 </script>
 </body>

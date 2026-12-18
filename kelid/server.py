@@ -382,6 +382,20 @@ def make_handler(state):
                 from . import webapi3
                 page = webapi3.intake_page(state, u.path[3:])
                 return self._raw(200, "text/html; charset=utf-8", page.encode()) if page else self._send(404, {"error": "این فرم فعال نیست"})
+            if u.path.startswith(("/c/", "/d/")):
+                from . import webapi5
+                page = (webapi5.cpage_page if u.path[1] == "c" else webapi5.deal_page)(state, u.path[3:])
+                return self._raw(200, "text/html; charset=utf-8", page.encode()) if page else self._send(404, {"error": "این صفحه فعال نیست"})
+            if u.path.startswith("/cph/"):
+                from . import webapi5
+                try:
+                    _x, _y, tk, fid = u.path.split("/")
+                    fp = webapi5.cpage_photo(state, tk, int(fid))
+                except (ValueError, TypeError):
+                    fp = None
+                if not fp:
+                    return self._send(404, {"error": "پیدا نشد"})
+                return self._raw(200, {".png": "image/png", ".webp": "image/webp"}.get(fp.suffix.lower(), "image/jpeg"), fp.read_bytes(), cache="public, max-age=3600")
             if u.path.startswith("/p/"):
                 from . import webapi2
                 page = webapi2.public_page(state, u.path[3:], "")
@@ -455,6 +469,9 @@ def make_handler(state):
                 if n > 9_000_000:
                     return self._send(413, {"error": "حجم زیاد است"})
                 data = json.loads(self.rfile.read(n) or b"{}")
+                if self.path.startswith("/c/"):
+                    from . import webapi5
+                    return self._send(200, webapi5.cpage_vote(state, self.path[3:], data, self.client_address[0]))
                 if self.path.startswith("/f/"):
                     from . import webapi3
                     return self._send(200, webapi3.intake_submit(state, self.path[3:], data, self.client_address[0]))
