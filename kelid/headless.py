@@ -84,6 +84,13 @@ def run_bot():
                     team.send_weekly_and_visits(db, tg)
             except Exception:  # noqa: BLE001
                 pass
+            try:
+                from . import webapi5
+                webapi5.morning_push(db)
+                if tg.ready():
+                    webapi5.flush_tg(db, tg)
+            except Exception:  # noqa: BLE001
+                pass
             time.sleep(20)
     finally:
         if bot:

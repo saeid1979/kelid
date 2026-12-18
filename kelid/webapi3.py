@@ -490,6 +490,8 @@ def intake_submit(state, token, d, ip):
         state.db.add_followup(cid, "تماس اولیه (فرم آنلاین)", 0)
         state.db.con.execute("INSERT INTO audit(at,user,method,args) VALUES(datetime('now'),?,?,?)", ("فرم عمومی", "intake", name[:40]))
         state.db.con.commit()
+        from .webapi5 import push
+        push(state.db, "", "🆕 مشتری جدید از فرم", f"{name} — {phone}")
     return {"ok": True}
 
 

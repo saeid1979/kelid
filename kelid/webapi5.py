@@ -12,6 +12,7 @@ from . import webapi as w
 from .db import KINDS, STAGES
 
 VOTES = {1: "پسندید", -1: "نپسندید"}
+SLOW = {"backup_restore_latest"}
 
 
 def _e(x):
@@ -157,6 +158,11 @@ def cpage_vote(state, token, d, ip):
             db.x("UPDATE cp_items SET visit_at=?, visit_id=?, seen=0, at=? WHERE id=?", at, vid, now().isoformat(), it["id"])
         db.con.execute("INSERT INTO audit(at,user,method,args) VALUES(datetime('now'),?,?,?)", ("صفحهٔ مشتری", "cpage", c["name"][:40]))
         db.con.commit()
+        pt = db.one("SELECT title FROM properties WHERE id=?", it["property_id"])
+        if d.get("visit"):
+            push(db, c["agent"] or "", "📅 درخواست بازدید", f"{c['name']} برای «{pt['title'] if pt else ''}» وقت خواست: {d.get('visit')}".replace("T", " "))
+        elif d.get("vote"):
+            push(db, c["agent"] or "", "👤 واکنش مشتری", f"{c['name']} «{pt['title'] if pt else ''}» را {VOTES.get(int(d['vote']), '')}")
     return {"ok": True}
 
 
@@ -207,6 +213,168 @@ a.t{{display:block;text-align:center;background:#0f5c4d;color:#fff;padding:12px;
 {('<a class="t" href="tel:' + phone + '">📞 تماس با مشاور</a>') if phone else ''}</div></body></html>"""
 
 
+# ------------------------------------------------------------ push (phone notification + Telegram)
+def push(db, agent, title, body, app=0, own=1):
+    try:
+        db.x("INSERT INTO push_q(at,agent,title,body,app,tg,own) VALUES(?,?,?,?,?,0,?)", now().isoformat(), agent or "", title[:80], body[:400], app, own)
+        db.x("DELETE FROM push_q WHERE id<(SELECT MAX(id)-500 FROM push_q)")
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def push_poll(state, since):
+    """For the phone app only (checked with a secret header in the server). since<0 -> just report the newest id."""
+    db = state.db
+    with state.lock:
+        last = db.one("SELECT COALESCE(MAX(id),0) m FROM push_q")["m"]
+        if since < 0:
+            return {"last": last, "rows": []}
+        rows = [{"id": r["id"], "title": r["title"], "body": r["body"]} for r in db.q("SELECT * FROM push_q WHERE id>? AND app=0 ORDER BY id LIMIT 20", since)]
+    return {"last": last, "rows": rows}
+
+
+def flush_tg(db, tg):
+    """Called by the bot loop: send waiting events to the agent's Telegram (if linked) and the owner."""
+    from . import team
+    rows = db.q("SELECT * FROM push_q WHERE tg=0 ORDER BY id LIMIT 20")
+    for r in rows:
+        db.x("UPDATE push_q SET tg=1 WHERE id=?", r["id"])
+        chats = set()
+        if r["agent"]:
+            for u in db.q("SELECT name, tg_chat FROM users WHERE tg_chat IS NOT NULL AND tg_chat<>''"):
+                if r["agent"] in team.names_for(db, u["name"]):
+                    chats.add(str(u["tg_chat"]))
+        if (r["own"] or not r["agent"]) and getattr(tg, "chat", ""):
+            chats.add(str(tg.chat))
+        for ch in chats:
+            try:
+                tg.send(f"{r['title']}\n{r['body']}", chat=ch)
+            except Exception:  # noqa: BLE001
+                pass
+
+
+# ------------------------------------------------------------ follow-up agent
+def _kind_label(k):
+    return KINDS.get(k, "ملک")
+
+
+def _draft(db, c, kind, topic, origin, role):
+    from . import match
+    fn = _first(c["name"])
+    ag = db.get("agency_name") or ""
+    if kind == "occasion":
+        return f"سلام {fn} 🌿\n{topic}\nاز طرف {ag or 'ما'} برایتان آرزوی بهترین‌ها را داریم."
+    best = None
+    try:
+        for sc, _why, p in match.props_for_client(db, c, 1):
+            if sc >= 55:
+                best = p
+    except Exception:  # noqa: BLE001
+        pass
+    if best:
+        link = ""
+        if origin and role != "viewer":
+            link = f"\nجزئیات و عکس‌ها: {origin}/p/{_ensure_link(db, best['id'])}"
+        return (f"سلام {fn} 🌿\nچند وقت است خبری نشده. ملکی پیدا کردم که با نیازتان جور است:\n🏠 {best['title']}\n{_pdesc(best)}\n💰 "
+                f"{money(best['price']) if best['price'] else 'توافقی'}{link}\nاگر مایل بودید برای بازدید هماهنگ کنیم.")
+    if kind == "due" and topic:
+        return f"سلام {fn} 🌿\nبرای پیگیری «{topic}» پیام می‌دهم. چه زمانی برای صحبت مناسب است؟"
+    return (f"سلام {fn} 🌿\nهنوز دنبال {_kind_label(c['kind'])} هستید؟ اگر شرایط یا بودجه‌تان تغییر کرده بگویید تا گزینه‌های جدید را برایتان بفرستم.")
+
+
+def followup_plan(state, role, names, origin="", limit=8):
+    from . import webapi3 as w3
+    db = state.db
+    today = now().date()
+    rows, seen = [], set()
+    for f in db.followups(include_done=False):
+        c = db.one("SELECT * FROM clients WHERE id=?", f["client_id"])
+        if not c or c["blocked"] or not w.can(role, names, c["agent"]) or c["id"] in seen:
+            continue
+        try:
+            late = (today - datetime.fromisoformat(f["due"]).date()).days
+        except ValueError:
+            continue
+        if late < 0:
+            continue
+        seen.add(c["id"])
+        rows.append((60 + min(late, 20), c, "due", f["id"], f"موعد پیگیری: {f['text']}", f["text"]))
+    for o in w3.occasions(state, role, names):
+        cid = o.get("client_id")
+        c = db.one("SELECT * FROM clients WHERE id=?", cid) if cid else None
+        if c and c["id"] not in seen and not c["blocked"]:
+            seen.add(c["id"])
+            rows.append((55, c, "occasion", 0, o["text"], o["text"]))
+    for r in w3.smart_followups(state, role, names):
+        if r["id"] in seen:
+            continue
+        c = db.one("SELECT * FROM clients WHERE id=?", r["id"])
+        seen.add(r["id"])
+        rows.append((30 + r["score"] // 4, c, "stale", 0, f"{fa(r['last_days'])} روز بدون تماس · {r['label']}", ""))
+    rows.sort(key=lambda x: -x[0])
+    out = []
+    for pr, c, kind, fid, reason, topic in rows[:limit]:
+        out.append({"cid": c["id"], "name": c["name"], "phone": c["phone"] or "", "kind": kind, "fid": fid, "reason": reason, "draft": _draft(db, c, kind, topic, origin, role)})
+    return out
+
+
+def morning_push(db, force=False):
+    """Once a day after 09:00: tell the owner (and each linked colleague) how many follow-ups are ready."""
+    t = datetime.now()
+    if not force and (t.hour < 9 or db.get("fa_day") == t.date().isoformat()):
+        return
+    db.put("fa_day", t.date().isoformat())
+    from types import SimpleNamespace
+    from . import team
+    st = SimpleNamespace(db=db, sessions={}, lock=None)
+    n = len(followup_plan(st, "admin", set(), "", 30))
+    if n:
+        push(db, "", "🤖 پیگیری‌های امروز", f"{fa(n)} پیگیری با پیش‌نویس پیام آماده است. اپ را باز کن و «پیگیری امروز» را بزن.")
+    for u in db.q("SELECT name, tg_chat FROM users WHERE tg_chat IS NOT NULL AND tg_chat<>'' AND role<>'viewer'"):
+        k = len(followup_plan(st, "agent", team.names_for(db, u["name"]), "", 30))
+        if k:
+            push(db, u["name"], "🤖 پیگیری‌های امروز", f"{fa(k)} پیگیری برای تو آماده است. اپ را باز کن و «پیگیری امروز» را بزن.", app=1, own=0)
+
+
+# ------------------------------------------------------------ restore newest healthy backup
+def act_slow(state, user, role, action, d):
+    import sqlite3 as _sq
+    import tempfile
+    from pathlib import Path
+    from . import webapi2
+    if role != "admin":
+        raise PermissionError("فقط مدیر")
+    if w._s(d, "confirm") != "بازگردانی":
+        raise ValueError("برای تأیید، کلمهٔ «بازگردانی» را بنویس")
+    api, repo = webapi2._hub()
+    names = sorted((p for p, _s in (api.list_files(repo) or []) if p.startswith("backups/kelid-")), reverse=True)
+    if not names:
+        raise ValueError("پشتیبانی پیدا نشد")
+    import urllib.parse
+    chosen = None
+    tmpd = Path(tempfile.mkdtemp())
+    for nm in names[:14]:
+        try:
+            f = tmpd / "b.db"
+            r = api._open(f"{api.base}/datasets/{repo}/resolve/main/{urllib.parse.quote(nm)}")
+            f.write_bytes(r.read())
+            c = _sq.connect(f)
+            try:
+                ok = c.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+            finally:
+                c.close()
+            if ok:
+                chosen = nm
+                break
+        except Exception:  # noqa: BLE001
+            continue
+    if not chosen:
+        raise ValueError("هیچ پشتیبان سالمی پیدا نشد")
+    with state.lock:
+        res = webapi2.backup_restore(state, chosen)
+    return {"restored": chosen, "result": res}
+
+
 # ------------------------------------------------------------ dispatcher
 def act(state, user, role, names, action, d):
     db = state.db
@@ -224,6 +392,28 @@ def act(state, user, role, names, action, d):
             raise PermissionError("این معامله برای تو نیست")
         return x
 
+    if action == "followup_plan_list":
+        return {"rows": followup_plan(state, role, names, origin)}
+    if action in ("followup_sent", "followup_snooze"):
+        c = client(w._i(d, "client_id"))
+        fid = w._i(d, "fid") if d.get("fid") else 0
+        if fid:
+            fr = w._need(w._row(db, "SELECT * FROM followups WHERE id=? AND client_id=?", fid, c["id"]))
+        if action == "followup_snooze":
+            days = max(1, min(60, w._i(d, "days") or 3))
+            if fid:
+                db.x("UPDATE followups SET due=? WHERE client_id=? AND done=0 AND due<=?", (now() + timedelta(days=days)).isoformat(), c["id"], now().date().isoformat() + "T23:59:59")
+            else:
+                db.add_followup(c["id"], "پیگیری (به تعویق افتاد)", days)
+            return {"ok": True}
+        stamp = time.strftime("%Y-%m-%d")
+        note = ((c["note"] + "\n") if c["note"] else "") + f"تماس {stamp} ({user}): پیام واتس‌اپ پیگیری ارسال شد"
+        db.x("UPDATE clients SET note=? WHERE id=?", note, c["id"])
+        if fid:
+            db.x("UPDATE followups SET done=1 WHERE client_id=? AND done=0 AND due<=?", c["id"], now().date().isoformat() + "T23:59:59")
+        if w._s(d, "kind") != "occasion":
+            db.add_followup(c["id"], "پیگیری بعد از پیام", 7)
+        return {"ok": True}
     if action == "match_center_list":
         return {"rows": match_pairs(state, role, names, origin)}
     if action == "match_skip":

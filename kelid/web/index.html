@@ -1745,6 +1745,31 @@ async function dealTrackSheet(did){
     const q=m.querySelector("#q_cl"); if(!q||m.querySelector("#q_mc")) return; const b=document.createElement("button"); b.className="p"; b.id="q_mc"; b.textContent="🎯 مرکز تطبیق"; q.parentNode.insertBefore(b,q);
     b.onclick=()=>matchSheet().catch(e=>toast(e.message)); }catch(e){} }; }
 
+// ===== v8: daily follow-up agent, one-button restore =====
+async function followupSheet(){
+  const r=await act("followup_plan_list",{origin:location.origin});
+  const KL={due:"⏰ موعد پیگیری",stale:"💤 مدتی بی‌خبر",occasion:"🎉 مناسبت"};
+  const s=S5("🤖 پیگیری امروز", `<div class="m" style="margin-bottom:8px">پیش‌نویس پیام برای هر نفر آماده است. «ارسال» واتس‌اپ را باز می‌کند؛ بعد از ارسال، برگرد و «ارسال شد» را بزن تا ثبت شود.</div>`
+    +(r.rows.map((x,i)=>`<div class="card" data-r="${i}"><div class="t">${esc(x.name)}</div><div class="m">${KL[x.kind]||""} · ${esc(x.reason)}</div>
+      <textarea rows="4" style="width:100%;margin-top:6px" data-d="${i}">${esc(x.draft)}</textarea>
+      <div class="row" style="margin-top:6px;gap:6px;flex-wrap:wrap"><button class="p sm" data-w="${i}">💬 ارسال واتس‌اپ</button><button class="g sm" data-ok="${i}">✓ ارسال شد</button><button class="g sm" data-z="${i}">⏳ ۳ روز بعد</button></div></div>`).join("")||'<div class="empty">امروز پیگیری عقب‌افتاده‌ای نیست 🎉</div>'));
+  const txt=i=>s.querySelector(`[data-d="${i}"]`).value;
+  s.querySelectorAll("[data-w]").forEach(b=>b.onclick=()=>{ const x=r.rows[Number(b.dataset.w)]; waOpen(x.phone,txt(b.dataset.w)); });
+  s.querySelectorAll("[data-ok]").forEach(b=>b.onclick=async()=>{ const x=r.rows[Number(b.dataset.ok)]; await act("followup_sent",{client_id:x.cid,fid:x.fid,kind:x.kind}); toast("ثبت شد ✓"); s.remove(); followupSheet(); });
+  s.querySelectorAll("[data-z]").forEach(b=>b.onclick=async()=>{ const x=r.rows[Number(b.dataset.z)]; await act("followup_snooze",{client_id:x.cid,fid:x.fid,days:3}); s.remove(); followupSheet(); });
+}
+{ const _t8=viewToday; viewToday=async function(m){ await _t8.apply(this,arguments); try{
+    if(me.role==="viewer"||$("#fu8",m)) return; const anchor=$("#gs5",m); if(!anchor) return;
+    const pl=await act("followup_plan_list",{}); if(!pl.rows.length) return;
+    anchor.parentNode.insertAdjacentHTML("afterend",`<button class="p" id="fu8" style="width:100%;margin:8px 0">🤖 پیگیری امروز — ${fa(pl.rows.length)} پیام آماده</button>`);
+    $("#fu8",m).onclick=()=>followupSheet().catch(e=>toast(e.message)); }catch(e){} }; }
+{ const _h8=healthSheet; healthSheet=async function(){ const r=await _h8.apply(this,arguments); try{
+    if(!isAdmin()) return r; const s=[...document.querySelectorAll(".sheet")].pop(); if(!s||s.querySelector("#rl8")) return r;
+    const b=document.createElement("button"); b.id="rl8"; b.className="p"; b.style.cssText="width:100%;margin-top:10px"; b.textContent="🛟 بازگردانی آخرین پشتیبان سالم";
+    (s.firstElementChild||s).appendChild(b);
+    b.onclick=()=>form("بازگردانی آخرین پشتیبان سالم",[{id:"c",label:"برای تأیید بنویس: بازگردانی"}],"بازگردانی", async(v,f)=>{ b.disabled=true; try{ const x=await act("backup_restore_latest",{confirm:v.c}); f.remove(); toast("بازگردانی شد از "+x.restored.slice(-13,-3)+" — اپ را یک بار ببند و باز کن"); }catch(e){ toast(e.message); b.disabled=false; } });
+    }catch(e){} return r; }; }
+
 render();
 </script>
 </body>

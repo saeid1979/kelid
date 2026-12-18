@@ -11,6 +11,7 @@ import getpass
 import hashlib
 import hmac
 import json
+import os
 import re
 import secrets
 import socket
@@ -206,6 +207,11 @@ class State:
             raise PermissionError("حساب «مشاهده‌گر» فقط اجازهٔ دیدن دارد")
         if action in webapi3.SLOW:
             return _ser(webapi3.act_slow(self, user, role, action, data))
+        from . import webapi5
+        if action in webapi5.SLOW:
+            if role == "viewer":
+                raise PermissionError("حساب «مشاهده‌گر» فقط اجازهٔ دیدن دارد")
+            return _ser(webapi5.act_slow(self, user, role, action, data))
         if action in webapi4.SLOW:
             return _ser(webapi4.act_slow(self, user, role, action, data))
         with self.lock:
@@ -374,6 +380,16 @@ def make_handler(state):
                               {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}]}, ensure_ascii=False).encode())
             if u.path == "/sw.js":
                 return self._raw(200, "application/javascript", b"self.addEventListener('install',e=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));self.addEventListener('fetch',e=>{});")
+            if u.path == "/_push":
+                key = os.environ.get("KELID_LOCAL_KEY", "")
+                if not key or self.headers.get("X-Kelid-Local", "") != key:
+                    return self._send(403, {"error": "ممنوع"})
+                from . import webapi5
+                try:
+                    since = int(parse_qs(u.query).get("since", ["-1"])[0])
+                except ValueError:
+                    since = -1
+                return self._send(200, webapi5.push_poll(state, since))
             if u.path in ("/v", "/v/"):
                 from . import webapi4
                 page = webapi4.showcase_page(state)

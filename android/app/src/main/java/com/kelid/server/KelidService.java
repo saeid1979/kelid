@@ -42,7 +42,10 @@ public class KelidService extends Service {
     static final String PREFS = "kelid_prefs";
     static final String ACTION_STOP = "com.kelid.server.KELID_STOP";
     private static final String CHANNEL = "kelid_server";
+    private static final String ALERT_CHANNEL = "kelid_alerts";
     private static final int NOTIFICATION_ID = 7711;
+    private final String localKey = java.util.UUID.randomUUID().toString();
+    private Thread pusher;
 
     private volatile boolean running;
     private Thread worker;
@@ -87,6 +90,8 @@ public class KelidService extends Service {
             NotificationChannel ch = new NotificationChannel(CHANNEL, "سرور و ربات کلید", NotificationManager.IMPORTANCE_LOW);
             ch.setDescription("سرور املاک «کلید» و ربات تلگرام آن روی همین گوشی فعال است");
             m.createNotificationChannel(ch);
+            NotificationChannel ac = new NotificationChannel(ALERT_CHANNEL, "اعلان‌های کلید (مشتری، بازدید، پیگیری)", NotificationManager.IMPORTANCE_HIGH);
+            m.createNotificationChannel(ac);
         }
     }
 
@@ -136,9 +141,44 @@ public class KelidService extends Service {
             tunnel.start();
             watchdog = new Thread(this::watchdogLoop, "kelid-watchdog");
             watchdog.start();
+            pusher = new Thread(this::pushLoop, "kelid-push");
+            pusher.start();
             registerNet();
         }
         return START_STICKY;
+    }
+
+
+    /** Shows Kelid events (customer reactions, visit requests, new leads, daily follow-ups) as phone notifications. */
+    private void pushLoop() {
+        SharedPreferences p = prefs(this);
+        while (running) {
+            try { Thread.sleep(20_000); } catch (InterruptedException e) { return; }
+            try {
+                long since = p.getLong("push_last", -1);
+                java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL("http://127.0.0.1:8765/_push?since=" + since).openConnection();
+                c.setConnectTimeout(4000);
+                c.setReadTimeout(6000);
+                c.setRequestProperty("X-Kelid-Local", localKey);
+                if (c.getResponseCode() != 200) { c.disconnect(); continue; }
+                java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+                try (java.io.InputStream in = c.getInputStream()) { byte[] buf = new byte[4096]; int n; while ((n = in.read(buf)) > 0) o.write(buf, 0, n); }
+                org.json.JSONObject j = new org.json.JSONObject(new String(o.toByteArray(), StandardCharsets.UTF_8));
+                long last = j.getLong("last");
+                org.json.JSONArray rows = j.getJSONArray("rows");
+                NotificationManager m = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                for (int i = 0; i < rows.length() && m != null; i++) {
+                    org.json.JSONObject r = rows.getJSONObject(i);
+                    Intent open = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("http://127.0.0.1:8765/"));
+                    android.app.PendingIntent pi = android.app.PendingIntent.getActivity(this, 0, open, android.app.PendingIntent.FLAG_IMMUTABLE | android.app.PendingIntent.FLAG_UPDATE_CURRENT);
+                    Notification nt = new Notification.Builder(this, ALERT_CHANNEL).setContentTitle(r.getString("title")).setContentText(r.getString("body"))
+                            .setStyle(new Notification.BigTextStyle().bigText(r.getString("body"))).setSmallIcon(android.R.drawable.ic_dialog_info)
+                            .setAutoCancel(true).setContentIntent(pi).build();
+                    m.notify(8000 + (int) (r.getLong("id") % 1000), nt);
+                }
+                p.edit().putLong("push_last", last).apply();
+            } catch (Throwable ignored) { }
+        }
     }
 
     private void note(String t) {
@@ -419,6 +459,7 @@ public class KelidService extends Service {
         env.put("KELID_ADMIN_PASSWORD", p.getString("admin_pw", ""));
         env.put("KELID_TG_TOKEN", p.getString("tg_token", ""));
         env.put("KELID_USERS", p.getString("users", ""));
+        env.put("KELID_LOCAL_KEY", localKey);
 
         log("[app] starting Kelid");
         Process proc = pb.start();
@@ -460,6 +501,7 @@ public class KelidService extends Service {
         if (tp != null) tp.destroy();
         if (tunnel != null) tunnel.interrupt();
         if (worker != null) worker.interrupt();
+        if (pusher != null) pusher.interrupt();
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         try { if (wifiLock != null && wifiLock.isHeld()) wifiLock.release(); } catch (Throwable ignored) { }
         super.onDestroy();
