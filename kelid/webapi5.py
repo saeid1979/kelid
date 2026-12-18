@@ -622,4 +622,5 @@ def act(state, user, role, names, action, d):
         x = deal(w._i(d, "deal_id"))
         db.x("DELETE FROM deal_tok WHERE deal_id=?", x["id"])
         return {"ok": True}
-    raise ValueError("دستور نامعتبر")
+    from . import webapi6
+    return webapi6.act(state, user, role, names, action, d)

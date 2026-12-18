@@ -1829,6 +1829,29 @@ async function cityMapSheet(){
     const q=m.querySelector("#q_cl"); if(!q||m.querySelector("#q_ct")||!isAdmin()) return; const b=document.createElement("button"); b.className="g"; b.id="q_ct"; b.textContent="🏙 شهر و نقشهٔ شهر"; q.parentNode.insertBefore(b,q);
     b.onclick=()=>citySheet().catch(e=>toast(e.message)); }catch(e){} }; }
 
+// ---- v10: QR sign, owner report, link analytics
+async function ownerSheet10(p){
+  const r=await act("link_stats_get",{property_id:p.id}), v=r.views;
+  const mx=Math.max(1,...v.days), bars=v.days.map((n,i)=>`<span style="display:inline-block;width:6%;margin:0 .5%;background:${i==v.days.length-1?"#0f5c4d":"#7fb8ac"};height:${Math.max(3,Math.round(46*n/mx))}px;border-radius:3px"></span>`).join("");
+  const tile=(a,b,c)=>`<div class="card" style="flex:1;min-width:46%;text-align:center;margin:0"><div style="font-size:20px">${a}</div><div class="t" style="font-size:20px">${fa(b)}</div><div class="m">${c}</div></div>`;
+  const s=S5("📊 گزارش مالک و آمار لینک",`<div class="m">${esc(p.title||"")} · ${fa(r.days)} روز در بازار</div>
+    <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px">${tile("👁",v.week,"بازدید لینک (۷ روز)")}${tile("👥",v.uniq,"بازدیدکنندهٔ متفاوت")}${tile("📅",r.visits,"بازدید حضوری")}${tile("🎯",r.fit,"مشتری مناسب در بانک")}</div>
+    <div class="card" style="margin-top:8px"><div class="m">۱۴ روز اخیر (هر ستون = یک روز)</div><div style="direction:ltr;height:52px;display:flex;align-items:flex-end;margin-top:6px">${bars}</div>${r.pub?"":'<div class="m" style="margin-top:6px">هنوز لینک عمومی این ملک ساخته نشده؛ با «اشتراک‌گذاری» لینک را بساز تا آمار شروع شود.</div>'}</div>
+    <button class="p" id="os" style="width:100%;margin-top:10px">📤 ارسال گزارش برای مالک (واتس‌اپ)</button>
+    <button class="g" id="oc" style="width:100%;margin-top:8px">📋 کپی لینک گزارش</button>
+    ${r.owner?'<button class="g" id="oo" style="width:100%;margin-top:8px">🚫 خاموش کردن لینک گزارش</button>':""}
+    <div class="m" style="margin-top:8px">صفحهٔ گزارش، آمار و توصیه دارد؛ اسم و شمارهٔ مشتریان در آن نمی‌آید. وقتی مالک آن را باز کند به تو اعلان می‌رسد.</div>`);
+  const mk=async()=>act("owner_share",{property_id:p.id,origin:location.origin});
+  $("#os",s).onclick=async()=>{ try{ const x=await mk(); waOpen(x.phone||"",x.text); }catch(e){ toast(e.message); } };
+  $("#oc",s).onclick=async()=>{ try{ const x=await mk(); copyText(location.origin+"/o/"+x.token); toast("لینک گزارش کپی شد"); }catch(e){ toast(e.message); } };
+  const oo=$("#oo",s); if(oo) oo.onclick=async()=>{ try{ await act("owner_off",{property_id:p.id}); toast("لینک گزارش خاموش شد"); s.remove(); }catch(e){ toast(e.message); } };
+}
+async function signOpen10(p){ const r=await act("share_link",{property_id:p.id}); window.open("/sign/"+r.token+"?b="+encodeURIComponent(location.origin),"_blank"); }
+{ const _ap10=addPropTools2; addPropTools2=async function(p){ await _ap10.apply(this,arguments); try{ const box=document.querySelector("#pt6"); if(!box||box.querySelector("#qs10")) return;
+    box.insertAdjacentHTML("beforeend",'<button class="p" id="qs10">🪧 تابلوی QR برای چاپ</button><button class="p" id="ow10">📊 گزارش مالک و آمار</button>');
+    box.querySelector("#qs10").onclick=()=>signOpen10(p).catch(e=>toast(e.message)); box.querySelector("#ow10").onclick=()=>ownerSheet10(p).catch(e=>toast(e.message)); }catch(e){} }; }
+
+
 render();
 </script>
 </body>

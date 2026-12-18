@@ -270,6 +270,11 @@ def report_html(state, month, origin):
 
 # ---------------- public property page ----------------
 def public_page(state, token, origin):
+    from . import webapi6
+    return webapi6.public_page(state, token, origin)
+
+
+def _public_page_old(state, token, origin):
     db = state.db
     with state.lock:
         lk = w._row(db, "SELECT * FROM pub_links WHERE token=?", token)

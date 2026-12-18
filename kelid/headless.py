@@ -87,6 +87,8 @@ def run_bot():
             try:
                 from . import webapi5
                 webapi5.morning_push(db)
+                from . import webapi6
+                webapi6.owner_weekly(db)
                 if tg.ready():
                     webapi5.flush_tg(db, tg)
             except Exception:  # noqa: BLE001

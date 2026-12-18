@@ -49,6 +49,9 @@ CREATE TABLE IF NOT EXISTS cp_items(id INTEGER PRIMARY KEY, token TEXT, property
 CREATE TABLE IF NOT EXISTS deal_tok(token TEXT PRIMARY KEY, deal_id INTEGER, created TEXT);
 CREATE TABLE IF NOT EXISTS match_skip(client_id INTEGER, property_id INTEGER, PRIMARY KEY(client_id, property_id));
 CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, ref TEXT, user TEXT, text TEXT, at TEXT);
+CREATE TABLE IF NOT EXISTS link_views(id INTEGER PRIMARY KEY, kind TEXT, token TEXT, h TEXT, at TEXT);
+CREATE INDEX IF NOT EXISTS ix_link_views ON link_views(kind, token);
+CREATE TABLE IF NOT EXISTS owner_tok(token TEXT PRIMARY KEY, property_id INTEGER, created TEXT);
 """
 
 

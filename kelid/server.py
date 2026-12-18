@@ -344,6 +344,29 @@ def make_handler(state):
         def log_message(self, *a):
             pass
 
+        def _origin(self, override=""):
+            """Public base URL for links we print or preview. Learned from the real Host (tunnel) and remembered for local use."""
+            local_re = r"(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|0\.0\.0\.0)"
+            host = (self.headers.get("Host") or "").strip()
+            if not re.fullmatch(r"[A-Za-z0-9.\-:]{1,100}", host):
+                return ""
+            if re.match(local_re, host):
+                if override and re.fullmatch(r"https?://[A-Za-z0-9.\-:]{3,100}", override) and not re.match(r"https?://" + local_re, override):
+                    return override
+                return state.db.get("public_base") or f"http://{host}"
+            proto = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip() or "https"
+            base = f"{proto}://{host}"
+            try:
+                if state.db.get("public_base") != base:
+                    with state.lock:
+                        state.db.put("public_base", base)
+            except Exception:  # noqa: BLE001
+                pass
+            return base
+
+        def _ip(self):
+            return self.headers.get("CF-Connecting-IP") or (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip() or self.client_address[0]
+
         def _send(self, code, obj):
             body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
             self.send_response(code)
@@ -401,6 +424,18 @@ def make_handler(state):
             if u.path.startswith(("/c/", "/d/")):
                 from . import webapi5
                 page = (webapi5.cpage_page if u.path[1] == "c" else webapi5.deal_page)(state, u.path[3:])
+                if page and u.path[1] == "c":
+                    from . import webapi6
+                    webapi6.track(state, "c", u.path[3:], self._ip(), self.headers.get("User-Agent", ""))
+                return self._raw(200, "text/html; charset=utf-8", page.encode()) if page else self._send(404, {"error": "این صفحه فعال نیست"})
+            if u.path.startswith(("/o/", "/sign/")):
+                from . import webapi6
+                if u.path.startswith("/o/"):
+                    page = webapi6.owner_page(state, u.path[3:])
+                    if page:
+                        webapi6.track(state, "o", u.path[3:], self._ip(), self.headers.get("User-Agent", ""))
+                else:
+                    page = webapi6.sign_page(state, u.path[6:], self._origin(parse_qs(u.query).get("b", [""])[0]))
                 return self._raw(200, "text/html; charset=utf-8", page.encode()) if page else self._send(404, {"error": "این صفحه فعال نیست"})
             if u.path.startswith("/pm/"):
                 from . import webapi5
@@ -418,7 +453,10 @@ def make_handler(state):
                 return self._raw(200, {".png": "image/png", ".webp": "image/webp"}.get(fp.suffix.lower(), "image/jpeg"), fp.read_bytes(), cache="public, max-age=3600")
             if u.path.startswith("/p/"):
                 from . import webapi2
-                page = webapi2.public_page(state, u.path[3:], "")
+                page = webapi2.public_page(state, u.path[3:], self._origin())
+                if page:
+                    from . import webapi6
+                    webapi6.track(state, "p", u.path[3:], self._ip(), self.headers.get("User-Agent", ""))
                 return self._raw(200, "text/html; charset=utf-8", page.encode()) if page else self._send(404, {"error": "این آگهی دیگر فعال نیست"})
             if u.path.startswith("/pp/"):
                 from . import webapi2
