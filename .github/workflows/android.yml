@@ -69,3 +69,4 @@ jobs:
           api.upload_file(path_or_fileobj=f, path_in_repo="app/version.json", repo_id=repo, repo_type="dataset", commit_message=f"app version {n}")
           print("published build", n)
           PY
+# publish trigger 1797594934
