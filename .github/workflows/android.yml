@@ -51,3 +51,21 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
+      - name: Publish this APK to the private update store (Hugging Face)
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          HF_UPLOAD_TOKEN: ${{ secrets.KELID_HF_TOKEN }}
+          HF_REPO: ${{ vars.KELID_HF_DATASET || 'Kelid/kelid-data' }}
+          RUN_NO: ${{ github.run_number }}
+        run: |
+          if [ -z "$HF_UPLOAD_TOKEN" ]; then echo "KELID_HF_TOKEN secret not set - skipping in-app update publishing"; exit 0; fi
+          pip install -q huggingface_hub
+          python - <<'PY'
+          import os, json, tempfile
+          from huggingface_hub import HfApi
+          api = HfApi(token=os.environ["HF_UPLOAD_TOKEN"]); repo = os.environ["HF_REPO"]; n = int(os.environ["RUN_NO"])
+          api.upload_file(path_or_fileobj="android/app/build/outputs/apk/debug/app-debug.apk", path_in_repo="app/kelid.apk", repo_id=repo, repo_type="dataset", commit_message=f"app build {n}")
+          f = tempfile.mktemp(); open(f, "w").write(json.dumps({"code": n, "name": f"1.{n}"}))
+          api.upload_file(path_or_fileobj=f, path_in_repo="app/version.json", repo_id=repo, repo_type="dataset", commit_message=f"app version {n}")
+          print("published build", n)
+          PY

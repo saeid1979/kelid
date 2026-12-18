@@ -94,7 +94,7 @@ class HubApi:
     def download_all(self, repo, folder):
         folder = Path(folder)
         for path, _size in self.list_files(repo) or []:
-            if path == ".gitattributes" or path.startswith("backups/"):
+            if path == ".gitattributes" or path.startswith(("backups/", "app/")):
                 continue
             r = self._open(f"{self.base}/datasets/{repo}/resolve/main/{urllib.parse.quote(path)}")
             dest = folder / path

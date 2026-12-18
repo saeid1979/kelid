@@ -20,13 +20,19 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 
 /** Settings and status screen for the in-app Kelid server (second launcher icon: «کلید (سرور)»). */
 public class KelidActivity extends Activity {
     private EditText hf, dataset, pw, tgtoken, cftoken, users;
-    private TextView status;
+    private TextView status, upd;
+    private Button updBtn;
+    private volatile int newCode = 0;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable tick = new Runnable() {
         @Override public void run() {
@@ -86,6 +92,14 @@ public class KelidActivity extends Activity {
                 + "قبل از روشن کردن: ربات پس‌زمینهٔ «کلید» را روی ویندوز خاموش کنید (هر توکن فقط یک ربات می‌تواند داشته باشد).");
         info.setTextSize(14);
         root.addView(info);
+
+        upd = new TextView(this);
+        upd.setTextSize(14);
+        upd.setPadding(0, 8, 0, 8);
+        root.addView(upd);
+        updBtn = button(root, "به‌روزرسانی", v -> downloadAndInstall());
+        updBtn.setVisibility(View.GONE);
+        button(root, "بررسی به‌روزرسانی", v -> checkUpdate(true));
 
         hf = field(root, "توکن Hugging Face (با دسترسی نوشتن)", p.getString("hf_token", ""), true);
         dataset = field(root, "نام دیتاست", p.getString("hf_dataset", "Kelid/kelid-data"), false);
@@ -148,6 +162,7 @@ public class KelidActivity extends Activity {
         status.setTextIsSelectable(true);
         root.addView(status);
         setContentView(sv);
+        checkUpdate(false);
     }
 
     private String tail() {
@@ -171,6 +186,105 @@ public class KelidActivity extends Activity {
         } catch (Throwable t) {
             return "(خواندن گزارش ممکن نشد)";
         }
+    }
+
+
+    // ---------- self-update (APK is kept in the owner's private Hugging Face dataset: app/kelid.apk + app/version.json) ----------
+    private HttpURLConnection open(String url, String token) throws Exception {
+        for (int i = 0; i < 6; i++) {
+            HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+            c.setInstanceFollowRedirects(false);
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(60000);
+            String host = new URL(url).getHost();
+            if (token != null && !token.isEmpty() && (host.equals("huggingface.co") || host.endsWith(".huggingface.co") && !host.startsWith("cdn")))
+                c.setRequestProperty("Authorization", "Bearer " + token);
+            int code = c.getResponseCode();
+            if (code >= 300 && code < 400) {
+                String loc = c.getHeaderField("Location");
+                c.disconnect();
+                if (loc == null) throw new Exception("redirect without location");
+                url = new URL(new URL(url), loc).toString();
+                continue;
+            }
+            if (code != 200) { c.disconnect(); throw new Exception("HTTP " + code); }
+            return c;
+        }
+        throw new Exception("too many redirects");
+    }
+
+    private String base() {
+        SharedPreferences p = KelidService.prefs(this);
+        return "https://huggingface.co/datasets/" + p.getString("hf_dataset", "Kelid/kelid-data") + "/resolve/main/app/";
+    }
+
+    private void checkUpdate(final boolean manual) {
+        final String tok = KelidService.prefs(this).getString("hf_token", "");
+        if (tok.isEmpty()) { if (manual) Toast.makeText(this, "اول توکن Hugging Face را ذخیره کنید", Toast.LENGTH_LONG).show(); return; }
+        new Thread(() -> {
+            try {
+                HttpURLConnection c = open(base() + "version.json", tok);
+                byte[] b; try (InputStream in = c.getInputStream()) { java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(); byte[] buf = new byte[4096]; int n; while ((n = in.read(buf)) > 0) o.write(buf, 0, n); b = o.toByteArray(); }
+                org.json.JSONObject j = new org.json.JSONObject(new String(b, StandardCharsets.UTF_8));
+                final int code = j.getInt("code"); final String name = j.optString("name", "");
+                long cur = getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode();
+                runOnUiThread(() -> {
+                    if (code > cur) {
+                        newCode = code;
+                        upd.setText("🆕 نسخهٔ جدید آماده است (" + name + "). دکمهٔ زیر را بزنید.");
+                        updBtn.setText("دانلود و نصب نسخهٔ " + name);
+                        updBtn.setVisibility(View.VISIBLE);
+                    } else {
+                        upd.setText("✅ آخرین نسخه نصب است (" + name + ")");
+                        updBtn.setVisibility(View.GONE);
+                        if (manual) Toast.makeText(this, "آخرین نسخه را دارید", Toast.LENGTH_SHORT).show();
+                    }
+                });
+            } catch (Throwable e) {
+                if (manual) runOnUiThread(() -> Toast.makeText(this, "بررسی ناموفق: " + e.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        }).start();
+    }
+
+    private void downloadAndInstall() {
+        if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+            Toast.makeText(this, "اجازهٔ «نصب برنامه‌ها» را برای کلید روشن کنید و برگردید", Toast.LENGTH_LONG).show();
+            startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
+            return;
+        }
+        final String tok = KelidService.prefs(this).getString("hf_token", "");
+        updBtn.setEnabled(false);
+        new Thread(() -> {
+            try {
+                File dir = new File(getCacheDir(), "updates");
+                dir.mkdirs();
+                File out = new File(dir, "kelid.apk");
+                HttpURLConnection c = open(base() + "kelid.apk", tok);
+                final long total = c.getContentLengthLong();
+                long got = 0, last = 0;
+                try (InputStream in = c.getInputStream(); FileOutputStream o = new FileOutputStream(out)) {
+                    byte[] buf = new byte[1 << 16]; int n;
+                    while ((n = in.read(buf)) > 0) {
+                        o.write(buf, 0, n); got += n;
+                        if (got - last > 1_500_000) { last = got; final long g = got; runOnUiThread(() -> updBtn.setText("در حال دانلود… " + (total > 0 ? (100 * g / total) + "٪" : (g / 1_000_000) + "MB"))); }
+                    }
+                }
+                if (total > 0 && out.length() != total) throw new Exception("دانلود ناقص ماند");
+                android.content.pm.PackageInfo pi = getPackageManager().getPackageArchiveInfo(out.getPath(), 0);
+                if (pi == null || !getPackageName().equals(pi.packageName)) throw new Exception("فایل نصب معتبر نیست");
+                runOnUiThread(() -> {
+                    updBtn.setEnabled(true);
+                    updBtn.setText("نصب نسخهٔ دانلودشده");
+                    try {
+                        Uri uri = androidx.core.content.FileProvider.getUriForFile(this, "com.kelid.server.fp", out);
+                        Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(i);
+                    } catch (Throwable e) { Toast.makeText(this, "باز کردن نصب‌کننده ممکن نشد: " + e, Toast.LENGTH_LONG).show(); }
+                });
+            } catch (Throwable e) {
+                runOnUiThread(() -> { updBtn.setEnabled(true); updBtn.setText("تلاش دوباره"); Toast.makeText(this, "به‌روزرسانی ناموفق: " + e.getMessage(), Toast.LENGTH_LONG).show(); });
+            }
+        }).start();
     }
 
     @Override protected void onResume() { super.onResume(); handler.post(tick); }

@@ -9,7 +9,7 @@ android {
         minSdk 29
         targetSdk 35
         versionCode Integer.parseInt(System.getenv('GITHUB_RUN_NUMBER') ?: '1')
-        versionName '1.0'
+        versionName '1.' + (System.getenv('GITHUB_RUN_NUMBER') ?: '0')
         ndk { abiFilters 'arm64-v8a' }
     }
     if (System.getenv('KELID_KEYSTORE_FILE')) {
@@ -34,6 +34,7 @@ android {
 }
 
 dependencies {
+    implementation 'androidx.core:core:1.13.1'
     // only used to get a ready Python 3.12 for Android (no downloader features are used)
     implementation 'io.github.junkfood02.youtubedl-android:library:0.18.1'
 }
