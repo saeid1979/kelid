@@ -608,21 +608,32 @@ class BotListener:
                 m = u.get("message") or {}
                 import re as _re0
                 is_link = bool(m.get("text") and _re0.fullmatch(r"\s*/link\s+\d{6}\s*", m["text"], _re0.I))
-                if m.get("text") and (is_link or str(m.get("chat", {}).get("id")) != owner):
-                    try:  # a colleague linking his account (or a stranger being told this bot is private)
+                cid = str(m.get("chat", {}).get("id"))
+                linked = None
+                try:
+                    linked = db.con.execute("SELECT name, role FROM users WHERE tg_chat=?", (cid,)).fetchone() if cid != "None" else None
+                except Exception:  # noqa: BLE001
+                    pass
+                admin_chat = cid == owner or bool(linked and linked["role"] == "admin")
+                if m.get("text") and (is_link or not admin_chat):
+                    try:  # a colleague (linked or not) or a stranger: limited replies
                         from . import team
-                        self.tg.send(team.try_link(db, m["text"], m["chat"]["id"]), chat=str(m["chat"]["id"]))
+                        if linked and not is_link:
+                            reply = team.linked_reply(db, linked["name"], m["text"])
+                        else:
+                            reply = team.try_link(db, m["text"], m["chat"]["id"])
+                        self.tg.send(reply, chat=cid)
                     except Exception as e:  # noqa: BLE001
                         print("[kelid-bot] link error:", e, flush=True)
                     continue
-                if str(m.get("chat", {}).get("id")) != owner:
+                if not admin_chat:
                     print(f"[kelid-bot] ignored a message from chat {m.get('chat', {}).get('id')} (owner is {owner})", flush=True)
                     continue
                 print("[kelid-bot] message received", flush=True)
                 try:
                     if m.get("photo") or m.get("document") or m.get("voice") or m.get("audio"):
                         try:
-                            self.tg.send("⏳ در حال بررسی…", chat=owner)
+                            self.tg.send("⏳ در حال بررسی…", chat=cid)
                         except Exception:  # noqa: BLE001
                             pass
                     if m.get("photo") or m.get("document"):
@@ -640,7 +651,7 @@ class BotListener:
                 except Exception as e:  # noqa: BLE001
                     reply = f"خطا: {e}"
                 try:
-                    self.tg.send(reply, chat=owner)
+                    self.tg.send(reply, chat=cid)
                 except Exception:  # noqa: BLE001
                     pass
                 try:  # a property was just registered -> also send its ready-made post picture

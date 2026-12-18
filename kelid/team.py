@@ -39,6 +39,18 @@ def try_link(db, text, chat_id):
     return f"✅ حساب «{user}» به تلگرام وصل شد. هر روز صبح پیگیری‌هایت را اینجا می‌فرستم."
 
 
+AGENT_HELP = ("سلام! حساب تو وصل است ✅\n• «امروز» — پیگیری‌ها و کارهای امروزت\n"
+              "هر روز صبح هم خلاصهٔ کارهایت و اعلان مشتری‌ها را همین‌جا می‌فرستم.")
+
+
+def linked_reply(db, user, text):
+    """A colleague whose chat is linked: only his own digest, never the owner's commands."""
+    t = (text or "").strip()
+    if t in ("امروز", "today", "/today", "پیگیری", "پیگیری‌ها", "کارهای امروز") or "امروز" in t:
+        return digest_for(db, user) or "امروز کاری برایت ثبت نشده 🎉"
+    return AGENT_HELP
+
+
 def digest_for(db, user):
     names = names_for(db, user)
 
