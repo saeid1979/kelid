@@ -258,3 +258,4 @@ li.none{color:var(--dim);justify-content:center;cursor:default!important;padding
 .stabs button{font-size:13.5px;white-space:nowrap;padding:7px 6px;gap:5px}#tabAI .i{color:#ffc83d;fill:#ffc83d33;stroke:#ffc83d}#tabAI{color:var(--txt)}
 
 .media video{max-width:100%;max-height:340px;border-radius:12px;background:#000;display:block}.media .mname{font-size:12px;color:var(--dim);margin-top:4px;word-break:break-all}.media .mbar{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.media .mbar button{padding:5px 11px;font-size:12.5px;border-radius:99px}
+#callDbg,#callQ{display:none!important}
