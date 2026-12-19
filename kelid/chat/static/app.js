@@ -1003,16 +1003,17 @@ async function tuneSenders(pc, peers = 1) {
     } catch {}
   }
 }
-async function aiDenoise(st) {
+async function aiDenoise(st, tok) {
   const raw = st.getAudioTracks()[0]; if (!raw) return;
   const ctx = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
   try {
-    await ctx.resume().catch(() => {}); if (ctx.state !== 'running') throw new Error('audio ctx suspended');
+    await Promise.race([ctx.resume().catch(() => {}), new Promise((r) => setTimeout(r, 1500))]); if (ctx.state !== 'running') throw new Error('audio ctx suspended');
     const ns = await import('/fx/ns/index.js');
     const bin = await ns.loadRnnoise({ url: '/fx/ns/rnnoise.wasm', simdUrl: '/fx/ns/rnnoise_simd.wasm' });
     await ctx.audioWorklet.addModule('/fx/ns/rnnoise/workletProcessor.js');
     const src = ctx.createMediaStreamSource(new MediaStream([raw])), node = new ns.RnnoiseWorkletNode(ctx, { wasmBinary: bin, maxChannels: 1 }), dest = ctx.createMediaStreamDestination();
     src.connect(node); node.connect(dest);
+    if (tok && tok.dead) throw new Error('denoise timeout');
     const proc = dest.stream.getAudioTracks()[0]; proc.contentHint = 'speech';
     st.removeTrack(raw); st.addTrack(proc); st._dn = { ctx, raw };
   } catch (e) { try { ctx.close(); } catch {} raw.applyConstraints({ noiseSuppression: true }).catch(() => {}); throw e; }
@@ -1025,7 +1026,7 @@ async function getMedia(video) {
     video: video ? { facingMode: 'user', width: { ideal: q.w }, height: { ideal: q.h }, frameRate: { ideal: q.fps, max: 30 } } : false,
   });
   const at = st.getAudioTracks()[0], vt = st.getVideoTracks()[0]; if (at) at.contentHint = 'speech'; if (vt) vt.contentHint = 'motion';
-  if (dn) await aiDenoise(st).catch((e) => console.warn('denoise', e));
+  if (dn) { const tok = { dead: false }; await Promise.race([aiDenoise(st, tok), new Promise((_, rj) => setTimeout(() => { tok.dead = true; rj(new Error('denoise timeout')); }, 5000))]).catch((e) => console.warn('denoise', e)); }
   return st;
 }
 async function makePC() {
@@ -1080,17 +1081,21 @@ function onConnected() {
   if (navigator.wakeLock) navigator.wakeLock.request('screen').then((w) => (wake = w)).catch(() => {});
 }
 async function startCall(video) {
-  const peer = S.cur; if (!peer || call) return;
+  const peer = S.cur; if (!peer) return;
+  if (call && !call.t0 && Date.now() - (call.born || 0) > 60000) { try { endCall('', false, true); } catch {} call = null; }
+  if (call) return toast('یک تماس باز است');
   if (isGroup(peer)) return startGroupCall(video);
   if (g || pendingInv) return toast('تماس دیگری باز است');
   let p; try { p = await getPeer(peer); } catch (e) { return toast(e.message); }
   if (p.changed) return toast('اول کلید جدید مخاطب را بپذیرید');
-  call = { peer, id: uid(), video, role: 'caller', cand: [] };
-  try { call.stream = await getMedia(video); } catch { call = null; return toast('دسترسی به میکروفون/دوربین داده نشد'); }
+  call = { peer, id: uid(), video, role: 'caller', cand: [], born: Date.now() }; toast('در حال آماده‌سازی تماس…');
+  try { call.stream = await getMedia(video); } catch (e) { console.warn(e); call = null; return toast('دسترسی به میکروفون/دوربین داده نشد'); }
   showCall(video, 'در حال تماس…'); ring(true);
-  await makePC();
-  await mkOffer(call.pc);
-  await sendSignal(peer, { k: 'offer', id: call.id, video, sdp: call.pc.localDescription.toJSON() });
+  try {
+    await makePC();
+    await mkOffer(call.pc);
+    await sendSignal(peer, { k: 'offer', id: call.id, video, sdp: call.pc.localDescription.toJSON() });
+  } catch (e) { console.error('startCall', e); toast('تماس برقرار نشد: ' + (e.message || e)); try { endCall('', false, true); } catch {} call = null; return; }
   const id = call.id; setTimeout(() => { if (call && call.id === id && !call.t0) endCall('پاسخی داده نشد', true, true); }, 45000);
 }
 async function acceptCall() {
