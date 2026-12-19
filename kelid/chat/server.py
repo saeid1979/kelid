@@ -255,8 +255,8 @@ async def h_user(req):
     row = db.execute("SELECT pubkey FROM users WHERE username=?", (name,)).fetchone()
     if not row:
         return err("کاربری با این نام پیدا نشد", 404)
-    p = db.execute("SELECT dn, photo FROM users WHERE username=?", (name,)).fetchone()
-    return jresp({"username": name, "pubkey": row[0], "dn": (p[0] or "") if p else "", "photo": (p[1] or "") if p else ""})
+    p = db.execute("SELECT dn, photo, created FROM users WHERE username=?", (name,)).fetchone()
+    return jresp({"username": name, "pubkey": row[0], "dn": (p[0] or "") if p else "", "photo": (p[1] or "") if p else "", "since": (p[2] or 0) if p else 0})
 
 
 async def h_profile_put(req):
@@ -451,7 +451,10 @@ def presence_for(requester, names):
         return out
     for n in names[:50]:
         n = str(n).lower()
-        if not USERNAME_RE.match(n) or is_hidden(n):
+        if not USERNAME_RE.match(n):
+            continue
+        if is_hidden(n):
+            out[n] = {"h": 1}
             continue
         if is_online(n):
             out[n] = {"o": 1}
@@ -664,6 +667,9 @@ async def ws_session(reader, writer, req):
             t = d.get("type")
             to = str(d.get("to", "")).lower()
             ct, iv = d.get("ct"), d.get("iv")
+            if getattr(ws, "web", False) and time.time() - getattr(ws, "seen_t", 0) > 20:
+                ws.seen_t = time.time()
+                touch_seen(user)
             if t == "typing":
                 if USERNAME_RE.match(to) and not is_hidden(user):
                     g = d.get("g")

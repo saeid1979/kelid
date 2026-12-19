@@ -11,7 +11,7 @@
 <title>پیام‌رسان خصوصی</title>
 <link rel="preload" href="/fonts/Vazirmatn-Regular.ttf" as="font" type="font/ttf" crossorigin>
 <script>try{var t=localStorage.getItem('theme');if(t==='dark'||t==='light')document.documentElement.dataset.theme=t}catch(e){}</script>
-<link rel="stylesheet" href="/style.css?v=16">
+<link rel="stylesheet" href="/style.css?v=17">
 </head>
 <body>
 
@@ -152,8 +152,11 @@
 <div id="prof" hidden><div class="box"><h3>پروفایل من</h3><div id="profAv"></div><div class="row" style="display:flex;gap:8px;justify-content:center;margin-bottom:12px"><button type="button" id="profPick">انتخاب عکس</button><button type="button" id="profDel">حذف عکس</button></div><input id="profFile" type="file" accept="image/*" hidden><input id="profName" maxlength="40" placeholder="نام نمایشی (مثلاً سعید)"><p class="sub" style="margin-top:8px">عکس و نام نمایشی برای مخاطبانت دیده می‌شود؛ پیام‌ها همچنان رمزنگاری‌اند.</p><div class="row" style="display:flex;gap:10px;justify-content:center;margin-top:14px"><button type="button" id="profNo">انصراف</button><button type="button" id="profYes" class="primary">ذخیره</button></div></div></div>
 <div id="fxPanel" hidden><div class="fxbox"><div class="fxhead"><b>افکت‌های تماس ✨</b><button id="fxClose" class="icon" title="بستن"><svg class="i"><use href="#i-x"/></svg></button></div><div id="fxTabs"></div><div id="fxRow"></div><p id="fxHint" class="sub"></p></div></div>
 <div id="callBar" hidden><svg class="i"><use href="#i-phone"/></svg><span id="callBarTxt"></span><b>بازگشت به تماس</b></div>
+<div id="cprof" hidden><div class="box"><div id="cpAv"></div><h3 id="cpName"></h3><p id="cpUser" class="sub" dir="ltr"></p><p id="cpStat" class="cpstat"></p><p id="cpSince" class="sub"></p><ul id="cpMembers" hidden></ul>
+<div class="cpbtns"><button type="button" id="cpMsg">پیام</button><button type="button" id="cpVoice">تماس صوتی</button><button type="button" id="cpVideo">تماس تصویری</button></div>
+<button type="button" id="cpVerify" class="linkbtn">🔐 شماره امنیتی (تأیید هویت)</button><button type="button" id="cpClose">بستن</button></div></div>
 <div id="toast" hidden></div>
 <script src="/fx.js?v=3"></script>
-<script src="/app.js?v=17"></script>
+<script src="/app.js?v=18"></script>
 </body>
 </html>

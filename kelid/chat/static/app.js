@@ -125,7 +125,7 @@ function renderContacts() {
     const cr = document.createElement('div'); cr.className = 'cr';
     const w = document.createElement('span'); w.className = 'when'; w.textContent = c.last ? fmtWhen(c.ts) : ''; cr.append(w);
     if (c.unread) { const u = document.createElement('span'); u.className = 'badge'; u.textContent = c.unread; cr.append(u); }
-    li.append(avEl(c.name, !!c.group), ci, cr);
+    const av = avEl(c.name, !!c.group); av.style.cursor = 'pointer'; av.onclick = (ev) => { ev.stopPropagation(); openContactProfile(c.name); }; li.append(av, ci, cr);
     li.onclick = () => openChat(c.name);
     ul.append(li);
   });
@@ -549,7 +549,7 @@ async function onWs(d) {
     case 'msg': await onMsg(d); break;
     case 'signal': await onSignal(d); break;
     case 'typing': onTyping(d); break;
-    case 'presence': Object.assign(S.pres, d.data || {}); if (S.cur && !isGroup(S.cur)) { if (!(d.data || {})[S.cur]) delete S.pres[S.cur]; updStat(); } break;
+    case 'presence': Object.assign(S.pres, d.data || {}); if (S.cur && !isGroup(S.cur)) { if (!(d.data || {})[S.cur]) delete S.pres[S.cur]; updStat(); } renderProf(); break;
   }
 }
 async function decryptWithRetry(from, d) {
@@ -575,12 +575,28 @@ async function onMsg(d) {
 }
 
 /* ---------- در حال تایپ و آخرین بازدید ---------- */
+const faN = (n) => Number(n).toLocaleString('fa-IR');
+function lastSeenText(ts, short) {
+  const now = Date.now(), diff = Math.max(0, Math.floor((now - ts) / 1000)), d = new Date(ts);
+  let rel = '';
+  if (diff < 45) rel = 'چند لحظه پیش';
+  else if (diff < 3600) rel = faN(Math.floor(diff / 60)) + ' دقیقه پیش';
+  else if (diff < 6 * 3600) { const hh = Math.floor(diff / 3600), mm = Math.floor((diff % 3600) / 60); rel = faN(hh) + ' ساعت' + (mm ? ' و ' + faN(mm) + ' دقیقه' : '') + ' پیش'; }
+  const day = dayKey(ts) === dayKey(now) ? 'امروز' : dayKey(ts) === dayKey(now - 864e5) ? 'دیروز' : d.toLocaleDateString('fa-IR', { weekday: 'long', day: 'numeric', month: 'long', ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) });
+  const exact = day + ' ساعت ' + fmtTime(ts);
+  return short ? exact : exact + (rel ? ' — ' + rel : '');
+}
+function presText(key, short) {
+  const i = S.pres[key];
+  if (S.hide) return 'برای دیدن وضعیت دیگران، وضعیت خودت را هم نمایان کن';
+  if (i && i.o) return '🟢 آنلاین';
+  if (i && i.h) return '🔒 وضعیت بازدید را پنهان کرده';
+  if (i && i.t) return 'آخرین بازدید ' + lastSeenText(Math.round(i.t * 1000), short);
+  return 'آخرین بازدید: نامشخص';
+}
 function statusText(key) {
   if (isGroup(key)) { const c = findC(key); return c ? c.members.join('، ') : ''; }
-  const i = S.pres[key];
-  if (i && i.o) return '🟢 آنلاین';
-  if (i && i.t) return 'آخرین بازدید ' + fmtDate(Math.round(i.t * 1000));
-  return '🔒 رمزنگاری سرتاسری';
+  return presText(key, true);
 }
 function updStat() { if (S.cur && !typingT) $('#peerStat').textContent = statusText(S.cur); }
 let typingT = null, lastTypingSent = 0, presTimer = null;
@@ -712,6 +728,32 @@ function openProfile() {
   };
   $('#prof').hidden = false;
 }
+let cpKey = null;
+function renderProf() {
+  if (!cpKey || $('#cprof').hidden) return;
+  if (isGroup(cpKey)) return;
+  $('#cpStat').textContent = presText(cpKey, false); $('#cpStat').className = 'cpstat' + (S.pres[cpKey] && S.pres[cpKey].o ? ' on' : '');
+}
+async function openContactProfile(key) {
+  cpKey = key; const grp = isGroup(key), box = $('#cprof');
+  $('#cpAv').replaceChildren(avEl(key, grp, 'xl')); $('#cpName').textContent = titleOf(key);
+  $('#cpUser').textContent = grp ? (findC(key).members.length + ' عضو') : '@' + key; $('#cpSince').textContent = ''; $('#cpMembers').textContent = '';
+  $('#cpVerify').hidden = grp; $('#cpStat').hidden = grp; $('#cpSince').hidden = grp; $('#cpMembers').hidden = !grp;
+  box.hidden = false;
+  if (grp) {
+    for (const m of findC(key).members) { loadProf(m); const li = document.createElement('li'); const ci = document.createElement('div'); ci.className = 'ci'; const b = document.createElement('b'); b.textContent = m === S.me ? 'شما' : titleOf(m); const sm = document.createElement('small'); sm.textContent = '@' + m + (findC(key).admin === m ? ' · مدیر' : ''); sm.dir = 'ltr'; ci.append(b, sm); li.append(avEl(m, false, 'sm'), ci); if (m !== S.me) li.onclick = () => { box.hidden = true; openContactProfile(m); }; $('#cpMembers').append(li); }
+    return;
+  }
+  renderProf(); wsSend({ type: 'presence', users: [key] });
+  try {
+    const i = await api('/api/user/' + encodeURIComponent(key)); if (cpKey !== key) return;
+    PROF[key] = { dn: i.dn || '', photo: i.photo || '' }; $('#cpAv').replaceChildren(avEl(key, false, 'xl')); $('#cpName').textContent = PROF[key].dn || key;
+    if (i.since) $('#cpSince').textContent = 'عضو از ' + new Date(i.since * 1000).toLocaleDateString('fa-IR', { year: 'numeric', month: 'long', day: 'numeric' });
+    renderContacts();
+  } catch {}
+}
+function closeProf() { $('#cprof').hidden = true; cpKey = null; }
+setInterval(() => { updStat(); renderProf(); }, 30000);
 function settingsMenu() {
   const th = curTheme(), nextTheme = { auto: 'dark', dark: 'light', light: 'auto' }[th];
   const items = [
@@ -1150,7 +1192,12 @@ $('#msgIn').oninput = (e) => { sendTyping(); syncSend(); e.target.style.height =
 $('#btnAttach').onclick = () => $('#fileIn').click();
 $('#fileIn').onchange = async (e) => { const fs = [...e.target.files]; e.target.value = ''; for (const f of fs) await sendFile(f); };
 $('#btnMic').onclick = startRec; $('#recCancel').onclick = () => stopRec(true); $('#recSend').onclick = () => stopRec(false);
-$('#meAv').onclick = openProfile; $('#btnMore').onclick = roomMenu; $('#btnSettings').onclick = settingsMenu; $('#replyX').onclick = clearReply;
+$('#meAv').onclick = openProfile; $('#peerAv').onclick = $('#room .title').onclick = () => S.cur && openContactProfile(S.cur);
+$('#cpClose').onclick = closeProf; $('#cprof').onclick = (e) => { if (e.target.id === 'cprof') closeProf(); };
+$('#cpMsg').onclick = () => { const k = cpKey; closeProf(); if (k) openChat(k); };
+$('#cpVoice').onclick = async () => { const k = cpKey; closeProf(); if (k) { await openChat(k); startCall(false); } };
+$('#cpVideo').onclick = async () => { const k = cpKey; closeProf(); if (k) { await openChat(k); startCall(true); } };
+$('#cpVerify').onclick = async () => { const k = cpKey; closeProf(); if (k) { await openChat(k); $('#btnVerify').click(); } }; $('#btnMore').onclick = roomMenu; $('#btnSettings').onclick = settingsMenu; $('#replyX').onclick = clearReply;
 $('#restoreIn').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) restoreFromFile(f); };
 let srT; $('#searchIn').oninput = () => { clearTimeout(srT); srT = setTimeout(doSearch, 250); }; $('#btnGroup').onclick = createGroup;
 $('#tabChats').onclick = () => showTab('chats'); $('#tabCalls').onclick = () => showTab('calls');
