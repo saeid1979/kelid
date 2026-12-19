@@ -1241,7 +1241,7 @@ function applyTheme(t) {
   if (window.AndroidApp && AndroidApp.setBars) try { AndroidApp.setBars(bg, !light); } catch {}
 }
 const curTheme = () => { try { return localStorage.getItem('theme') || 'auto'; } catch { return 'auto'; } };
-matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if (curTheme() === 'auto') applyTheme('auto'); });
+try { matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if (curTheme() === 'auto') applyTheme('auto'); }); } catch {}
 
 /* ---------- شروع ---------- */
 applyTheme(curTheme());
@@ -1251,6 +1251,7 @@ applyTheme(curTheme());
   const token = await kvGet('token'), me = await kvGet('me');
   if (token && me) {
     S.token = token; S.me = me;
-    try { await api('/api/me'); await startApp(); } catch (x) { if (x.status === 401) { S.token = null; } else { await startApp(); } }
+    try { await api('/api/me'); await startApp(); } catch (x) { if (x.status === 401) { S.token = null; } else { try { await startApp(); } catch (y) { console.error('startApp', y); } } }
   }
+  if (window.AndroidApp && AndroidApp.uiReady) try { AndroidApp.uiReady(); } catch {}
 })();
