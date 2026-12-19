@@ -84,7 +84,7 @@ const XT2 = (() => {
 
   /* ---------- نظرسنجی ---------- */
   function pollEl(m) {
-    const p = m.pl, box = el('div', 'poll'), faN = (n) => Number(n).toLocaleString('fa-IR');
+    const p = m.pl, box = el('div', 'poll'), faN = (n) => Number(n).toLocaleString(LOC());
     box.append(el('b', 'pq', '📊 ' + p.q)); box.append(el('small', 'ph2', p.mu ? 'می‌توانید چند گزینه انتخاب کنید' : 'یک گزینه'));
     const votes = Object.values(p.v || {}), voters = votes.filter((a) => a && a.length).length, mine = (p.v && p.v[S.me]) || [];
     p.o.forEach((o, i) => {
@@ -230,7 +230,7 @@ const XT2 = (() => {
   function decorateList(ul, list) {                // هنگام renderContacts
     const arch = S.contacts.filter((c) => c.arch).length;
     if (S.showArch) { const li = el('li', 'archRow', '← بازگشت به گفتگوها'); li.onclick = () => { S.showArch = false; renderContacts(); }; ul.prepend(li); }
-    else if (arch) { const li = el('li', 'archRow', '📦 بایگانی‌شده‌ها (' + Number(arch).toLocaleString('fa-IR') + ')'); li.onclick = () => { S.showArch = true; renderContacts(); }; ul.append(li); }
+    else if (arch) { const li = el('li', 'archRow', '📦 بایگانی‌شده‌ها (' + Number(arch).toLocaleString(LOC()) + ')'); li.onclick = () => { S.showArch = true; renderContacts(); }; ul.append(li); }
   }
 
   /* ---------- منشن ---------- */
@@ -325,7 +325,7 @@ const XT2 = (() => {
     bar.append(inp, cnt, up, dn, x); $('#msgs').before(bar);
     const go = (d) => { if (!rs || !rs.hits.length) return; rs.i = (rs.i + d + rs.hits.length) % rs.hits.length; show(); };
     const show = () => {
-      const id = rs.hits[rs.i]; cnt.textContent = (rs.i + 1).toLocaleString('fa-IR') + '/' + rs.hits.length.toLocaleString('fa-IR');
+      const id = rs.hits[rs.i]; cnt.textContent = (rs.i + 1).toLocaleString(LOC()) + '/' + rs.hits.length.toLocaleString(LOC());
       const arr = S.chats.get(S.cur) || [], idx = arr.findIndex((m) => m.id === id); const need = arr.length - idx + 5; if ((MLIM[S.cur] || 60) < need) { MLIM[S.cur] = need; renderMsgs(); }
       scrollToMsg(id);
     };
@@ -388,7 +388,56 @@ const XT2 = (() => {
     $('#peerName').textContent = titleOf(name) + (c && c.ttl ? ' ⏱️' : '');
     renderPin(); closeSearch(); mentionPop();
   }
+
+  /* ---------- دکمهٔ برگشت: هر بار یک لایه عقب (منو، پنل، چت …) و نه خروج از برنامه ---------- */
+  function initNav() {
+    const byEl = (id, close) => ({ id, open: () => { const e = document.querySelector(id); return !!e && !e.hidden; }, close });
+    const L = [
+      { id: 'room', open: () => document.body.classList.contains('inroom') && !$('#room').hidden, close: () => $('#btnBack').click() },
+      byEl('#ai', () => $('#aiBack').click()), byEl('#stk', () => { $('#stk').hidden = true; }),
+      { id: 'pnl', open: () => !!document.querySelector('.pnl:not([hidden])'), close: () => XT.closePanels() },
+      byEl('#viewer', () => $('#viewClose').click()), byEl('#prof', () => $('#profNo').click()), byEl('#cprof', () => $('#cpClose').click()),
+      byEl('#modal', () => $('#modalClose').click()), byEl('#fxPanel', () => $('#fxClose').click()),
+      byEl('#rsBar', () => closeSearch()), byEl('#sheet', () => { $('#sheet').hidden = true; }), byEl('#ask', () => $('#askNo').click()),
+    ];
+    const stack = []; let skip = 0, raf = 0; window.__nav = () => [stack.map((l) => l.id), skip];
+    const sync = () => {
+      raf = 0;
+      if (skip > 0) return;
+      for (const l of L) {
+        const o = l.open(), i = stack.indexOf(l);
+        if (o && i < 0) { stack.push(l); history.pushState({ n: stack.length }, ''); }
+        else if (!o && i >= 0) { stack.splice(i, 1); skip++; history.back(); setTimeout(() => { if (skip > 0) { skip = 0; kick(); } }, 800); break; }
+      }
+    };
+    const kick = () => { if (!raf) raf = requestAnimationFrame(sync); };
+    new MutationObserver(kick).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['hidden', 'class'] });
+    new MutationObserver(kick).observe(document.body, { childList: true });
+    window.addEventListener('popstate', () => {
+      if (skip > 0) { skip--; kick(); return; }
+      const l = stack.pop(); if (l) { try { l.close(); } catch {} kick(); }
+    });
+  }
+
+  /* ---------- بلندی صدای طرف مقابل در تماس ---------- */
+  function initVol() {
+    const mk = (host) => {
+      const box = el('div', 'volBox'), ic = el('span', '', '🔊'), r = el('input'); r.type = 'range'; r.min = '0'; r.max = '100'; r.title = 'بلندی صدای تماس';
+      r.value = String(Math.round(parseFloat(ls('cv') || '1') * 100)); r.oninput = () => { ls('cv', String(r.value / 100)); applyVol(); ic.textContent = r.value == 0 ? '🔇' : '🔊'; };
+      ['click', 'pointerdown', 'touchstart'].forEach((e) => r.addEventListener(e, (ev) => ev.stopPropagation()));
+      box.append(ic, r); host.append(box);
+    };
+    mk($('#call')); mk($('#gcall'));
+    setInterval(applyVol, 1000);
+  }
+  function applyVol() {
+    const v = Math.max(0, Math.min(1, parseFloat(ls('cv') || '1')));
+    document.querySelectorAll('#remoteV, #gGrid video:not(.self)').forEach((e) => { try { if (e.volume !== v) e.volume = v; } catch {} });
+  }
+  let inited = false;
   function init() {
+    if (inited) return; inited = true;
+    initNav(); initVol();
     $('#msgIn').addEventListener('input', onInput); applyWall();
     if (!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) || /Android|iPhone|iPad/i.test(navigator.userAgent)) { const b = $('#cShare'); if (b) b.hidden = true; }
     else $('#cShare').onclick = shareScreen;

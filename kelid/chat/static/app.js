@@ -89,16 +89,16 @@ const USERNAME = /^[a-z0-9_]{3,20}$/;
 const isGroup = (k) => !!k && k.startsWith('g:');
 const isBot = (k) => k === 'b:bot';
 const logical = (id) => String(id).split(':')[0];
-const fmtTime = (ts) => new Date(ts).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
-const fmtDate = (ts) => new Date(ts).toLocaleDateString('fa-IR', { month: 'short', day: 'numeric' }) + ' ' + fmtTime(ts);
+const fmtTime = (ts) => new Date(ts).toLocaleTimeString(LOC(), { hour: '2-digit', minute: '2-digit' });
+const fmtDate = (ts) => new Date(ts).toLocaleDateString(LOC(), { month: 'short', day: 'numeric' }) + ' ' + fmtTime(ts);
 const fmtSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
 const HUES = [['#14b8a6', '#0e7490'], ['#6366f1', '#4338ca'], ['#ec4899', '#be185d'], ['#10b981', '#047857'], ['#f59e0b', '#b45309'], ['#8b5cf6', '#6d28d9'], ['#06b6d4', '#0369a1'], ['#f43f5e', '#be123c']];
 function hueOf(name) { let h = 0; for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return HUES[h % HUES.length]; }
 function paintAv(el, name, group) { const [a, b] = hueOf(name); el.style.setProperty('--a', a); el.style.setProperty('--b', b); const p = !group && PROF[name]; if (p && p.photo) { el.textContent = ''; el.style.backgroundImage = 'url(' + p.photo + ')'; el.style.backgroundSize = 'cover'; el.style.backgroundPosition = 'center'; return el; } el.style.backgroundImage = ''; if (group) el.innerHTML = '<svg class="i"><use href="#i-users"/></svg>'; else el.textContent = isBot(name) ? '🤖' : String((p && p.dn) || name)[0] || '?'; return el; }
 function avEl(name, group, cls) { const a = document.createElement('div'); a.className = 'av' + (cls ? ' ' + cls : ''); return paintAv(a, name, group); }
 const dayKey = (ts) => { const d = new Date(ts); return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate(); };
-const dayLabel = (ts) => (dayKey(ts) === dayKey(Date.now()) ? 'امروز' : dayKey(ts) === dayKey(Date.now() - 864e5) ? 'دیروز' : new Date(ts).toLocaleDateString('fa-IR', { weekday: 'long', month: 'long', day: 'numeric' }));
-const fmtWhen = (ts) => (dayKey(ts) === dayKey(Date.now()) ? fmtTime(ts) : dayKey(ts) === dayKey(Date.now() - 864e5) ? 'دیروز' : new Date(ts).toLocaleDateString('fa-IR', { month: 'short', day: 'numeric' }));
+const dayLabel = (ts) => (dayKey(ts) === dayKey(Date.now()) ? 'امروز' : dayKey(ts) === dayKey(Date.now() - 864e5) ? 'دیروز' : new Date(ts).toLocaleDateString(LOC(), { weekday: 'long', month: 'long', day: 'numeric' }));
+const fmtWhen = (ts) => (dayKey(ts) === dayKey(Date.now()) ? fmtTime(ts) : dayKey(ts) === dayKey(Date.now() - 864e5) ? 'دیروز' : new Date(ts).toLocaleDateString(LOC(), { month: 'short', day: 'numeric' }));
 const sameGroup = (a, b) => !!(a && b && !a.sys && !b.sys && a.me === b.me && (a.from || '') === (b.from || '') && b.ts - a.ts < 300000 && dayKey(a.ts) === dayKey(b.ts));
 const sumOf = (m) => (m.pl ? '📊 ' + m.pl.q : m.f && m.f.rd ? '🎥 ویدیو پیام' : m.gm ? '🎮 بازی ' + XT.gameName(m.gm.type) : m.loc ? '📍 موقعیت مکانی' : m.f && m.f.kind === 'sticker' ? '🏷️ استیکر' : m.f ? (m.f.kind === 'image' ? '📷 عکس' : m.f.kind === 'voice' ? '🎤 پیام صوتی' : m.f.kind === 'audio' ? '🎵 ' + m.f.name : m.f.kind === 'video' ? '🎬 ' + m.f.name : '📎 ' + m.f.name) : m.t || '');
 async function kvDel(k) { const db = await idb; return new Promise((res) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').delete(k); t.oncomplete = res; t.onerror = res; }); }
@@ -442,7 +442,7 @@ function msgMenu(m) {
 }
 async function exportChat(key) {
   const arr = await loadChat(key), kinds = { image: 'عکس', voice: 'پیام صوتی', file: 'فایل', audio: 'صوت', video: 'ویدیو' };
-  const lines = arr.map((m) => `[${new Date(m.ts).toLocaleString('fa-IR')}] ${m.sys ? '—' : m.me ? S.me : m.from || key}: ${m.f ? '[' + kinds[m.f.kind] + ': ' + m.f.name + ']' + (m.t ? ' ' : '') : ''}${m.t || ''}`);
+  const lines = arr.map((m) => `[${new Date(m.ts).toLocaleString(LOC())}] ${m.sys ? '—' : m.me ? S.me : m.from || key}: ${m.f ? '[' + kinds[m.f.kind] + ': ' + m.f.name + ']' + (m.t ? ' ' : '') : ''}${m.t || ''}`);
   await saveBlob(new Blob(['\ufeff' + lines.join('\n')], { type: 'text/plain;charset=utf-8' }), 'chat-' + titleOf(key).replace(/[^\w.-]+/g, '_') + '.txt');
 }
 function roomMenu() {
@@ -525,7 +525,7 @@ function stopRec(cancel) { if (!rec) return; rec.cancel = !!cancel; try { rec.mr
 /* ---------- اعلان و Push ---------- */
 async function notify(title, opts) {
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
-  try { const reg = await navigator.serviceWorker.ready; await reg.showNotification(title, { icon: '/icon-192.png', badge: '/icon-192.png', ...opts }); } catch { try { new Notification(title, opts); } catch {} }
+  try { const reg = await navigator.serviceWorker.ready; await reg.showNotification(title, { icon: '/icon-192.png', badge: '/icon-192.png', ...opts, ...(opts && opts.body ? { body: T(opts.body) } : {}) }); } catch { try { new Notification(title, opts); } catch {} }
 }
 const b64u = (k) => { const p = '='.repeat((4 - (k.length % 4)) % 4); return Uint8Array.from(atob((k + p).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)); };
 async function setupPush(manual) {
@@ -633,14 +633,14 @@ async function onMsg(d) {
 }
 
 /* ---------- در حال تایپ و آخرین بازدید ---------- */
-const faN = (n) => Number(n).toLocaleString('fa-IR');
+const faN = (n) => Number(n).toLocaleString(LOC());
 function lastSeenText(ts, short) {
   const now = Date.now(), diff = Math.max(0, Math.floor((now - ts) / 1000)), d = new Date(ts);
   let rel = '';
   if (diff < 45) rel = 'چند لحظه پیش';
   else if (diff < 3600) rel = faN(Math.floor(diff / 60)) + ' دقیقه پیش';
   else if (diff < 6 * 3600) { const hh = Math.floor(diff / 3600), mm = Math.floor((diff % 3600) / 60); rel = faN(hh) + ' ساعت' + (mm ? ' و ' + faN(mm) + ' دقیقه' : '') + ' پیش'; }
-  const day = dayKey(ts) === dayKey(now) ? 'امروز' : dayKey(ts) === dayKey(now - 864e5) ? 'دیروز' : d.toLocaleDateString('fa-IR', { weekday: 'long', day: 'numeric', month: 'long', ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) });
+  const day = dayKey(ts) === dayKey(now) ? 'امروز' : dayKey(ts) === dayKey(now - 864e5) ? 'دیروز' : d.toLocaleDateString(LOC(), { weekday: 'long', day: 'numeric', month: 'long', ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) });
   const exact = day + ' ساعت ' + fmtTime(ts);
   return short ? exact : exact + (rel ? ' — ' + rel : '');
 }
@@ -807,7 +807,7 @@ async function openContactProfile(key) {
   try {
     const i = await api('/api/user/' + encodeURIComponent(key)); if (cpKey !== key) return;
     PROF[key] = { dn: i.dn || '', photo: i.photo || '' }; $('#cpAv').replaceChildren(avEl(key, false, 'xl')); $('#cpName').textContent = PROF[key].dn || key;
-    if (i.since) $('#cpSince').textContent = 'عضو از ' + new Date(i.since * 1000).toLocaleDateString('fa-IR', { year: 'numeric', month: 'long', day: 'numeric' });
+    if (i.since) $('#cpSince').textContent = 'عضو از ' + new Date(i.since * 1000).toLocaleDateString(LOC(), { year: 'numeric', month: 'long', day: 'numeric' });
     renderContacts();
   } catch {}
 }
@@ -827,9 +827,11 @@ function settingsMenu(cat) {
     { label: '📂 بازیابی از فایل', fn: () => $('#restoreIn').click() },
     { label: '🖼️ پس‌زمینهٔ گفتگو', fn: () => XT2.wallMenu() },
     { label: '🔗 پیش‌نمایش لینک: ' + (XT2.lpOn() ? 'روشن (خاموش کن)' : 'خاموش (روشن کن)'), fn: () => XT2.lpToggle() },
+    { label: '🌐 زبان / Language: ' + (EN ? 'English' : 'فارسی'), fn: () => openSheet('زبان / Language', [{ label: 'فارسی', fn: () => setLang('fa') }, { label: 'English', fn: () => setLang('en') }]) },
+    { label: '🔔 بلندی صدای زنگ تماس: ' + Math.round(ringVol() * 100) + '٪', fn: () => openSheet('بلندی صدای زنگ', [0, 0.25, 0.5, 0.75, 1].map((v) => ({ label: (Math.abs(ringVol() - v) < 0.01 ? '✓ ' : '🔔 ') + (v ? Math.round(v * 100) + '٪' : 'بی‌صدا'), fn: () => { try { localStorage.setItem('rv', String(v)); } catch {} ring(true); setTimeout(() => ring(false), 3200); } }))) },
     { label: S.hide ? '👁️ آخرین بازدید و «در حال تایپ»: خاموش (روشن کن)' : '👁️ آخرین بازدید و «در حال تایپ»: روشن (خاموش کن)', fn: async () => { S.hide = !S.hide; await kvSet('hidePres', S.hide); wsSend({ type: 'prefs', hide: S.hide }); refreshPresence(); toast(S.hide ? 'دیگر وضعیت شما دیده نمی‌شود (و وضعیت دیگران را هم نمی‌بینید)' : 'وضعیت آنلاین و تایپ روشن شد'); } },
   ];
-  const sets = { look: [0, 1, 8], call: [2, 3], backup: [4, 5, 6, 7], priv: [10, 9] }, titles = { look: '🎨 ظاهر و پروفایل', call: '📞 تماس', backup: '☁️ پشتیبان‌گیری', priv: '🔒 حریم خصوصی', app: '🔄 برنامه' };
+  const sets = { look: [0, 1, 8, 10], call: [2, 3, 11], backup: [4, 5, 6, 7], priv: [12, 9] }, titles = { look: '🎨 ظاهر و پروفایل', call: '📞 تماس', backup: '☁️ پشتیبان‌گیری', priv: '🔒 حریم خصوصی', app: '🔄 برنامه' };
   const upd = window.AndroidApp && AndroidApp.checkUpdate ? [{ label: '🔄 بررسی نسخه جدید برنامه', fn: () => AndroidApp.checkUpdate() }] : [];
   if (cat) return openSheet(titles[cat].replace(/^\S+\s/, ''), cat === 'app' ? upd : sets[cat].map((i) => items[i]));
   openSheet('تنظیمات', Object.keys(titles).filter((k) => k !== 'app' || upd.length).map((k) => ({ label: titles[k], fn: () => settingsMenu(k) })));
@@ -861,7 +863,7 @@ async function startGroupCall(video, key = S.cur) {
   const c = findC(key); if (!c || c.left) return;
   if (call || g || pendingInv) return toast('تماس دیگری باز است');
   if (c.members.length > 4) return toast('تماس گروهی فقط برای گروه‌هایی با حداکثر ۴ نفر ممکن است');
-  newG(uid(), key, c.members.slice(), video, 'host'); gShow(); ring(true);
+  newG(uid(), key, c.members.slice(), video, 'host'); gShow(); ring(true, 'back');
   const me = g;
   for (const m of c.members) if (m !== S.me) sendG(m, { k: 'ginvite', id: g.id, g: key.slice(2), members: c.members, video, title: c.title }, 'offer');
   g.timer = setTimeout(() => { if (g === me && !Object.keys(g.pcs).length) endGroupCall('کسی پاسخ نداد', true); }, 45000);
@@ -1063,11 +1065,21 @@ async function upgradeCall(n) {
 }
 const el = { call: $('#call'), rv: $('#remoteV'), lv: $('#localV'), state: $('#callState'), name: $('#callName') };
 
-function ring(on) {
+const ringVol = () => { try { const v = parseFloat(localStorage.getItem('rv')); return v >= 0 && v <= 1 ? v : 0.7; } catch { return 0.7; } };
+function ringTone(ctx, f, t0, d, v) { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(v, t0 + 0.03); g.gain.setValueAtTime(v, t0 + d - 0.06); g.gain.linearRampToValueAtTime(0, t0 + d); o.connect(g); g.connect(ctx.destination); o.start(t0); o.stop(t0 + d + 0.02); }
+/* mode: 'ring' = زنگ تماس ورودی (ملودی)، 'back' = بوق انتظار تماس‌گیرنده */
+function ring(on, mode) {
   clearInterval(ringTimer); ringTimer = null;
   if (!on) { if (navigator.vibrate) navigator.vibrate(0); if (window.AndroidApp) try { AndroidApp.stopRing(); } catch {} if (ringCtx) { try { ringCtx.close(); } catch {} ringCtx = null; } return; }
-  const beep = () => { try { ringCtx = ringCtx || new AudioContext(); const o = ringCtx.createOscillator(), g = ringCtx.createGain(); o.frequency.value = 440; g.gain.value = 0.08; o.connect(g); g.connect(ringCtx.destination); o.start(); o.stop(ringCtx.currentTime + 0.6); if (navigator.vibrate) navigator.vibrate(500); } catch {} };
-  beep(); ringTimer = setInterval(beep, 2000);
+  const play = () => {
+    try {
+      ringCtx = ringCtx || new AudioContext(); if (ringCtx.state === 'suspended') ringCtx.resume().catch(() => {});
+      const c = ringCtx, t = c.currentTime + 0.05, v = 0.5 * ringVol(); if (v <= 0) return;
+      if (mode === 'back') { ringTone(c, 425, t, 1.0, v * 0.7); ringTone(c, 480, t, 1.0, v * 0.5); }
+      else { [[784, 0], [988, 0.2], [1175, 0.4], [988, 0.6], [784, 1.0], [988, 1.2], [1175, 1.4], [1319, 1.6]].forEach(([f, o]) => ringTone(c, f, t + o, 0.17, v)); if (navigator.vibrate) navigator.vibrate([300, 150, 300]); }
+    } catch {}
+  };
+  play(); ringTimer = setInterval(play, mode === 'back' ? 4000 : 3000);
 }
 /* اتصال دوباره بدون قطع تماس (مثلاً وقتی وای‌فای و موبایل عوض می‌شود) */
 async function restartCall(msg) {
@@ -1213,7 +1225,7 @@ async function startCall(video) {
   if (p.changed) return toast('اول کلید جدید مخاطب را بپذیرید');
   call = { peer, id: uid(), video, role: 'caller', cand: [], born: Date.now() }; toast('در حال آماده‌سازی تماس…');
   try { call.stream = await getMedia(video); } catch (e) { console.warn(e); call = null; return toast('دسترسی به میکروفون/دوربین داده نشد'); }
-  showCall(video, 'در حال تماس…'); ring(true);
+  showCall(video, 'در حال تماس…'); ring(true, 'back');
   try {
     await makePC();
     await mkOffer(call.pc);
@@ -1443,3 +1455,4 @@ applyTheme(curTheme());
   if (window.bootDone) bootDone();
   if (window.AndroidApp && AndroidApp.uiReady) try { AndroidApp.uiReady(); } catch {}
 })();
+{ const lb = $('#langBtn'); if (lb) lb.onclick = () => setLang(EN ? 'fa' : 'en'); }

@@ -1,7 +1,7 @@
 /* افزونه‌ها: ربات، بازی دو نفره، موقعیت زنده، استیکر، تبدیل صوت به متن */
 'use strict';
 const XT = (() => {
-  const faD = (n) => Number(n).toLocaleString('fa-IR');
+  const faD = (n) => Number(n).toLocaleString(LOC());
   const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
   const msgBox = () => $('#msgs');
 
@@ -117,7 +117,7 @@ const XT = (() => {
     window.open(`https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=16/${lat}/${lng}`, '_blank', 'noopener');
   }
   function locEl(m) {
-    const l = m.loc, box = el('div', 'loc'), liveNow = isLiveNow(l), hhmm = (ts) => new Date(ts).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
+    const l = m.loc, box = el('div', 'loc'), liveNow = isLiveNow(l), hhmm = (ts) => new Date(ts).toLocaleTimeString(LOC(), { hour: '2-digit', minute: '2-digit' });
     box.append(mapEl(l.lat, l.lng));
     const info = el('div', 'li');
     if (l.until) {
@@ -276,7 +276,6 @@ const XT = (() => {
       p.append(bar, fr); document.body.append(p);
     }
     p.hidden = false; const fr = p.querySelector('iframe'); if (!fr.getAttribute('src')) fr.src = d.src;
-    history.pushState({ pnl: k }, '');
   }
   function closePanels() {
     document.querySelectorAll('.pnl:not([hidden])').forEach(p => {
@@ -284,7 +283,6 @@ const XT = (() => {
     });
   }
   const openTV = () => openPanel('tv'), openKelid = () => openPanel('kelid');
-  window.addEventListener('popstate', closePanels);
 
   function mainMenu() {
     openSheet('منو', [
@@ -329,6 +327,6 @@ const XT = (() => {
     document.body.classList.toggle('botroom', bot);
     $('#msgIn').placeholder = bot ? '/help یا /weather سالامانکا' : 'پیام';
   }
-  return { mainMenu, openTV, openKelid, attach: attachSheet, gameEl, gameName, validGame, initGame, locEl, cleanLoc, onCtl, onBot, botAsk, ensureBot, menuItems, roomUi };
+  return { closePanels, mainMenu, openTV, openKelid, attach: attachSheet, gameEl, gameName, validGame, initGame, locEl, cleanLoc, onCtl, onBot, botAsk, ensureBot, menuItems, roomUi };
 })();
 window.XT = XT;
