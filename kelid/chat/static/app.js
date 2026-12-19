@@ -1325,7 +1325,7 @@ async function aiAsk() {
     w.remove(); AI.hist.pop(); aiBubble('err', e.message || 'خطا'); inp.value = q;
   } finally { AI.busy = false; }
 }
-$('#btnAI').onclick = openAI; $('#aiBack').onclick = () => { $('#ai').hidden = true; };
+$('#tabAI').onclick = openAI; $('#aiBack').onclick = () => { $('#ai').hidden = true; };
 $('#aiClear').onclick = () => { if (AI.hist.length && !confirm('گفتگوی هوش مصنوعی پاک شود؟')) return; AI.hist = []; aiSave(); aiPaint(); };
 $('#aiForm').onsubmit = (e) => { e.preventDefault(); aiAsk(); };
 $('#aiIn').addEventListener('input', (e) => { e.target.style.height = 'auto'; e.target.style.height = Math.min(140, e.target.scrollHeight) + 'px'; });
