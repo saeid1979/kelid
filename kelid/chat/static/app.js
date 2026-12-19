@@ -749,8 +749,8 @@ function newG(id, key, members, video, role) {
   g.ready = getMedia(video).then((st) => { g.stream = st; }).catch((e) => { toast('دسترسی به میکروفون/دوربین داده نشد'); endGroupCall('', false, true); throw e; });
   return g;
 }
-async function startGroupCall(video) {
-  const key = S.cur, c = findC(key); if (!c || c.left) return;
+async function startGroupCall(video, key = S.cur) {
+  const c = findC(key); if (!c || c.left) return;
   if (call || g || pendingInv) return toast('تماس دیگری باز است');
   if (c.members.length > 4) return toast('تماس گروهی فقط برای گروه‌هایی با حداکثر ۴ نفر ممکن است');
   newG(uid(), key, c.members.slice(), video, 'host'); gShow(); ring(true);
@@ -787,7 +787,8 @@ function gPeer(user) {
   })());
 }
 function onGConnected() {
-  if (g.t0) return; g.t0 = Date.now(); g.connectedOnce = true; ring(false); clearTimeout(g.timer);
+  if (g.t0) return; uiPoke($('#gcall'), () => g && g.t0 && g.video);
+  g.t0 = Date.now(); g.connectedOnce = true; ring(false); clearTimeout(g.timer);
   const me = g; me.tick = setInterval(() => { if (g !== me) return clearInterval(me.tick); const s = Math.floor((Date.now() - me.t0) / 1000); $('#gState').textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); }, 500);
   if (navigator.wakeLock) navigator.wakeLock.request('screen').then((w) => (wake = w)).catch(() => {});
 }
@@ -805,6 +806,7 @@ async function gHandle(d, s) {
     if (g || call || pendingInv) return sendG(u, { k: 'gbye', id: s.id, why: 'busy' }, '');
     pendingInv = { id: String(s.id), g: String(s.g), members, video: !!s.video, from: u, title: c.title };
     paintAv($('#inAvatar'), c.title, true); $('#inName').textContent = 'گروه «' + c.title + '»'; $('#inKind').textContent = u + ' شما را به تماس ' + (s.video ? 'تصویری' : 'صوتی') + ' گروهی دعوت کرد'; $('#incoming').hidden = false; ring(true);
+    if (S.upg && S.upg.peer === u && Date.now() - S.upg.ts < 20000) { S.upg = null; joinGroupCall(); return; }
     const inv = pendingInv; setTimeout(() => { if (pendingInv === inv) { pendingInv = null; $('#incoming').hidden = true; ring(false); } }, 46000);
     if (window.__wantAnswer && Date.now() - window.__wantAnswer < 60000) { window.__wantAnswer = 0; joinGroupCall(); return; }
     if (document.visibilityState !== 'visible') notify(u, { body: 'تماس گروهی 📞', tag: 'call', requireInteraction: true, vibrate: [300, 150, 300, 150, 300] });
@@ -834,7 +836,7 @@ function endGroupCall(msg, notify = true, silent = false) {
   if (wake) wake.release().catch(() => {}); wake = null;
   Object.values(x.pcs).forEach((e) => { try { e.pc.close(); } catch {} });
   if (x.stream) x.stream.getTracks().forEach((t) => t.stop());
-  $('#gGrid').textContent = ''; $('#gcall').hidden = true;
+  $('#gGrid').textContent = ''; $('#gcall').hidden = true; $('#gcall').classList.remove('mini', 'hideui');
   if (silent) return;
   const kind = x.video ? 'تماس تصویری گروهی' : 'تماس صوتی گروهی', dur = x.t0 ? Math.floor((Date.now() - x.t0) / 1000) : 0;
   logCall({ peer: x.key, dir: x.role === 'host' ? 'out' : 'in', status: x.t0 ? 'done' : x.role === 'host' ? 'noans' : 'cancel', video: x.video, ts: x.t0 || Date.now(), dur });
@@ -855,6 +857,34 @@ function swapVideos() { $('#call').classList.toggle('swap'); }
   const sw = () => $('#call').classList.contains('swap');
   $('#remoteV').addEventListener('click', onTap(() => sw()));
   $('#localV').addEventListener('click', onTap(() => !sw()));
+}
+let uiT = {};
+function uiPoke(root, active) { root.classList.remove('hideui'); clearTimeout(uiT[root.id]); if (active()) uiT[root.id] = setTimeout(() => root.classList.add('hideui'), 4000); }
+async function flipStream(stream, pcs, videoEl) {
+  const cur = stream.getVideoTracks()[0]; if (!cur) return;
+  const was = (cur.getSettings().facingMode || 'user'), want = was === 'environment' ? 'user' : 'environment', en = cur.enabled;
+  cur.stop(); stream.removeTrack(cur);
+  const get = (f) => navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: f }, width: { ideal: 960 }, height: { ideal: 720 } } }).then((x) => x.getVideoTracks()[0]);
+  let nt, face = want; try { nt = await get(want); } catch { try { nt = await get(was); face = was; toast('دوربین دیگری پیدا نشد'); } catch { return toast('دوربین در دسترس نیست'); } }
+  nt.enabled = en; stream.addTrack(nt);
+  for (const pc of pcs) pc.getSenders().forEach((x) => { if (x.track && x.track.kind === 'video') x.replaceTrack(nt); });
+  videoEl.srcObject = stream; videoEl.play().catch(() => {}); videoEl.classList.toggle('rear', (nt.getSettings().facingMode || face) === 'environment');
+}
+async function addToCall() {
+  if (!call || !call.t0) return toast('بعد از برقراری تماس می‌توانی نفر دیگری را اضافه کنی');
+  const items = S.contacts.filter((x) => !x.group && x.name !== call.peer).map((x) => ({ label: titleOf(x.name), fn: () => upgradeCall(x.name) }));
+  items.push({ label: 'نام کاربری دیگر…', fn: async () => { const n = await ask('افزودن به تماس', { input: true, placeholder: 'نام کاربری' }); if (n) upgradeCall(n.toLowerCase()); } });
+  openSheet('چه کسی به تماس اضافه شود؟', items);
+}
+async function upgradeCall(n) {
+  if (!call || n === S.me || n === call.peer) return;
+  try { await getPeer(n); } catch { return toast('کاربر «' + n + '» پیدا نشد'); }
+  const peer = call.peer, video = call.video, gid = uid().replace(/-/g, '').slice(0, 12);
+  const gc = { name: 'g:' + gid, group: true, title: 'تماس گروهی', members: [S.me, peer, n], admin: S.me, last: '', ts: Date.now(), unread: 0 };
+  S.contacts.push(gc); await saveContacts(); broadcastGroup(gc);
+  endCall('', true, false, 'upgrade');
+  await new Promise((r) => setTimeout(r, 900));
+  await startGroupCall(video, gc.name);
 }
 const el = { call: $('#call'), rv: $('#remoteV'), lv: $('#localV'), state: $('#callState'), name: $('#callName') };
 
@@ -897,7 +927,8 @@ function showCall(video, state) {
   $('#cMute').className = ''; $('#cCam').className = ''; $('#cCam').hidden = !video;
 }
 function onConnected() {
-  if (call.t0) return; call.t0 = Date.now(); ring(false); el.call.classList.add('connected'); el.call.classList.remove('calling');
+  if (call.t0) return; uiPoke($('#call'), () => call && call.t0 && call.video);
+  call.t0 = Date.now(); ring(false); el.call.classList.add('connected'); el.call.classList.remove('calling');
   tickTimer = setInterval(() => { const s = Math.floor((Date.now() - call.t0) / 1000); el.state.textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); }, 500);
   if (navigator.wakeLock) navigator.wakeLock.request('screen').then((w) => (wake = w)).catch(() => {});
 }
@@ -943,15 +974,16 @@ async function onSignal(d) {
   if (!call || call.id !== s.id || call.peer !== d.from) return;
   if (s.k === 'answer' && call.pc) await call.pc.setRemoteDescription(s.sdp);
   else if (s.k === 'cand') { if (call.dbg) call.dbg.r++; if (call.pc && call.pc.remoteDescription) await call.pc.addIceCandidate(s.c).catch(() => {}); else call.cand.push(s.c); }
+  else if (s.k === 'bye' && s.why === 'upgrade') { S.upg = { peer: d.from, ts: Date.now() }; endCall('تماس به تماس گروهی تبدیل می‌شود…', false); }
   else if (s.k === 'bye') endCall(s.why === 'busy' ? 'مخاطب در تماس دیگری است' : s.why === 'reject' ? 'تماس رد شد' : 'تماس پایان یافت', false);
 }
-function endCall(msg, notify = true, noAnswer = false) {
+function endCall(msg, notify = true, noAnswer = false, why) {
   const c = call; if (!c) return; call = null;
-  if (notify) sendSignal(c.peer, { k: 'bye', id: c.id, why: c.role === 'callee' && !c.t0 && !c.pc ? 'reject' : 'end' }).catch(() => {});
+  if (notify) sendSignal(c.peer, { k: 'bye', id: c.id, why: why || (c.role === 'callee' && !c.t0 && !c.pc ? 'reject' : 'end') }).catch(() => {});
   ring(false); clearInterval(tickTimer); if (wake) wake.release().catch(() => {}); wake = null;
   try { c.pc && c.pc.close(); } catch {}
   c.stream && c.stream.getTracks().forEach((t) => t.stop());
-  el.rv.srcObject = null; el.lv.srcObject = null; el.call.hidden = true; el.call.classList.remove('connected'); $('#incoming').hidden = true;
+  el.rv.srcObject = null; el.lv.srcObject = null; el.call.hidden = true; el.call.classList.remove('connected', 'mini', 'hideui'); $('#incoming').hidden = true;
   const kind = c.video ? 'تماس تصویری' : 'تماس صوتی';
   const dir = c.role === 'caller' ? 'out' : 'in';
   let log = '';
@@ -1020,6 +1052,19 @@ $('#tabChats').onclick = () => showTab('chats'); $('#tabCalls').onclick = () => 
 $('#btnBack').onclick = () => { document.body.classList.remove('inroom'); S.cur = null; renderContacts(); };
 $('#btnVoice').onclick = () => startCall(false); $('#btnVideo').onclick = () => startCall(true);
 $('#cEnd').onclick = () => endCall('', true);
+$('#cFlip').onclick = () => { if (call && call.video && call.stream) flipStream(call.stream, call.pc ? [call.pc] : [], el.lv); };
+$('#gFlip').onclick = () => { if (g && g.video && g.stream) flipStream(g.stream, Object.values(g.pcs).map((e) => e.pc), g.self.v); };
+$('#cAdd').onclick = addToCall;
+$('#cMin').onclick = () => el.call.classList.add('mini'); $('#gMin').onclick = () => $('#gcall').classList.add('mini');
+$('#callBar').onclick = () => { el.call.classList.remove('mini'); $('#gcall').classList.remove('mini'); };
+$('#call').addEventListener('click', () => uiPoke($('#call'), () => call && call.t0 && call.video));
+$('#gcall').addEventListener('click', () => uiPoke($('#gcall'), () => g && g.t0 && g.video));
+setInterval(() => {
+  const act = call || g, mini = (call && el.call.classList.contains('mini')) || (g && $('#gcall').classList.contains('mini')), b = $('#callBar');
+  b.hidden = !(act && mini); if (b.hidden) return;
+  const t0 = act.t0, sec = t0 ? Math.floor((Date.now() - t0) / 1000) : 0;
+  $('#callBarTxt').textContent = 'تماس با ' + (call ? titleOf(call.peer) : titleOf(g.key)) + ' — ' + (t0 ? String(Math.floor(sec / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0') : 'در حال اتصال…');
+}, 1000);
 $('#inYes').onclick = () => (pendingInv ? joinGroupCall() : acceptCall()); $('#inNo').onclick = () => (pendingInv ? declineInv() : endCall('', true));
 $('#gEnd').onclick = () => endGroupCall('', true);
 $('#gMute').onclick = (e) => { if (!g || !g.stream) return; const t = g.stream.getAudioTracks()[0]; t.enabled = !t.enabled; e.currentTarget.className = t.enabled ? '' : 'off'; };
