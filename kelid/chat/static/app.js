@@ -99,7 +99,7 @@ const dayKey = (ts) => { const d = new Date(ts); return d.getFullYear() + '-' + 
 const dayLabel = (ts) => (dayKey(ts) === dayKey(Date.now()) ? 'امروز' : dayKey(ts) === dayKey(Date.now() - 864e5) ? 'دیروز' : new Date(ts).toLocaleDateString('fa-IR', { weekday: 'long', month: 'long', day: 'numeric' }));
 const fmtWhen = (ts) => (dayKey(ts) === dayKey(Date.now()) ? fmtTime(ts) : dayKey(ts) === dayKey(Date.now() - 864e5) ? 'دیروز' : new Date(ts).toLocaleDateString('fa-IR', { month: 'short', day: 'numeric' }));
 const sameGroup = (a, b) => !!(a && b && !a.sys && !b.sys && a.me === b.me && (a.from || '') === (b.from || '') && b.ts - a.ts < 300000 && dayKey(a.ts) === dayKey(b.ts));
-const sumOf = (m) => (m.f ? (m.f.kind === 'image' ? '📷 عکس' : m.f.kind === 'voice' ? '🎤 پیام صوتی' : '📎 ' + m.f.name) : m.t || '');
+const sumOf = (m) => (m.f ? (m.f.kind === 'image' ? '📷 عکس' : m.f.kind === 'voice' ? '🎤 پیام صوتی' : m.f.kind === 'audio' ? '🎵 ' + m.f.name : m.f.kind === 'video' ? '🎬 ' + m.f.name : '📎 ' + m.f.name) : m.t || '');
 async function kvDel(k) { const db = await idb; return new Promise((res) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').delete(k); t.oncomplete = res; t.onerror = res; }); }
 async function loadChat(name) { if (!S.chats.has(name)) S.chats.set(name, (await kvGet('chat:' + name)) || []); return S.chats.get(name); }
 async function saveContacts() { await kvSet('contacts', S.contacts); renderContacts(); }
@@ -148,6 +148,21 @@ function loadFile(m) {
   })().finally(() => inflight.delete(m.id));
   inflight.set(m.id, p); return p;
 }
+const EXT = {
+  audio: { mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', wav: 'audio/wav', flac: 'audio/flac', weba: 'audio/webm', amr: 'audio/amr', '3ga': 'audio/3gpp', mid: 'audio/midi', midi: 'audio/midi', wma: 'audio/x-ms-wma', aiff: 'audio/aiff', aif: 'audio/aiff', mka: 'audio/x-matroska' },
+  video: { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mkv: 'video/x-matroska', '3gp': 'video/3gpp', '3g2': 'video/3gpp2', avi: 'video/x-msvideo', ogv: 'video/ogg', mpg: 'video/mpeg', mpeg: 'video/mpeg', wmv: 'video/x-ms-wmv', flv: 'video/x-flv', ts: 'video/mp2t' },
+  image: { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', bmp: 'image/bmp', svg: 'image/svg+xml', ico: 'image/x-icon', heic: 'image/heic', heif: 'image/heif', tif: 'image/tiff', tiff: 'image/tiff' },
+};
+function mediaKind(name, mime) {
+  const m = String(mime || '').toLowerCase(), e = String(name || '').toLowerCase().split('.').pop();
+  for (const k of ['image', 'audio', 'video']) if (m.startsWith(k + '/')) return { kind: k, mime: mime };
+  for (const k of ['image', 'audio', 'video']) if (EXT[k][e]) return { kind: k, mime: EXT[k][e] };
+  return { kind: 'file', mime: mime || 'application/octet-stream' };
+}
+async function openExternal(blob, name) {
+  if (window.AndroidApp && AndroidApp.openFile) { try { AndroidApp.openFile(name, blob.type || 'application/octet-stream', toB64(await blob.arrayBuffer())); return; } catch (e) { toast('باز کردن ممکن نشد: ' + e.message); return; } }
+  await saveBlob(blob, name);
+}
 async function saveBlob(blob, name) {
   if (window.AndroidApp && AndroidApp.saveFile) {
     try { AndroidApp.saveFile(name, blob.type || 'application/octet-stream', toB64(await blob.arrayBuffer())); return; } catch (e) { toast('ذخیره ناموفق: ' + e.message); return; }
@@ -156,21 +171,30 @@ async function saveBlob(blob, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 20000);
 }
 function mediaEl(m) {
-  const f = m.f, box = document.createElement('div'); box.className = 'media ' + f.kind;
-  const ph = document.createElement('div'); ph.className = 'ph';
-  ph.textContent = f.kind === 'image' ? '🖼️ در حال بارگیری…' : f.kind === 'voice' ? '🎤 در حال بارگیری…' : '📎 ' + f.name + ' (' + fmtSize(f.size) + ') — برای ذخیره لمس کن';
-  box.append(ph);
-  const fail = () => { ph.textContent = '⚠️ فایل در دسترس نیست (منقضی شده یا حذف شده)'; };
-  if (f.kind === 'file') {
-    ph.style.cursor = 'pointer';
-    ph.onclick = async () => { try { ph.textContent = '… در حال بارگیری'; const b = await loadFile(m); await saveBlob(b, f.name); ph.textContent = '📎 ' + f.name + ' ✓ ذخیره شد'; } catch { fail(); } };
+  const f = m.f, g = f.kind === 'file' ? mediaKind(f.name, f.mime) : { kind: f.kind, mime: f.mime };
+  const k = g.kind, box = document.createElement('div'); box.className = 'media ' + (k === 'file' ? 'file' : k);
+  const ph = document.createElement('div'); ph.className = 'ph'; box.append(ph);
+  const icon = { image: '🖼️', voice: '🎤', audio: '🎵', video: '🎬', file: '📎' }[k];
+  const fail = () => { ph.textContent = '⚠️ فایل در دسترس نیست (منقضی شده یا حذف شده)'; ph.onclick = null; };
+  const unsupported = (b) => { box.textContent = ''; const t = document.createElement('div'); t.className = 'ph'; t.textContent = '⚠️ این قالب (' + (f.name.split('.').pop() || '?') + ') در خود برنامه پخش نمی‌شود'; const bar = document.createElement('div'); bar.className = 'mbar';
+    if (window.AndroidApp && AndroidApp.openFile) { const o = document.createElement('button'); o.textContent = '↗️ باز کردن با برنامه دیگر'; o.onclick = () => openExternal(b, f.name); bar.append(o); }
+    const sv = document.createElement('button'); sv.textContent = '💾 ذخیره'; sv.onclick = () => saveBlob(b, f.name); bar.append(sv); box.append(t, bar); };
+  const player = (b) => {
+    const url = URL.createObjectURL(b.type === g.mime || !g.mime ? b : b.slice(0, b.size, g.mime)); ph.remove();
+    if (k === 'image') { const img = document.createElement('img'); img.onerror = () => unsupported(b); img.src = url; img.onclick = () => openViewer(url, b, f.name); box.append(img); return; }
+    const e = document.createElement(k === 'video' ? 'video' : 'audio'); e.controls = true; e.preload = 'metadata'; if (k === 'video') { e.playsInline = true; e.setAttribute('playsinline', ''); }
+    e.onerror = () => unsupported(b); e.src = url; box.append(e);
+    if (k === 'audio' || k === 'video') { const nm = document.createElement('div'); nm.className = 'mname'; nm.textContent = f.name + ' · ' + fmtSize(f.size); box.append(nm); }
+    if (k === 'video' || (k === 'audio' && f.kind !== 'voice')) { const bar = document.createElement('div'); bar.className = 'mbar'; if (window.AndroidApp && AndroidApp.openFile) { const o = document.createElement('button'); o.textContent = '↗️ باز کردن با برنامه دیگر'; o.onclick = () => openExternal(b, f.name); bar.append(o); } const sv = document.createElement('button'); sv.textContent = '💾 ذخیره'; sv.onclick = () => saveBlob(b, f.name); bar.append(sv); box.append(bar); }
+  };
+  if (k === 'image' || k === 'voice') { ph.textContent = icon + ' در حال بارگیری…'; loadFile(m).then(player).catch(fail); return box; }
+  if (k === 'audio' || k === 'video') {
+    ph.style.cursor = 'pointer'; ph.textContent = icon + ' ' + f.name + ' (' + fmtSize(f.size) + ') — برای ' + (k === 'video' ? 'پخش ویدیو' : 'پخش') + ' لمس کن';
+    ph.onclick = () => { ph.onclick = null; ph.textContent = icon + ' در حال بارگیری…'; loadFile(m).then(player).catch(fail); };
     return box;
   }
-  loadFile(m).then((b) => {
-    const url = URL.createObjectURL(b); ph.remove();
-    if (f.kind === 'image') { const img = document.createElement('img'); img.src = url; img.onclick = () => openViewer(url, b, f.name); box.append(img); }
-    else { const a = document.createElement('audio'); a.controls = true; a.src = url; a.preload = 'metadata'; box.append(a); }
-  }).catch(fail);
+  ph.style.cursor = 'pointer'; ph.textContent = icon + ' ' + f.name + ' (' + fmtSize(f.size) + ') — برای ذخیره لمس کن';
+  ph.onclick = async () => { try { ph.textContent = '… در حال بارگیری'; const b = await loadFile(m); await saveBlob(b, f.name); ph.textContent = icon + ' ' + f.name + ' ✓ ذخیره شد'; } catch { fail(); } };
   return box;
 }
 function openViewer(url, blob, name) {
@@ -299,8 +323,9 @@ async function sendFile(file, opts = {}) {
   const key = opts.key || S.cur; if (!key) return;
   const c = findC(key); if (c && c.left) return toast('از این گروه خارج شده‌اید');
   let blob = file, name = file.name || 'file', mime = file.type || 'application/octet-stream';
-  const kind = opts.kind || (mime.startsWith('image/') ? 'image' : 'file');
-  if (kind === 'image' && mime !== 'image/gif') { try { blob = await shrinkImage(file); mime = 'image/jpeg'; name = name.replace(/\.[^.]+$/, '') + '.jpg'; } catch {} }
+  let kind = opts.kind;
+  if (!kind) { const g = mediaKind(name, mime); kind = g.kind; if (g.kind !== 'file') { mime = g.mime; if (!file.type) blob = new Blob([file], { type: mime }); } }
+  if (kind === 'image' && mime !== 'image/gif' && mime !== 'image/svg+xml') { try { blob = await shrinkImage(file); mime = 'image/jpeg'; name = name.replace(/\.[^.]+$/, '') + '.jpg'; } catch { if (!opts.kind) kind = 'file'; } }
   if (blob.size > 20 * 1048576) return toast('حداکثر حجم فایل ۲۰ مگابایت است');
   const to = recipients(key); if (!to.length) return;
   toast('در حال ارسال…');
@@ -387,6 +412,7 @@ function openSheet(title, items) {
 function msgMenu(m) {
   const key = S.cur, items = [{ emojis: ['👍', '❤️', '😂', '😮', '😢', '🙏'], fn: (e) => react(m, e) }, { label: '↩️ پاسخ', fn: () => setReply(m) }];
   if (m.t) items.push({ label: '📋 کپی متن', fn: () => { (navigator.clipboard ? navigator.clipboard.writeText(m.t) : Promise.reject()).then(() => toast('کپی شد'), () => toast('کپی ممکن نشد')); } });
+  if (m.f && window.AndroidApp && AndroidApp.openFile) items.push({ label: '↗️ باز کردن با برنامه دیگر', fn: async () => { try { await openExternal(await loadFile(m), m.f.name); } catch { toast('فایل در دسترس نیست'); } } });
   if (m.f) items.push({ label: '💾 ذخیره فایل', fn: async () => { try { await saveBlob(await loadFile(m), m.f.name); } catch { toast('فایل در دسترس نیست'); } } });
   items.push({ label: '🗑️ حذف برای من', fn: () => removeMsgs(key, [m.id]) });
   if (m.me) items.push({ label: '🗑️ حذف برای همه', danger: true, fn: async () => {
@@ -396,7 +422,7 @@ function msgMenu(m) {
   openSheet(m.f ? (m.f.kind === 'image' ? 'عکس' : m.f.kind === 'voice' ? 'پیام صوتی' : m.f.name) : 'پیام', items);
 }
 async function exportChat(key) {
-  const arr = await loadChat(key), kinds = { image: 'عکس', voice: 'پیام صوتی', file: 'فایل' };
+  const arr = await loadChat(key), kinds = { image: 'عکس', voice: 'پیام صوتی', file: 'فایل', audio: 'صوت', video: 'ویدیو' };
   const lines = arr.map((m) => `[${new Date(m.ts).toLocaleString('fa-IR')}] ${m.sys ? '—' : m.me ? S.me : m.from || key}: ${m.f ? '[' + kinds[m.f.kind] + ': ' + m.f.name + ']' + (m.t ? ' ' : '') : ''}${m.t || ''}`);
   await saveBlob(new Blob(['\ufeff' + lines.join('\n')], { type: 'text/plain;charset=utf-8' }), 'chat-' + titleOf(key).replace(/[^\w.-]+/g, '_') + '.txt');
 }
@@ -573,11 +599,11 @@ async function onMsg(d) {
   const m = { id: String(body.id || logical(d.id)).slice(0, 64), me: false, t: String(body.t || ''), ts: Math.round(d.ts * 1000) || Date.now(), from: d.from };
   if (body.r && typeof body.r === 'object') m.r = { id: String(body.r.id || '').slice(0, 64), who: String(body.r.who || '').slice(0, 30), t: String(body.r.t || '').slice(0, 100) };
   const f = body.f;
-  if (f && typeof f === 'object') m.f = { fid: String(f.fid || ''), key: String(f.key || ''), name: String(f.name || 'file').slice(0, 120), mime: String(f.mime || ''), size: +f.size || 0, kind: ['image', 'voice', 'file'].includes(f.kind) ? f.kind : 'file', dur: +f.dur || 0 };
+  if (f && typeof f === 'object') m.f = { fid: String(f.fid || ''), key: String(f.key || ''), name: String(f.name || 'file').slice(0, 120), mime: String(f.mime || ''), size: +f.size || 0, kind: ['image', 'voice', 'file', 'audio', 'video'].includes(f.kind) ? f.kind : 'file', dur: +f.dur || 0 };
   const fresh = await pushMsg(key, m);
   wsSend({ type: 'ack', id: d.id });
   if (!fresh) return;
-  if (m.f && m.f.kind !== 'file') loadFile(m).catch(() => {});
+  if (m.f && ['image', 'voice'].includes(m.f.kind)) loadFile(m).catch(() => {});
   if (document.visibilityState !== 'visible') notify(titleOf(key), { body: 'پیام جدید 🔒', tag: 'msg-' + key });
   else if (S.cur === key) markRead(key);
 }
