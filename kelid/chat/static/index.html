@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b141a">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<title>پیام‌رسان خصوصی</title>
+<link rel="stylesheet" href="/style.css?v=7">
+</head>
+<body>
+
+<!-- ورود / ثبت‌نام -->
+<section id="auth">
+  <form id="authForm" autocomplete="on">
+    <h1>🔒 پیام‌رسان خصوصی</h1>
+    <p class="sub">چت، تماس صوتی و تصویری با رمزنگاری سرتاسری</p>
+    <div class="tabs"><button type="button" id="tabLogin" class="on">ورود</button><button type="button" id="tabReg">ثبت‌نام</button></div>
+    <input id="fUser" placeholder="نام کاربری (انگلیسی)" autocomplete="username" autocapitalize="none" required>
+    <input id="fPass" type="password" placeholder="رمز عبور (حداقل ۸ کاراکتر)" autocomplete="current-password" required>
+    <input id="fInvite" placeholder="کد دعوت" autocapitalize="none" hidden>
+    <button class="primary" id="fGo">ورود</button>
+    <p id="authErr" class="err"></p>
+  </form>
+</section>
+
+<!-- برنامه -->
+<div id="app" hidden>
+  <aside id="side">
+    <header>
+      <div class="me"><span id="meName"></span><small>🔒 رمزنگاری سرتاسری</small></div>
+      <button id="btnLogout" title="خروج">خروج</button>
+    </header>
+    <button id="btnNotif" hidden style="margin:10px 10px 0;background:#f5c518;color:#000;font-weight:700">🔔 فعال‌سازی اعلان تماس و پیام</button>
+    <button id="btnTest" style="margin:10px 10px 0;background:#2a3942">🧪 آزمایش اعلان</button>
+    <form id="addForm"><input id="addName" placeholder="افزودن مخاطب با نام کاربری…" autocapitalize="none"><button>+</button></form>
+    <ul id="contacts"></ul>
+  </aside>
+
+  <main id="chat">
+    <div id="empty">یک مخاطب را انتخاب کنید یا با نام کاربری اضافه کنید</div>
+    <section id="room" hidden>
+      <header>
+        <button id="btnBack" class="icon">›</button>
+        <div class="title"><b id="peerName"></b><small id="peerStat"></small></div>
+        <button id="btnVerify" class="icon" title="تأیید امنیتی">🛡️</button>
+        <button id="btnVoice" class="icon" title="تماس صوتی">📞</button>
+        <button id="btnVideo" class="icon" title="تماس تصویری">🎥</button>
+      </header>
+      <div id="keyWarn" hidden>⚠️ کلید امنیتی این مخاطب تغییر کرده است (شاید دستگاه جدید). با او تأیید کنید و سپس <button id="btnAccept">پذیرفتن کلید جدید</button></div>
+      <div id="msgs"></div>
+      <form id="sendForm"><textarea id="msgIn" rows="1" placeholder="پیام…"></textarea><button class="primary">ارسال</button></form>
+    </section>
+  </main>
+</div>
+
+<!-- تماس -->
+<div id="call" hidden>
+  <video id="remoteV" autoplay playsinline></video>
+  <video id="localV" autoplay playsinline muted></video>
+  <div id="callInfo"><div id="callAvatar">👤</div><h2 id="callName"></h2><p id="callState"></p></div>
+  <div id="callBtns">
+    <button id="cMute" title="میکروفون">🎤</button>
+    <button id="cCam" title="دوربین">📷</button>
+    <button id="cEnd" class="danger" title="قطع">📵</button>
+  </div>
+</div>
+<div id="incoming" hidden>
+  <div class="box"><div id="inAvatar">👤</div><h2 id="inName"></h2><p id="inKind"></p>
+    <div><button id="inNo" class="danger">رد</button><button id="inYes" class="ok">پاسخ</button></div></div>
+</div>
+
+<!-- تأیید امنیتی -->
+<div id="modal" hidden><div class="box">
+  <h3>شماره امنیتی</h3>
+  <p>این عدد را با مخاطبتان از راه دیگری (حضوری یا تلفن) مقایسه کنید. اگر یکی بود، هیچ‌کس وسط ارتباط شما نیست.</p>
+  <div id="safety"></div>
+  <button id="modalClose" class="primary">بستن</button>
+</div></div>
+
+<div id="toast" hidden></div>
+<script src="/app.js?v=7"></script>
+</body>
+</html>

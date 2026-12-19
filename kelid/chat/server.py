@@ -1,0 +1,669 @@
+"""Private chat + call-signaling server (standard library only, runs inside the Kelid phone app).
+
+The server never sees plaintext: messages and call signaling arrive already end-to-end encrypted
+by the browsers (ECDH P-256 + AES-GCM). Audio/video flows peer-to-peer over WebRTC.
+Storage: SQLite. HTTP + WebSocket are implemented here on asyncio because the phone's Python has no aiohttp.
+"""
+import asyncio
+import base64
+import hashlib
+import hmac
+import json
+import mimetypes
+import os
+import re
+import secrets
+import sqlite3
+import struct
+import time
+import urllib.error
+import urllib.request
+from collections import defaultdict, deque
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlsplit
+
+from . import webpush
+
+BASE = Path(__file__).parent
+STATIC = BASE / "static"
+HOME = Path(os.environ.get("HOME") or BASE)
+DB_PATH = os.environ.get("CHAT_DB", str(HOME / "chat.db"))
+PORT = int(os.environ.get("PORT", "8766"))
+HOST = os.environ.get("HOST", "127.0.0.1")  # the Cloudflare tunnel connects locally; never expose directly
+INVITE = os.environ.get("INVITE_CODE") or secrets.token_urlsafe(6)
+INVITE_IS_RANDOM = not os.environ.get("INVITE_CODE")
+SESSION_DAYS = 90
+MAX_PAYLOAD = 20000  # chars of base64 ciphertext per message/signal
+MAX_BODY = 200_000
+USERNAME_RE = re.compile(r"^[a-z0-9_]{3,20}$")
+GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+
+CF_TURN_KEY_ID = os.environ.get("CF_TURN_KEY_ID", "")
+CF_TURN_API_TOKEN = os.environ.get("CF_TURN_API_TOKEN", "")
+TURN_URLS = [u for u in os.environ.get("TURN_URLS", "").split(",") if u]
+TURN_USER = os.environ.get("TURN_USER", "")
+TURN_CRED = os.environ.get("TURN_CRED", "")
+
+VAPID_FILE = os.environ.get("VAPID_FILE", str(Path(DB_PATH).with_name("vapid_private.hex")))
+VAPID_SUB = os.environ.get("VAPID_SUB", "mailto:admin@casadekebab.com")
+VAPID_PRIV = 0
+VAPID_PUBB = b""
+VAPID_PUB = ""
+CALL_TTL = 45  # seconds an unanswered offer is held for an offline callee
+
+db = None
+conns: dict = defaultdict(set)  # username -> live WebSocket objects
+held: dict = {}  # callee -> unanswered call offer (ciphertext only) waiting for them to come online
+attempts: dict = defaultdict(deque)
+
+
+def open_db(path=None):
+    global db
+    db = sqlite3.connect(path or DB_PATH, check_same_thread=False)
+    db.executescript(
+        """
+PRAGMA journal_mode=WAL;
+CREATE TABLE IF NOT EXISTS users(
+  username TEXT PRIMARY KEY, salt BLOB, hash BLOB, pubkey TEXT, created REAL);
+CREATE TABLE IF NOT EXISTS sessions(
+  token TEXT PRIMARY KEY, username TEXT, created REAL);
+CREATE TABLE IF NOT EXISTS pending(
+  id TEXT PRIMARY KEY, to_user TEXT, from_user TEXT, payload TEXT, ts REAL);
+CREATE INDEX IF NOT EXISTS pending_to ON pending(to_user, ts);
+CREATE TABLE IF NOT EXISTS push(
+  endpoint TEXT PRIMARY KEY, username TEXT, sub TEXT, created REAL);
+CREATE INDEX IF NOT EXISTS push_user ON push(username);
+"""
+    )
+    db.commit()
+
+
+def init_vapid():
+    global VAPID_PRIV, VAPID_PUBB, VAPID_PUB
+    VAPID_PRIV, VAPID_PUBB = webpush.load_or_create_key(VAPID_FILE)
+    VAPID_PUB = webpush.b64u(VAPID_PUBB)
+
+
+# ---------------------------------------------------------------- minimal HTTP layer
+class Request:
+    def __init__(self, method, path, query, headers, body, ip):
+        self.method, self.path, self.query, self.headers, self.body, self.ip = method, path, query, headers, body, ip
+
+    def json(self):
+        try:
+            d = json.loads(self.body.decode("utf-8") or "{}")
+        except Exception:
+            raise HttpError(400, "bad json")
+        if not isinstance(d, dict):
+            raise HttpError(400, "bad json")
+        return d
+
+    def bearer(self):
+        h = self.headers.get("authorization", "")
+        return h[7:] if h.startswith("Bearer ") else None
+
+
+class HttpError(Exception):
+    def __init__(self, status, msg=""):
+        self.status, self.msg = status, msg
+
+
+STATUS = {101: "Switching Protocols", 200: "OK", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden",
+          404: "Not Found", 405: "Method Not Allowed", 409: "Conflict", 413: "Payload Too Large",
+          429: "Too Many Requests", 500: "Internal Server Error"}
+
+
+def response(status, body=b"", ctype="text/plain; charset=utf-8", extra=None):
+    if isinstance(body, str):
+        body = body.encode("utf-8")
+    h = {
+        "Content-Type": ctype,
+        "Content-Length": str(len(body)),
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+        "Permissions-Policy": "camera=(self), microphone=(self)",
+    }
+    h.update(extra or {})
+    head = f"HTTP/1.1 {status} {STATUS.get(status, 'OK')}\r\n" + "".join(f"{k}: {v}\r\n" for k, v in h.items()) + "\r\n"
+    return head.encode("latin-1") + body
+
+
+def jresp(obj, status=200):
+    return response(status, json.dumps(obj, ensure_ascii=False), "application/json; charset=utf-8", {"Cache-Control": "no-store"})
+
+
+def err(msg, status=400):
+    return jresp({"error": msg}, status)
+
+
+def static_response(path):
+    rel = unquote(path).lstrip("/") or "index.html"
+    f = (STATIC / rel).resolve()
+    if STATIC.resolve() not in f.parents or not f.is_file():
+        return response(404, "not found")
+    ctype = mimetypes.guess_type(str(f))[0] or "application/octet-stream"
+    if ctype.startswith("text/") or ctype in ("application/javascript", "application/json"):
+        ctype += "; charset=utf-8"
+    return response(200, f.read_bytes(), ctype, {"Cache-Control": "no-cache"})  # revalidate so updates reach phones at once
+
+
+def limited(ip, limit=10, window=300):
+    now = time.time()
+    q = attempts[ip]
+    while q and q[0] < now - window:
+        q.popleft()
+    if len(q) >= limit:
+        return True
+    q.append(now)
+    return False
+
+
+def hash_pw(password, salt):
+    return hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 200_000)
+
+
+def user_from_token(token):
+    if not token:
+        return None
+    row = db.execute("SELECT username, created FROM sessions WHERE token=?", (token,)).fetchone()
+    if not row or row[1] < time.time() - SESSION_DAYS * 86400:
+        return None
+    return row[0]
+
+
+def valid_pubkey(s):
+    if not isinstance(s, str) or len(s) > 1000:
+        return False
+    try:
+        j = json.loads(s)
+    except Exception:
+        return False
+    return isinstance(j, dict) and j.get("kty") == "EC" and j.get("crv") == "P-256" and "x" in j and "y" in j
+
+
+def new_session(username):
+    token = secrets.token_urlsafe(32)
+    db.execute("INSERT INTO sessions VALUES(?,?,?)", (token, username, time.time()))
+    db.commit()
+    return token
+
+
+# ---------------------------------------------------------------- REST handlers
+async def h_register(req):
+    if limited(req.ip):
+        return err("تعداد تلاش زیاد است؛ چند دقیقه بعد دوباره امتحان کنید", 429)
+    d = req.json()
+    username = str(d.get("username", "")).strip().lower()
+    password = str(d.get("password", ""))
+    if not hmac.compare_digest(str(d.get("invite", "")).encode(), INVITE.encode()):
+        return err("کد دعوت اشتباه است", 403)
+    if not USERNAME_RE.match(username):
+        return err("نام کاربری: ۳ تا ۲۰ حرف انگلیسی کوچک، عدد یا _")
+    if len(password) < 8:
+        return err("رمز عبور حداقل ۸ کاراکتر باشد")
+    if not valid_pubkey(d.get("pubkey")):
+        return err("کلید نامعتبر")
+    if db.execute("SELECT 1 FROM users WHERE username=?", (username,)).fetchone():
+        return err("این نام کاربری گرفته شده", 409)
+    salt = secrets.token_bytes(16)
+    h = await asyncio.get_running_loop().run_in_executor(None, hash_pw, password, salt)
+    db.execute("INSERT INTO users VALUES(?,?,?,?,?)", (username, salt, h, d["pubkey"], time.time()))
+    db.commit()
+    return jresp({"token": new_session(username), "username": username})
+
+
+async def h_login(req):
+    if limited(req.ip):
+        return err("تعداد تلاش زیاد است؛ چند دقیقه بعد دوباره امتحان کنید", 429)
+    d = req.json()
+    username = str(d.get("username", "")).strip().lower()
+    row = db.execute("SELECT salt, hash, pubkey FROM users WHERE username=?", (username,)).fetchone()
+    h = await asyncio.get_running_loop().run_in_executor(
+        None, hash_pw, str(d.get("password", "")), row[0] if row else b"x" * 16)
+    if not row or not hmac.compare_digest(h, row[1]):
+        return err("نام کاربری یا رمز اشتباه است", 401)
+    if valid_pubkey(d.get("pubkey")) and d["pubkey"] != row[2]:
+        db.execute("UPDATE users SET pubkey=? WHERE username=?", (d["pubkey"], username))
+        db.commit()
+    return jresp({"token": new_session(username), "username": username})
+
+
+async def h_me(req):
+    u = user_from_token(req.bearer())
+    return jresp({"username": u}) if u else err("unauthorized", 401)
+
+
+async def h_user(req):
+    if not user_from_token(req.bearer()):
+        return err("unauthorized", 401)
+    name = unquote(req.path[len("/api/user/"):]).lower()
+    row = db.execute("SELECT pubkey FROM users WHERE username=?", (name,)).fetchone()
+    if not row:
+        return err("کاربری با این نام پیدا نشد", 404)
+    return jresp({"username": name, "pubkey": row[0]})
+
+
+_ice_cache = {"t": 0, "v": None}
+
+
+def _fetch_turn():
+    r = urllib.request.Request(
+        f"https://rtc.live.cloudflare.com/v1/turn/keys/{CF_TURN_KEY_ID}/credentials/generate-ice-servers",
+        data=json.dumps({"ttl": 86400}).encode(), method="POST",
+        headers={"Authorization": f"Bearer {CF_TURN_API_TOKEN}", "Content-Type": "application/json"})
+    with urllib.request.urlopen(r, timeout=8) as resp:
+        return json.loads(resp.read().decode())
+
+
+async def h_ice(req):
+    if not user_from_token(req.bearer()):
+        return err("unauthorized", 401)
+    servers = [{"urls": ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"]}]
+    if TURN_URLS:
+        servers.append({"urls": TURN_URLS, "username": TURN_USER, "credential": TURN_CRED})
+    elif CF_TURN_KEY_ID and CF_TURN_API_TOKEN:
+        if time.time() - _ice_cache["t"] > 1800 or not _ice_cache["v"]:
+            try:
+                j = await asyncio.get_running_loop().run_in_executor(None, _fetch_turn)
+                got = j.get("iceServers", [])
+                if isinstance(got, dict):
+                    got = [got]
+                _ice_cache.update(t=time.time(), v=got)
+            except Exception as e:  # keep working with STUN only
+                print("[chat] TURN fetch failed:", e, flush=True)
+                _ice_cache.update(t=time.time() - 1500, v=[])
+        servers += _ice_cache["v"] or []
+    return jresp({"iceServers": servers})
+
+
+def has_push(user):
+    return db.execute("SELECT 1 FROM push WHERE username=? LIMIT 1", (user,)).fetchone() is not None
+
+
+async def push_user(user, payload, ttl=60, urgent=False):
+    """Push carries only metadata (type + sender name), never message content."""
+    loop = asyncio.get_running_loop()
+    for ep, sub in db.execute("SELECT endpoint, sub FROM push WHERE username=?", (user,)).fetchall():
+        try:
+            code = await loop.run_in_executor(
+                None, lambda sub=sub: webpush.send(json.loads(sub), payload, VAPID_PRIV, VAPID_PUBB, VAPID_SUB, ttl, urgent))
+            print(f"[push] {user} <- {payload.get('t')} from {payload.get('from')}: HTTP {code}", flush=True)
+        except urllib.error.HTTPError as e:
+            body = ""
+            try:
+                body = e.read().decode("utf-8", "replace")[:200]
+            except Exception:
+                pass
+            print(f"[push] {user} <- {payload.get('t')}: FAILED HTTP {e.code} {body}", flush=True)
+            if e.code in (404, 410):
+                db.execute("DELETE FROM push WHERE endpoint=?", (ep,))
+                db.commit()
+                print(f"[push] subscription of {user} removed (expired/unregistered, HTTP {e.code})", flush=True)
+        except Exception as e:
+            print(f"[push] {user}: ERROR {type(e).__name__}: {e}", flush=True)
+
+
+async def h_push_key(req):
+    if not user_from_token(req.bearer()):
+        return err("unauthorized", 401)
+    return jresp({"key": VAPID_PUB})
+
+
+async def h_push_subscribe(req):
+    u = user_from_token(req.bearer())
+    if not u:
+        return err("unauthorized", 401)
+    sub = req.json().get("subscription") or {}
+    ep = str(sub.get("endpoint", ""))
+    keys = sub.get("keys")
+    if not ep.startswith("https://") or len(ep) > 1000 or not isinstance(keys, dict) or not keys.get("p256dh") or not keys.get("auth"):
+        return err("invalid subscription")
+    db.execute("INSERT OR REPLACE INTO push VALUES(?,?,?,?)", (ep, u, json.dumps(sub), time.time()))
+    db.commit()
+    return jresp({"ok": True})
+
+
+async def h_push_test(req):
+    """Sends a test push to the caller's own devices after 10 s (so the app can be closed first)."""
+    u = user_from_token(req.bearer())
+    if not u:
+        return err("unauthorized", 401)
+
+    async def later():
+        await asyncio.sleep(10)
+        await push_user(u, {"t": "call", "from": "آزمایش"}, ttl=60, urgent=True)
+
+    asyncio.create_task(later())
+    return jresp({"ok": True})
+
+
+async def h_push_unsubscribe(req):
+    u = user_from_token(req.bearer())
+    if not u:
+        return err("unauthorized", 401)
+    d = req.json()
+    db.execute("DELETE FROM push WHERE endpoint=? AND username=?", (str(d.get("endpoint", "")), u))
+    db.commit()
+    return jresp({"ok": True})
+
+
+async def h_assetlinks(req):
+    f = HOME / "assetlinks.json"
+    if not f.exists():
+        return response(404, "not found")
+    return response(200, f.read_bytes(), "application/json")
+
+
+ROUTES = {
+    ("POST", "/api/register"): h_register,
+    ("POST", "/api/login"): h_login,
+    ("GET", "/api/me"): h_me,
+    ("GET", "/api/ice"): h_ice,
+    ("GET", "/api/push/key"): h_push_key,
+    ("POST", "/api/push/subscribe"): h_push_subscribe,
+    ("POST", "/api/push/unsubscribe"): h_push_unsubscribe,
+    ("POST", "/api/push/test"): h_push_test,
+    ("GET", "/.well-known/assetlinks.json"): h_assetlinks,
+}
+
+
+# ---------------------------------------------------------------- WebSocket
+class WS:
+    def __init__(self, reader, writer):
+        self.reader, self.writer = reader, writer
+        self.lock = asyncio.Lock()
+        self.closed = False
+
+    async def _send(self, opcode, payload=b""):
+        if self.closed:
+            raise ConnectionResetError("closed")
+        n = len(payload)
+        head = bytes([0x80 | opcode])
+        if n < 126:
+            head += bytes([n])
+        elif n < 65536:
+            head += b"\x7e" + struct.pack(">H", n)
+        else:
+            head += b"\x7f" + struct.pack(">Q", n)
+        async with self.lock:
+            self.writer.write(head + payload)
+            await self.writer.drain()
+
+    async def send_json(self, obj):
+        await self._send(1, json.dumps(obj, ensure_ascii=False).encode("utf-8"))
+
+    async def close(self):
+        if not self.closed:
+            try:
+                await self._send(8, struct.pack(">H", 1000))
+            except Exception:
+                pass
+            self.closed = True
+            try:
+                self.writer.close()
+            except Exception:
+                pass
+
+    async def recv(self, timeout=70):
+        """Returns text of the next text message, or None when the peer closed. Answers pings itself."""
+        buf, opcode0 = b"", 0
+        while True:
+            h = await asyncio.wait_for(self.reader.readexactly(2), timeout)
+            fin, op, masked, n = h[0] & 0x80, h[0] & 0x0F, h[1] & 0x80, h[1] & 0x7F
+            if n == 126:
+                n = struct.unpack(">H", await self.reader.readexactly(2))[0]
+            elif n == 127:
+                n = struct.unpack(">Q", await self.reader.readexactly(8))[0]
+            if n > 100_000:
+                await self.close()
+                return None
+            mask = await self.reader.readexactly(4) if masked else b""
+            data = await self.reader.readexactly(n) if n else b""
+            if masked and n:
+                m = (mask * (n // 4 + 1))[:n]
+                data = (int.from_bytes(data, "big") ^ int.from_bytes(m, "big")).to_bytes(n, "big")
+            if op == 8:
+                await self.close()
+                return None
+            if op == 9:
+                await self._send(10, data)
+                continue
+            if op == 10:
+                continue
+            if op in (1, 2):
+                opcode0 = op
+                buf = data
+            elif op == 0:
+                buf += data
+            if fin:
+                return buf.decode("utf-8", "replace") if opcode0 == 1 else ""
+
+
+async def send_to(user, obj):
+    ok = False
+    for w in list(conns.get(user, ())):
+        try:
+            await w.send_json(obj)
+            ok = True
+        except Exception:
+            conns[user].discard(w)
+    return ok
+
+
+async def ws_session(reader, writer, req):
+    key = req.headers.get("sec-websocket-key", "")
+    accept = base64.b64encode(hashlib.sha1(key.encode() + GUID).digest()).decode()
+    writer.write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                  f"Sec-WebSocket-Accept: {accept}\r\n\r\n").encode())
+    await writer.drain()
+    ws = WS(reader, writer)
+    user = None
+
+    async def pinger():
+        while not ws.closed:
+            await asyncio.sleep(25)
+            try:
+                await ws._send(9, b"")
+            except Exception:
+                return
+
+    ptask = asyncio.create_task(pinger())
+    try:
+        first = await ws.recv(10)
+        if first is None:
+            return
+        try:
+            d = json.loads(first)
+        except Exception:
+            d = {}
+        user = user_from_token(d.get("token")) if d.get("type") == "auth" else None
+        if not user:
+            await ws.send_json({"type": "auth_failed"})
+            await ws.close()
+            return
+        conns[user].add(ws)
+        await ws.send_json({"type": "ready"})
+        rows = db.execute("SELECT id, from_user, payload, ts FROM pending WHERE to_user=? ORDER BY ts", (user,)).fetchall()
+        for i, frm, payload, ts in rows:
+            await ws.send_json({"type": "msg", "id": i, "from": frm, "ts": ts, **json.loads(payload)})
+        h = held.get(user)
+        if h and time.time() - h["ts"] < CALL_TTL:  # caller is still ringing
+            await ws.send_json({"type": "signal", "from": h["from"], "iv": h["iv"], "ct": h["ct"]})
+            for c in h["cands"]:
+                await ws.send_json({"type": "signal", "from": h["from"], **c})
+
+        while True:
+            text = await ws.recv()
+            if text is None:
+                break
+            try:
+                d = json.loads(text)
+            except Exception:
+                continue
+            if not isinstance(d, dict):
+                continue
+            t = d.get("type")
+            to = str(d.get("to", "")).lower()
+            ct, iv = d.get("ct"), d.get("iv")
+            if t in ("msg", "signal"):
+                if not (isinstance(ct, str) and isinstance(iv, str) and len(ct) < MAX_PAYLOAD and len(iv) < 64):
+                    continue
+                if not db.execute("SELECT 1 FROM users WHERE username=?", (to,)).fetchone():
+                    await ws.send_json({"type": "no_such_user", "to": to})
+                    continue
+            if t == "msg":
+                mid = str(d.get("id", ""))[:64]
+                if not mid:
+                    continue
+                db.execute("INSERT OR IGNORE INTO pending VALUES(?,?,?,?,?)",
+                           (mid, to, user, json.dumps({"ct": ct, "iv": iv}), time.time()))
+                db.commit()
+                await ws.send_json({"type": "sent", "id": mid})
+                if not await send_to(to, {"type": "msg", "id": mid, "from": user, "ts": time.time(), "ct": ct, "iv": iv}):
+                    asyncio.create_task(push_user(to, {"t": "msg", "from": user}, ttl=86400))
+            elif t == "ack":
+                mid = str(d.get("id", ""))
+                row = db.execute("SELECT from_user FROM pending WHERE id=? AND to_user=?", (mid, user)).fetchone()
+                if row:
+                    db.execute("DELETE FROM pending WHERE id=?", (mid,))
+                    db.commit()
+                    await send_to(row[0], {"type": "delivered", "id": mid, "from": user})
+            elif t == "signal":
+                kind = d.get("kind")
+                delivered = await send_to(to, {"type": "signal", "from": user, "ct": ct, "iv": iv})
+                if kind in ("answer", "bye"):  # callee replied / either side hung up: stop holding the offer
+                    for callee in (user, to):
+                        if held.get(callee, {}).get("from") in (user, to):
+                            held.pop(callee, None)
+                elif kind == "offer":
+                    # keep the offer for CALL_TTL seconds and wake the callee's phone
+                    held[to] = {"from": user, "iv": iv, "ct": ct, "ts": time.time(), "cands": []}
+                    if has_push(to):
+                        asyncio.create_task(push_user(to, {"t": "call", "from": user}, ttl=CALL_TTL, urgent=True))
+                        if not delivered:
+                            await ws.send_json({"type": "ringing", "to": to})
+                    elif not delivered:
+                        held.pop(to, None)
+                        print(f"[call] {user} -> {to}: callee offline and has no push subscription", flush=True)
+                        await ws.send_json({"type": "unavailable", "to": to})
+                elif kind == "cand":
+                    h = held.get(to)
+                    if h and h["from"] == user and len(h["cands"]) < 60:
+                        h["cands"].append({"iv": iv, "ct": ct})
+    except (asyncio.TimeoutError, asyncio.IncompleteReadError, ConnectionError, OSError):
+        pass
+    finally:
+        ptask.cancel()
+        if user:
+            conns[user].discard(ws)
+        ws.closed = True
+        try:
+            writer.close()
+        except Exception:
+            pass
+
+
+# ---------------------------------------------------------------- connection loop
+async def read_request(reader, writer):
+    line = await asyncio.wait_for(reader.readline(), 30)
+    if not line:
+        return None
+    try:
+        method, target, _ = line.decode("latin-1").split(" ", 2)
+    except ValueError:
+        raise HttpError(400, "bad request")
+    headers, total = {}, 0
+    while True:
+        l = await asyncio.wait_for(reader.readline(), 15)
+        total += len(l)
+        if total > 16384:
+            raise HttpError(413, "headers too large")
+        if l in (b"\r\n", b"\n", b""):
+            break
+        k, _, v = l.decode("latin-1").partition(":")
+        headers[k.strip().lower()] = v.strip()
+    n = int(headers.get("content-length", "0") or 0)
+    if n > MAX_BODY:
+        raise HttpError(413, "body too large")
+    body = await asyncio.wait_for(reader.readexactly(n), 30) if n else b""
+    u = urlsplit(target)
+    peer = writer.get_extra_info("peername")
+    ip = headers.get("cf-connecting-ip") or (peer[0] if peer else "?")
+    return Request(method.upper(), u.path, parse_qs(u.query), headers, body, ip)
+
+
+async def handle(reader, writer):
+    try:
+        while True:
+            try:
+                req = await read_request(reader, writer)
+            except HttpError as e:
+                writer.write(response(e.status, e.msg))
+                await writer.drain()
+                return
+            if req is None:
+                return
+            if req.path == "/ws" and "websocket" in req.headers.get("upgrade", "").lower():
+                await ws_session(reader, writer, req)
+                return
+            try:
+                if req.path == "/healthz":
+                    out = response(200, "ok")
+                elif req.path.startswith("/api/user/") and req.method == "GET":
+                    out = await h_user(req)
+                elif (req.method, req.path) in ROUTES:
+                    out = await ROUTES[(req.method, req.path)](req)
+                elif req.method == "GET" and not req.path.startswith("/api"):
+                    out = static_response(req.path)
+                else:
+                    out = response(404, "not found")
+            except HttpError as e:
+                out = err(e.msg or "error", e.status)
+            except Exception as e:  # never kill the connection loop on a handler bug
+                print(f"[chat] handler error {req.method} {req.path}: {type(e).__name__}: {e}", flush=True)
+                out = err("server error", 500)
+            writer.write(out)
+            await writer.drain()
+            if req.headers.get("connection", "").lower() == "close":
+                return
+    except (asyncio.TimeoutError, asyncio.IncompleteReadError, ConnectionError, OSError):
+        pass
+    finally:
+        try:
+            writer.close()
+        except Exception:
+            pass
+
+
+async def cleanup_loop():
+    while True:
+        await asyncio.sleep(3600)
+        db.execute("DELETE FROM sessions WHERE created<?", (time.time() - SESSION_DAYS * 86400,))
+        for k in [k for k, h in held.items() if time.time() - h["ts"] > CALL_TTL]:
+            held.pop(k, None)
+        db.execute("DELETE FROM pending WHERE ts<?", (time.time() - 30 * 86400,))  # undelivered > 30 days
+        db.commit()
+
+
+async def serve(host=HOST, port=PORT):
+    server = await asyncio.start_server(handle, host, port, limit=2 ** 20)
+    asyncio.create_task(cleanup_loop())
+    async with server:
+        await server.serve_forever()
+
+
+def main():
+    open_db()
+    init_vapid()
+    print(f"[chat] Private chat on http://{HOST}:{PORT}", flush=True)
+    print(f"[chat] Push notifications: ON (own Web Push implementation)", flush=True)
+    print(f"[chat] Invite code for sign-up: {INVITE}" + ("  (random; set INVITE_CODE to keep it fixed)" if INVITE_IS_RANDOM else ""), flush=True)
+    print(f"[chat] TURN: {'configured' if (TURN_URLS or CF_TURN_KEY_ID) else 'not set (STUN only)'}", flush=True)
+    try:
+        asyncio.run(serve())
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,33 @@
+// فقط پوسته برنامه کش می‌شود؛ هیچ داده‌ی API یا پیامی کش نمی‌شود.
+const V = 'pc-v3', SHELL = ['/', '/app.js', '/style.css', '/manifest.json', '/icon-192.png'];
+self.addEventListener('install', (e) => { e.waitUntil(caches.open(V).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
+self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== V).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
+self.addEventListener('fetch', (e) => {
+  const u = new URL(e.request.url);
+  if (e.request.method !== 'GET' || u.pathname.startsWith('/api') || u.pathname === '/ws') return;
+  e.respondWith(fetch(e.request).then((r) => { const cp = r.clone(); caches.open(V).then((c) => c.put(e.request, cp)); return r; }).catch(() => caches.match(e.request)));
+});
+
+// Push: فقط نوع (تماس/پیام) و نام فرستنده می‌آید؛ متن پیام هرگز در Push نیست.
+self.addEventListener('push', (e) => {
+  let d = {}; try { d = e.data.json(); } catch {}
+  e.waitUntil((async () => {
+    const wins = await clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (wins.some((w) => w.visibilityState === 'visible')) return; // اپ باز است و خودش نشان می‌دهد
+    const call = d.t === 'call';
+    await self.registration.showNotification(d.from || 'پیام‌رسان', {
+      body: call ? 'تماس ورودی 📞 — برای پاسخ لمس کن' : 'پیام جدید 🔒',
+      tag: call ? 'call' : 'msg-' + d.from, renotify: true, requireInteraction: call,
+      vibrate: call ? [400, 200, 400, 200, 400, 200, 400] : [150],
+      icon: '/icon-192.png', badge: '/icon-192.png', data: { from: d.from, t: d.t },
+    });
+  })());
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil((async () => {
+    const wins = await clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (wins.length) return wins[0].focus();
+    return clients.openWindow('/');
+  })());
+});

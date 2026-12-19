@@ -29,7 +29,7 @@ import java.nio.charset.StandardCharsets;
 
 /** Settings and status screen for the in-app Kelid server (second launcher icon: «کلید (سرور)»). */
 public class KelidActivity extends Activity {
-    private EditText hf, dataset, pw, tgtoken, cftoken, users;
+    private EditText hf, dataset, pw, tgtoken, cftoken, users, chatInvite;
     private TextView status, upd;
     private Button updBtn;
     private volatile int newCode = 0;
@@ -109,6 +109,7 @@ public class KelidActivity extends Activity {
         users.setSingleLine(false);
         users.setMinLines(2);
         users.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        chatInvite = field(root, "کد دعوت ثبت‌نام در چت خصوصی (chat.casadekebab.com)", p.getString("chat_invite", "13600101"), false);
         tgtoken = field(root, "توکن ربات تلگرام از BotFather (اختیاری؛ اگر پر باشد، جای توکن داخل داده‌ها را می‌گیرد)", p.getString("tg_token", ""), true);
 
         button(root, "ذخیره و روشن کردن", v -> {
@@ -117,7 +118,7 @@ public class KelidActivity extends Activity {
                 Toast.makeText(this, "توکن، نام دیتاست (مثل Kelid/kelid-data) و رمز ۶ نویسه‌ای لازم است", Toast.LENGTH_LONG).show();
                 return;
             }
-            p.edit().putString("hf_token", t).putString("hf_dataset", d).putString("admin_pw", a).putString("tg_token", tgtoken.getText().toString().trim()).putString("cf_token", cftoken.getText().toString().trim()).putString("users", users.getText().toString().trim()).putBoolean("enabled", true).apply();
+            p.edit().putString("hf_token", t).putString("hf_dataset", d).putString("admin_pw", a).putString("tg_token", tgtoken.getText().toString().trim()).putString("cf_token", cftoken.getText().toString().trim()).putString("users", users.getText().toString().trim()).putString("chat_invite", chatInvite.getText().toString().trim()).putBoolean("enabled", true).apply();
             // start the service first, while the app is still in front; the permission dialog comes after
             try {
                 stopService(new Intent(this, KelidService.class));
@@ -139,6 +140,13 @@ public class KelidActivity extends Activity {
         button(root, "باز کردن «کلید» در مرورگر", v -> {
             try {
                 startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("http://127.0.0.1:8765/")));
+            } catch (Throwable e) {
+                Toast.makeText(this, "مرورگری پیدا نشد", Toast.LENGTH_LONG).show();
+            }
+        });
+        button(root, "باز کردن چت خصوصی", v -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://chat.casadekebab.com/")));
             } catch (Throwable e) {
                 Toast.makeText(this, "مرورگری پیدا نشد", Toast.LENGTH_LONG).show();
             }

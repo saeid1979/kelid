@@ -52,6 +52,8 @@ public class KelidService extends Service {
     private Thread tunnel;
     private volatile Process tunnelProc;
     private volatile Process process;
+    private Thread chat;
+    private volatile Process chatProc;
     private volatile boolean netKick;
     private volatile long appStarted;
     private Thread watchdog;
@@ -143,6 +145,8 @@ public class KelidService extends Service {
             watchdog.start();
             pusher = new Thread(this::pushLoop, "kelid-push");
             pusher.start();
+            chat = new Thread(this::chatLoop, "kelid-chat");
+            chat.start();
             registerNet();
         }
         return START_STICKY;
@@ -242,7 +246,7 @@ public class KelidService extends Service {
 
     /** Every 30 s: is the server answering, is the tunnel alive while the phone is online? If not, restart it. */
     private void watchdogLoop() {
-        int serverFails = 0, tunnelDown = 0, beat = 0;
+        int serverFails = 0, tunnelDown = 0, beat = 0, chatFails = 0;
         boolean wasOnline = true;
         while (running) {
             try { Thread.sleep(30_000); } catch (InterruptedException e) { return; }
@@ -264,6 +268,11 @@ public class KelidService extends Service {
                         pr.destroy();
                     }
                 }
+                Process cp = chatProc;
+                if (cp != null && cp.isAlive()) {
+                    if (chatAnswers()) chatFails = 0;
+                    else if (++chatFails >= 3) { log("[watchdog] chat server not answering -> restarting it"); chatFails = 0; cp.destroy(); }
+                } else chatFails = 0;
                 boolean wantTunnel = !prefs(this).getString("cf_token", "").isEmpty();
                 Process tp = tunnelProc;
                 if (wantTunnel && on && (tp == null || !tp.isAlive())) {
@@ -304,6 +313,55 @@ public class KelidService extends Service {
         }
     }
 
+
+
+    /** Private end-to-end encrypted messenger (chat + calls) served on 127.0.0.1:8766 and published by the same Cloudflare tunnel. */
+    private void chatLoop() {
+        // let the Kelid server unpack Python first (both use the same one)
+        for (int i = 0; i < 120 && running && appStarted == 0; i++) {
+            try { Thread.sleep(1000); } catch (InterruptedException e) { return; }
+        }
+        while (running) {
+            long t0 = System.currentTimeMillis();
+            try {
+                File app = unpackKelid();
+                ProcessBuilder pb = pythonBuilder(app, "kelid.chat");
+                Map<String, String> env = pb.environment();
+                env.put("PORT", "8766");
+                env.put("CHAT_DB", new File(homeDir(this), "chat.db").getAbsolutePath());
+                env.put("VAPID_FILE", new File(homeDir(this), "chat_vapid.hex").getAbsolutePath());
+                String inv = prefs(this).getString("chat_invite", "").trim();
+                if (!inv.isEmpty()) env.put("INVITE_CODE", inv);
+                log("[chat] starting private chat server");
+                Process proc = pb.start();
+                chatProc = proc;
+                try (BufferedReader r = new BufferedReader(new InputStreamReader(proc.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = r.readLine()) != null) {
+                        if (line.startsWith("[chat]") || line.startsWith("[push]") || line.startsWith("[call]")) log(line);
+                        else log("[chat] " + line);
+                    }
+                }
+                log("[chat] exited with code " + proc.waitFor());
+                chatProc = null;
+            } catch (Throwable t) {
+                log("[chat] error: " + t);
+            }
+            if (!running) break;
+            long wait = System.currentTimeMillis() - t0 < 30_000 ? 30_000 : 5_000;
+            try { Thread.sleep(wait); } catch (InterruptedException e) { break; }
+        }
+    }
+
+    private boolean chatAnswers() {
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL("http://127.0.0.1:8766/healthz").openConnection();
+            c.setConnectTimeout(4000); c.setReadTimeout(6000);
+            int code = c.getResponseCode();
+            c.disconnect();
+            return code == 200;
+        } catch (Throwable t) { return false; }
+    }
 
     /** Public access for colleagues: cloudflared connects this phone to Cloudflare (outbound only, no open ports). */
     private void tunnelLoop() {
@@ -372,7 +430,7 @@ public class KelidService extends Service {
     }
 
     /** Copies assets/kelid.zip to files/kelid_app (again after every app update). */
-    private File unpackKelid() throws Exception {
+    private synchronized File unpackKelid() throws Exception {
         File dir = new File(getFilesDir(), "kelid_app");
         long stamp = getPackageManager().getPackageInfo(getPackageName(), 0).lastUpdateTime;
         File mark = new File(dir, ".stamp");
@@ -422,7 +480,8 @@ public class KelidService extends Service {
         }
     }
 
-    private void runOnce(File appDir) throws Exception {
+    /** Python process builder shared by the Kelid server and the private chat server. */
+    private ProcessBuilder pythonBuilder(File appDir, String module) throws Exception {
         YoutubeDL yt = YoutubeDL.getInstance();
         yt.init(getApplicationContext()); // unpacks python once, then returns fast
         Object py = field(yt, "pythonPath");
@@ -434,13 +493,11 @@ public class KelidService extends Service {
         if (phome == null) phome = new File(base, "usr").getAbsolutePath();
         if (ld == null) ld = new File(base, "usr/lib").getAbsolutePath();
         if (ssl == null) ssl = new File(base, "usr/etc/tls/cert.pem").getAbsolutePath();
-
-        SharedPreferences p = prefs(this);
         List<String> cmd = new ArrayList<>();
         cmd.add(pythonExe.getAbsolutePath());
         cmd.add("-u");
         cmd.add("-m");
-        cmd.add("kelid.cloud");
+        cmd.add(module);
         ProcessBuilder pb = new ProcessBuilder(cmd);
         pb.directory(appDir);
         pb.redirectErrorStream(true);
@@ -453,6 +510,13 @@ public class KelidService extends Service {
         env.put("TMPDIR", getCacheDir().getAbsolutePath());
         env.put("PYTHONDONTWRITEBYTECODE", "1");
         env.put("TZ", java.util.TimeZone.getDefault().getID());
+        return pb;
+    }
+
+    private void runOnce(File appDir) throws Exception {
+        SharedPreferences p = prefs(this);
+        ProcessBuilder pb = pythonBuilder(appDir, "kelid.cloud");
+        Map<String, String> env = pb.environment();
         env.put("PORT", "8765");
         env.put("HF_TOKEN", p.getString("hf_token", ""));
         env.put("HF_DATASET", p.getString("hf_dataset", "Kelid/kelid-data"));
@@ -497,6 +561,9 @@ public class KelidService extends Service {
                 if (pr.isAlive()) pr.destroyForcibly();
             }).start();
         }
+        final Process cpx = chatProc;
+        if (cpx != null) cpx.destroy();
+        if (chat != null) chat.interrupt();
         final Process tp = tunnelProc;
         if (tp != null) tp.destroy();
         if (tunnel != null) tunnel.interrupt();

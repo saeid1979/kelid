@@ -1,0 +1,390 @@
+'use strict';
+/* پیام‌رسان خصوصی: رمزنگاری سرتاسری (ECDH P-256 + HKDF + AES-GCM) و تماس WebRTC.
+   سرور فقط متن رمزشده را می‌بیند؛ کلید خصوصی هرگز از دستگاه بیرون نمی‌رود. */
+
+const $ = (s) => document.querySelector(s);
+const enc = new TextEncoder(), dec = new TextDecoder();
+const toB64 = (buf) => { const a = new Uint8Array(buf); let s = ''; for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); return btoa(s); };
+const fromB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const uid = () => crypto.randomUUID();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/* ---------- ذخیره‌سازی محلی (IndexedDB) ---------- */
+const idb = new Promise((res, rej) => {
+  const r = indexedDB.open('priv-chat', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('kv');
+  r.onsuccess = () => res(r.result);
+  r.onerror = () => rej(r.error);
+});
+async function kvGet(k) { const db = await idb; return new Promise((res, rej) => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); }
+async function kvSet(k, v) { const db = await idb; return new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = res; t.onerror = () => rej(t.error); }); }
+async function kvWipe() { const db = await idb; return new Promise((res) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').clear(); t.oncomplete = res; }); }
+
+const S = { me: null, token: null, priv: null, pub: null, ws: null, wsTry: 0, peers: new Map(), contacts: [], cur: null, chats: new Map(), outbox: [] };
+
+/* ---------- رمزنگاری ---------- */
+const ECDH = { name: 'ECDH', namedCurve: 'P-256' };
+const canon = (j) => ({ kty: 'EC', crv: 'P-256', x: j.x, y: j.y });
+
+async function ensureKeys() {
+  let priv = await kvGet('priv'), pub = await kvGet('pub');
+  if (!priv || !pub) {
+    const kp = await crypto.subtle.generateKey(ECDH, false, ['deriveBits']); // کلید خصوصی غیرقابل استخراج
+    priv = kp.privateKey;
+    pub = canon(await crypto.subtle.exportKey('jwk', kp.publicKey));
+    await kvSet('priv', priv); await kvSet('pub', pub);
+  }
+  S.priv = priv; S.pub = pub;
+}
+async function fingerprint(jwk) {
+  const h = await crypto.subtle.digest('SHA-256', enc.encode(jwk.x + '.' + jwk.y));
+  return toB64(h);
+}
+async function deriveAes(peerJwk) {
+  const pk = await crypto.subtle.importKey('jwk', canon(peerJwk), ECDH, false, []);
+  const bits = await crypto.subtle.deriveBits({ name: 'ECDH', public: pk }, S.priv, 256);
+  const hk = await crypto.subtle.importKey('raw', bits, 'HKDF', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: enc.encode('private-chat-v1') }, hk, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+async function encryptFor(peer, obj) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, peer.aes, enc.encode(JSON.stringify(obj)));
+  return { iv: toB64(iv), ct: toB64(ct) };
+}
+async function decryptFrom(peer, p) {
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(p.iv) }, peer.aes, fromB64(p.ct));
+  return JSON.parse(dec.decode(pt));
+}
+
+/* ---------- API ---------- */
+async function api(path, body) {
+  const r = await fetch(path, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', ...(S.token ? { Authorization: 'Bearer ' + S.token } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(j.error || 'خطای ' + r.status), { status: r.status });
+  return j;
+}
+async function getPeer(name, force = false) {
+  let p = S.peers.get(name);
+  if (p && !force) return p;
+  const info = await api('/api/user/' + encodeURIComponent(name));
+  const jwk = canon(JSON.parse(info.pubkey));
+  const fp = await fingerprint(jwk);
+  const stored = await kvGet('peer:' + name);
+  p = { name, jwk, fp, changed: false, aes: await deriveAes(jwk) };
+  if (!stored) await kvSet('peer:' + name, { fp, jwk });
+  else if (stored.fp !== fp) p.changed = true;
+  S.peers.set(name, p);
+  return p;
+}
+async function safetyNumber(peer) {
+  const a = [await fingerprint(S.pub), peer.fp].sort().join('|');
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(a)));
+  const g = [];
+  for (let i = 0; i < 6; i++) g.push((((h[3 * i] << 16) | (h[3 * i + 1] << 8) | h[3 * i + 2]) % 100000).toString().padStart(5, '0'));
+  return g.join(' ');
+}
+
+/* ---------- مخاطبین و پیام‌ها ---------- */
+const fmtTime = (ts) => new Date(ts).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
+async function loadChat(name) { if (!S.chats.has(name)) S.chats.set(name, (await kvGet('chat:' + name)) || []); return S.chats.get(name); }
+async function saveContacts() { await kvSet('contacts', S.contacts); renderContacts(); }
+function contact(name) { let c = S.contacts.find((x) => x.name === name); if (!c) { c = { name, last: '', ts: Date.now(), unread: 0 }; S.contacts.push(c); } return c; }
+
+function renderContacts() {
+  const ul = $('#contacts'); ul.textContent = '';
+  [...S.contacts].sort((a, b) => b.ts - a.ts).forEach((c) => {
+    const li = document.createElement('li'); if (c.name === S.cur) li.className = 'on';
+    const av = document.createElement('div'); av.className = 'av'; av.textContent = c.name[0];
+    const ci = document.createElement('div'); ci.className = 'ci';
+    const b = document.createElement('b'); b.textContent = c.name; b.style.direction = 'ltr';
+    const s = document.createElement('small'); s.textContent = c.last || 'بدون پیام';
+    ci.append(b, s); li.append(av, ci);
+    if (c.unread) { const u = document.createElement('span'); u.className = 'badge'; u.textContent = c.unread; li.append(u); }
+    li.onclick = () => openChat(c.name);
+    ul.append(li);
+  });
+}
+function msgEl(m) {
+  const d = document.createElement('div');
+  d.className = 'msg ' + (m.sys ? 'sys' : m.me ? 'me' : 'peer'); d.dataset.id = m.id || '';
+  const t = document.createElement('span'); t.dir = 'auto'; t.textContent = m.t; d.append(t);
+  if (!m.sys) { const meta = document.createElement('span'); meta.className = 'meta'; meta.textContent = fmtTime(m.ts) + (m.me ? ['  ⏳', '  ✓', '  ✓✓'][m.st || 0] : ''); d.append(meta); }
+  return d;
+}
+async function pushMsg(name, m) {
+  const arr = await loadChat(name);
+  if (m.id && arr.some((x) => x.id === m.id)) return false; // جلوگیری از تکرار
+  arr.push(m); if (arr.length > 2000) arr.splice(0, arr.length - 2000);
+  await kvSet('chat:' + name, arr);
+  const c = contact(name); c.last = (m.me ? '✓ ' : '') + m.t.slice(0, 40); c.ts = m.ts;
+  const seen = S.cur === name && document.visibilityState === 'visible';
+  if (!m.me && !m.sys && !seen) c.unread++;
+  await saveContacts();
+  if (S.cur === name) { const box = $('#msgs'); box.append(msgEl(m)); box.scrollTop = box.scrollHeight; }
+  return true;
+}
+async function setStatus(id, st) {
+  for (const [name, arr] of S.chats) {
+    const m = arr.find((x) => x.id === id && x.me);
+    if (m && (m.st || 0) < st) { m.st = st; await kvSet('chat:' + name, arr); if (S.cur === name) renderMsgs(); return; }
+  }
+}
+function renderMsgs() { const box = $('#msgs'); box.textContent = ''; (S.chats.get(S.cur) || []).forEach((m) => box.append(msgEl(m))); box.scrollTop = box.scrollHeight; }
+
+async function openChat(name) {
+  S.cur = name; document.body.classList.add('inroom');
+  $('#empty').hidden = true; $('#room').hidden = false; $('#peerName').textContent = name; $('#peerStat').textContent = '🔒 رمزنگاری سرتاسری';
+  await loadChat(name); renderMsgs();
+  const c = contact(name); c.unread = 0; await saveContacts();
+  try { const p = await getPeer(name); $('#keyWarn').hidden = !p.changed; } catch (e) { toast(e.message); }
+}
+
+async function sendText(text) {
+  const to = S.cur; if (!to || !text.trim()) return;
+  let p; try { p = await getPeer(to); } catch (e) { return toast(e.message); }
+  if (p.changed) return toast('اول کلید جدید مخاطب را بپذیرید');
+  const id = uid(), ts = Date.now();
+  const payload = await encryptFor(p, { t: text });
+  await pushMsg(to, { id, me: true, t: text, ts, st: 0 });
+  wsSend({ type: 'msg', to, id, ...payload });
+}
+
+/* ---------- اعلان و Push ---------- */
+async function notify(title, opts) {
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  try { const reg = await navigator.serviceWorker.ready; await reg.showNotification(title, { icon: '/icon-192.png', badge: '/icon-192.png', ...opts }); } catch { try { new Notification(title, opts); } catch {} }
+}
+const b64u = (k) => { const p = '='.repeat((4 - (k.length % 4)) % 4); return Uint8Array.from(atob((k + p).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)); };
+async function setupPush(manual) {
+  const btn = $('#btnNotif');
+  const set = (ok, why) => { btn.hidden = ok; if (!ok) { btn.textContent = '🔔 ' + why + ' — لمس کن'; if (manual) toast(why); } return ok; };
+  if (!('Notification' in window)) return set(false, 'اعلان در این مرورگر پشتیبانی نمی‌شود');
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) return set(false, 'Push در این مرورگر پشتیبانی نمی‌شود');
+  if (Notification.permission === 'denied') return set(false, 'اعلان مسدود است؛ از تنظیمات گوشی (Notifications) روشنش کن');
+  if (Notification.permission !== 'granted') return set(false, 'اجازه اعلان داده نشده');
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const { key } = await api('/api/push/key');
+    let sub = await reg.pushManager.getSubscription();
+    if (sub) {  // a subscription made for another server key (e.g. after moving the server) must be renewed
+      const cur = sub.options && sub.options.applicationServerKey;
+      const curKey = cur ? btoa(String.fromCharCode(...new Uint8Array(cur))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') : '';
+      if (curKey !== key) { await sub.unsubscribe().catch(() => {}); sub = null; }
+    }
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(key) });
+    await api('/api/push/subscribe', { subscription: sub.toJSON() });
+    if (manual) toast('اعلان تماس و پیام فعال شد ✓');
+    return set(true);
+  } catch (e) { console.warn('push', e); return set(false, 'ثبت Push ناموفق: ' + (e.name || '') + ' ' + (e.message || '')); }
+}
+async function dropPush() {
+  try { const reg = await navigator.serviceWorker.ready; const sub = await reg.pushManager.getSubscription(); if (sub) { await api('/api/push/unsubscribe', { endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); } } catch {}
+}
+$('#btnNotif').onclick = async () => {
+  toast('نسخه ۴ · وضعیت اجازه اعلان: ' + (('Notification' in window) ? Notification.permission : 'پشتیبانی نمی‌شود'));
+  if ('Notification' in window && Notification.permission === 'default') {
+    await Promise.race([Notification.requestPermission().catch(() => {}), sleep(10000)]);
+    toast('بعد از درخواست، اجازه: ' + Notification.permission);
+    await sleep(1500);
+  }
+  await setupPush(true);
+};
+
+$('#btnTest').onclick = async () => {
+  toast('۱) الان یک اعلان محلی می‌آید. ۲) بعد ۱۰ ثانیه Push واقعی می‌آید: اپ را کامل ببند و صفحه را قفل کن', );
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    await reg.showNotification('آزمایش محلی ✓', { body: 'اگر این را می‌بینی، نمایش اعلان روی گوشی کار می‌کند', icon: '/icon-192.png', tag: 'local-test' });
+  } catch (e) { toast('اعلان محلی ناموفق: ' + (e.name || '') + ' ' + (e.message || '')); }
+  api('/api/push/test', {}).catch((e) => toast('Push آزمایشی ناموفق: ' + e.message));
+};
+
+/* ---------- WebSocket ---------- */
+function setConn(ok) { const e = document.querySelector('.me small'); if (e) e.textContent = '🔒 رمزنگاری سرتاسری · ' + (ok ? '🟢 متصل' : '🔴 قطع'); }
+function wsSend(o) { if (S.ws && S.ws.readyState === 1) { S.ws.send(JSON.stringify(o)); return true; } if (o.type === 'msg') S.outbox.push(o); return false; }
+function connect() {
+  if (!S.token) return;
+  const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+  S.ws = ws;
+  ws.onopen = () => ws.send(JSON.stringify({ type: 'auth', token: S.token }));
+  ws.onmessage = (e) => onWs(JSON.parse(e.data)).catch((x) => console.warn(x));
+  ws.onclose = () => { setConn(false); if (S.ws !== ws || !S.token) return; setTimeout(connect, Math.min(15000, 1000 * 2 ** S.wsTry++)); $('#peerStat').textContent = 'در حال اتصال مجدد…'; };
+}
+async function onWs(d) {
+  switch (d.type) {
+    case 'ready': setConn(true); S.wsTry = 0; { const q = S.outbox.splice(0); q.forEach((o) => wsSend(o)); } if (S.cur) $('#peerStat').textContent = '🔒 رمزنگاری سرتاسری'; break;
+    case 'auth_failed': logout(true); break;
+    case 'sent': setStatus(d.id, 1); break;
+    case 'delivered': setStatus(d.id, 2); break;
+    case 'no_such_user': toast('کاربر پیدا نشد'); break;
+    case 'ringing': if (call && call.peer === d.to) el.state.textContent = 'در حال زنگ زدن…'; break;
+    case 'unavailable': if (call && call.peer === d.to) endCall('کاربر آنلاین نیست', true); break;
+    case 'msg': await onMsg(d); break;
+    case 'signal': await onSignal(d); break;
+  }
+}
+async function decryptWithRetry(from, d) {
+  let p = await getPeer(from);
+  try { return await decryptFrom(p, d); } catch { p = await getPeer(from, true); return await decryptFrom(p, d); }
+}
+async function onMsg(d) {
+  let body;
+  try { body = await decryptWithRetry(d.from, d); } catch { body = { t: '⚠️ پیام قابل رمزگشایی نبود (کلید عوض شده است)' }; }
+  const fresh = await pushMsg(d.from, { id: d.id, me: false, t: String(body.t || ''), ts: Math.round(d.ts * 1000) || Date.now() });
+  wsSend({ type: 'ack', id: d.id });
+  if (fresh && document.visibilityState !== 'visible') notify(d.from, { body: 'پیام جدید 🔒', tag: 'msg-' + d.from });
+}
+
+/* ---------- تماس صوتی/تصویری (WebRTC) ---------- */
+let call = null, ringTimer = null, ringCtx = null, wake = null, tickTimer = null;
+const el = { call: $('#call'), rv: $('#remoteV'), lv: $('#localV'), state: $('#callState'), name: $('#callName') };
+
+function ring(on) {
+  clearInterval(ringTimer); ringTimer = null;
+  if (!on) { if (navigator.vibrate) navigator.vibrate(0); return; }
+  const beep = () => { try { ringCtx = ringCtx || new AudioContext(); const o = ringCtx.createOscillator(), g = ringCtx.createGain(); o.frequency.value = 440; g.gain.value = 0.08; o.connect(g); g.connect(ringCtx.destination); o.start(); o.stop(ringCtx.currentTime + 0.6); if (navigator.vibrate) navigator.vibrate(500); } catch {} };
+  beep(); ringTimer = setInterval(beep, 2000);
+}
+async function sendSignal(peerName, obj) { const p = await getPeer(peerName); wsSend({ type: 'signal', to: peerName, kind: obj.k, ...(await encryptFor(p, obj)) }); }
+async function getMedia(video) {
+  return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: video ? { facingMode: 'user', width: { ideal: 960 }, height: { ideal: 720 } } : false });
+}
+async function makePC() {
+  let ice = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+  try { ice = await api('/api/ice'); } catch {}
+  const pc = new RTCPeerConnection(ice);
+  call.pc = pc;
+  call.stream.getTracks().forEach((t) => pc.addTrack(t, call.stream));
+  pc.onicecandidate = (e) => { if (e.candidate && call) sendSignal(call.peer, { k: 'cand', id: call.id, c: e.candidate.toJSON() }).catch(() => {}); };
+  pc.ontrack = (e) => { el.rv.srcObject = e.streams[0]; el.rv.play().catch(() => {}); };
+  pc.onconnectionstatechange = () => {
+    if (!call) return;
+    if (pc.connectionState === 'connected') onConnected();
+    if (pc.connectionState === 'failed') endCall('اتصال برقرار نشد', true);
+    if (pc.connectionState === 'disconnected') { const id = call.id; setTimeout(() => { if (call && call.id === id && pc.connectionState === 'disconnected') endCall('ارتباط قطع شد', true); }, 8000); }
+  };
+}
+function showCall(video, state) {
+  el.call.hidden = false; el.call.className = video ? 'video' : 'audio'; el.name.textContent = call.peer; el.state.textContent = state;
+  el.lv.srcObject = call.stream; el.lv.hidden = !video;
+  $('#cMute').className = ''; $('#cCam').className = ''; $('#cCam').hidden = !video;
+}
+function onConnected() {
+  if (call.t0) return; call.t0 = Date.now(); ring(false); el.call.classList.add('connected');
+  tickTimer = setInterval(() => { const s = Math.floor((Date.now() - call.t0) / 1000); el.state.textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); }, 500);
+  if (navigator.wakeLock) navigator.wakeLock.request('screen').then((w) => (wake = w)).catch(() => {});
+}
+async function startCall(video) {
+  const peer = S.cur; if (!peer || call) return;
+  let p; try { p = await getPeer(peer); } catch (e) { return toast(e.message); }
+  if (p.changed) return toast('اول کلید جدید مخاطب را بپذیرید');
+  call = { peer, id: uid(), video, role: 'caller', cand: [] };
+  try { call.stream = await getMedia(video); } catch { call = null; return toast('دسترسی به میکروفون/دوربین داده نشد'); }
+  showCall(video, 'در حال تماس…'); ring(true);
+  await makePC();
+  const offer = await call.pc.createOffer(); await call.pc.setLocalDescription(offer);
+  await sendSignal(peer, { k: 'offer', id: call.id, video, sdp: call.pc.localDescription.toJSON() });
+  const id = call.id; setTimeout(() => { if (call && call.id === id && !call.t0) endCall('پاسخی داده نشد', true, true); }, 45000);
+}
+async function acceptCall() {
+  const c = call; if (!c || c.role !== 'callee') return;
+  $('#incoming').hidden = true; ring(false);
+  try { c.stream = await getMedia(c.video); } catch { toast('دسترسی به میکروفون/دوربین داده نشد'); return endCall('', true); }
+  showCall(c.video, 'در حال اتصال…');
+  await makePC();
+  await c.pc.setRemoteDescription(c.offer);
+  for (const x of c.cand.splice(0)) await c.pc.addIceCandidate(x).catch(() => {});
+  const ans = await c.pc.createAnswer(); await c.pc.setLocalDescription(ans);
+  await sendSignal(c.peer, { k: 'answer', id: c.id, sdp: c.pc.localDescription.toJSON() });
+}
+async function onSignal(d) {
+  let s; try { s = await decryptWithRetry(d.from, d); } catch (e) { toast('پیام تماس از ' + d.from + ' رمزگشایی نشد؛ شاید کلید عوض شده. هر دو از حساب خارج و دوباره وارد شوید'); return; }
+  if (s.k === 'offer') {
+    if (call && call.id === s.id) return; // همان زنگ دوباره رسیده
+    if (call) { toast('تماس ورودی از ' + d.from + ' رد شد چون تماس قبلی هنوز باز است'); return sendSignal(d.from, { k: 'bye', id: s.id, why: 'busy' }).catch(() => {}); }
+    call = { peer: d.from, id: s.id, video: !!s.video, role: 'callee', offer: s.sdp, cand: [] };
+    contact(d.from); $('#inName').textContent = d.from; $('#inKind').textContent = s.video ? 'تماس تصویری ورودی…' : 'تماس صوتی ورودی…';
+    $('#incoming').hidden = false; ring(true);
+    if (document.visibilityState !== 'visible') notify(d.from, { body: 'تماس ورودی 📞', tag: 'call', requireInteraction: true, vibrate: [300, 150, 300, 150, 300] });
+    return;
+  }
+  if (!call || call.id !== s.id || call.peer !== d.from) return;
+  if (s.k === 'answer' && call.pc) await call.pc.setRemoteDescription(s.sdp);
+  else if (s.k === 'cand') { if (call.pc && call.pc.remoteDescription) await call.pc.addIceCandidate(s.c).catch(() => {}); else call.cand.push(s.c); }
+  else if (s.k === 'bye') endCall(s.why === 'busy' ? 'مخاطب در تماس دیگری است' : s.why === 'reject' ? 'تماس رد شد' : 'تماس پایان یافت', false);
+}
+function endCall(msg, notify = true, noAnswer = false) {
+  const c = call; if (!c) return; call = null;
+  if (notify) sendSignal(c.peer, { k: 'bye', id: c.id, why: c.role === 'callee' && !c.t0 && !c.pc ? 'reject' : 'end' }).catch(() => {});
+  ring(false); clearInterval(tickTimer); if (wake) wake.release().catch(() => {}); wake = null;
+  try { c.pc && c.pc.close(); } catch {}
+  c.stream && c.stream.getTracks().forEach((t) => t.stop());
+  el.rv.srcObject = null; el.lv.srcObject = null; el.call.hidden = true; el.call.classList.remove('connected'); $('#incoming').hidden = true;
+  const kind = c.video ? 'تماس تصویری' : 'تماس صوتی';
+  let log;
+  if (c.t0) { const s = Math.floor((Date.now() - c.t0) / 1000); log = `📞 ${kind} — ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
+  else if (c.role === 'callee') log = `📵 ${kind} بی‌پاسخ`; else log = `📵 ${kind} — ${noAnswer ? 'بی‌پاسخ' : 'بدون اتصال'}`;
+  pushMsg(c.peer, { id: '', me: false, sys: true, t: log, ts: Date.now() });
+  if (msg) toast(msg);
+}
+
+/* ---------- ورود / خروج ---------- */
+let mode = 'login';
+function setMode(m) { mode = m; $('#tabLogin').className = m === 'login' ? 'on' : ''; $('#tabReg').className = m === 'reg' ? 'on' : ''; $('#fInvite').hidden = m !== 'reg'; $('#fInvite').required = m === 'reg'; $('#fGo').textContent = m === 'login' ? 'ورود' : 'ساخت حساب'; $('#fPass').autocomplete = m === 'login' ? 'current-password' : 'new-password'; $('#authErr').textContent = ''; }
+$('#tabLogin').onclick = () => setMode('login'); $('#tabReg').onclick = () => setMode('reg');
+$('#authForm').onsubmit = async (e) => {
+  e.preventDefault(); $('#authErr').textContent = ''; $('#fGo').disabled = true;
+  try {
+    const username = $('#fUser').value.trim().toLowerCase();
+    const prev = await kvGet('me'); if (prev && prev !== username) await kvWipe();
+    await ensureKeys();
+    const r = await api(mode === 'login' ? '/api/login' : '/api/register', { username, password: $('#fPass').value, invite: $('#fInvite').value.trim(), pubkey: JSON.stringify(S.pub) });
+    S.token = r.token; S.me = r.username; await kvSet('me', S.me); await kvSet('token', S.token);
+    $('#fPass').value = ''; await startApp();
+  } catch (x) { $('#authErr').textContent = x.message; } finally { $('#fGo').disabled = false; }
+};
+async function startApp() {
+  await ensureKeys(); S.contacts = (await kvGet('contacts')) || [];
+  $('#auth').hidden = true; $('#app').hidden = false; $('#meName').textContent = S.me; renderContacts(); connect();
+  setupPush();
+}
+async function logout(expired) {
+  await dropPush();
+  S.token = null; await kvSet('token', null); if (S.ws) S.ws.close(); S.ws = null; S.cur = null; S.peers.clear(); S.chats.clear();
+  document.body.classList.remove('inroom'); $('#app').hidden = true; $('#room').hidden = true; $('#empty').hidden = false; $('#auth').hidden = false;
+  if (expired === true) $('#authErr').textContent = 'نشست منقضی شد؛ دوباره وارد شوید';
+}
+$('#btnLogout').onclick = () => confirm('خروج از حساب؟ (تاریخچه چت روی این دستگاه می‌ماند)') && logout();
+
+/* ---------- رویدادهای رابط ---------- */
+$('#addForm').onsubmit = async (e) => {
+  e.preventDefault(); const n = $('#addName').value.trim().toLowerCase(); if (!n) return;
+  if (n === S.me) return toast('این خودتان هستید');
+  try { await getPeer(n); contact(n); await saveContacts(); $('#addName').value = ''; openChat(n); } catch (x) { toast(x.message); }
+};
+$('#sendForm').onsubmit = async (e) => { e.preventDefault(); const v = $('#msgIn').value; $('#msgIn').value = ''; $('#msgIn').style.height = ''; await sendText(v); };
+$('#msgIn').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && window.innerWidth > 760) { e.preventDefault(); $('#sendForm').requestSubmit(); } };
+$('#msgIn').oninput = (e) => { e.target.style.height = 'auto'; e.target.style.height = Math.min(120, e.target.scrollHeight) + 'px'; };
+$('#btnBack').onclick = () => { document.body.classList.remove('inroom'); S.cur = null; renderContacts(); };
+$('#btnVoice').onclick = () => startCall(false); $('#btnVideo').onclick = () => startCall(true);
+$('#cEnd').onclick = () => endCall('', true);
+$('#inYes').onclick = acceptCall; $('#inNo').onclick = () => endCall('', true);
+$('#cMute').onclick = (e) => { if (!call) return; const t = call.stream.getAudioTracks()[0]; t.enabled = !t.enabled; e.currentTarget.className = t.enabled ? '' : 'off'; };
+$('#cCam').onclick = (e) => { if (!call) return; const t = call.stream.getVideoTracks()[0]; if (!t) return; t.enabled = !t.enabled; e.currentTarget.className = t.enabled ? '' : 'off'; };
+$('#btnVerify').onclick = async () => { try { const p = await getPeer(S.cur); $('#safety').textContent = await safetyNumber(p); $('#modal').hidden = false; } catch (x) { toast(x.message); } };
+$('#modalClose').onclick = () => ($('#modal').hidden = true);
+$('#btnAccept').onclick = async () => { const p = S.peers.get(S.cur); if (!p) return; await kvSet('peer:' + p.name, { fp: p.fp, jwk: p.jwk }); p.changed = false; $('#keyWarn').hidden = true; pushMsg(p.name, { id: '', me: false, sys: true, t: '🔑 کلید امنیتی جدید پذیرفته شد', ts: Date.now() }); };
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.cur) { const c = contact(S.cur); if (c.unread) { c.unread = 0; saveContacts(); } } });
+
+let toastT; function toast(t) { const e = $('#toast'); e.textContent = t; e.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => (e.hidden = true), 3500); }
+
+/* ---------- شروع ---------- */
+(async () => {
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+  if (!window.crypto || !crypto.subtle) { $('#authErr').textContent = 'این برنامه فقط روی HTTPS کار می‌کند'; return; }
+  const token = await kvGet('token'), me = await kvGet('me');
+  if (token && me) {
+    S.token = token; S.me = me;
+    try { await api('/api/me'); await startApp(); } catch (x) { if (x.status === 401) { S.token = null; } else { await startApp(); } }
+  }
+})();
