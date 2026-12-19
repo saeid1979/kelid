@@ -247,12 +247,29 @@ _ice_cache = {"t": 0, "v": None}
 
 
 def _fetch_turn():
-    r = urllib.request.Request(
-        f"https://rtc.live.cloudflare.com/v1/turn/keys/{CF_TURN_KEY_ID}/credentials/generate-ice-servers",
-        data=json.dumps({"ttl": 86400}).encode(), method="POST",
-        headers={"Authorization": f"Bearer {CF_TURN_API_TOKEN}", "Content-Type": "application/json"})
-    with urllib.request.urlopen(r, timeout=8) as resp:
-        return json.loads(resp.read().decode())
+    last = None
+    for ep in ("generate-ice-servers", "generate"):
+        r = urllib.request.Request(
+            f"https://rtc.live.cloudflare.com/v1/turn/keys/{CF_TURN_KEY_ID}/credentials/{ep}",
+            data=json.dumps({"ttl": 86400}).encode(), method="POST",
+            headers={"Authorization": f"Bearer {CF_TURN_API_TOKEN}",
+                     "Content-Type": "application/json",
+                     "Accept": "application/json",
+                     "User-Agent": "Mozilla/5.0 (Linux; Android 14) KelidChat/1.0"})
+        try:
+            with urllib.request.urlopen(r, timeout=8) as resp:
+                j = json.loads(resp.read().decode())
+            if ep == "generate" and "iceServers" in j and isinstance(j["iceServers"], dict):
+                j = {"iceServers": [j["iceServers"]]}
+            return j
+        except urllib.error.HTTPError as e:
+            body = ""
+            try:
+                body = e.read().decode("utf-8", "replace")[:160].replace("\n", " ")
+            except Exception:
+                pass
+            last = RuntimeError(f"{ep}: HTTP {e.code} {body}")
+    raise last
 
 
 async def h_ice(req):
