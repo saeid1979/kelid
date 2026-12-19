@@ -55,7 +55,7 @@ input[dir=ltr],#fUser,#fPass,#fInvite,#addName{direction:ltr;text-align:left}
 #fGo{padding:12px;font-size:16px}
 
 /* ---- چارچوب ---- */
-#app{display:flex;height:100dvh}
+#app{display:flex;height:100vh;height:100dvh}
 #side{width:360px;border-inline-end:1px solid var(--line);display:flex;flex-direction:column;background:var(--panel);min-height:0}
 #side>header{display:flex;justify-content:space-between;align-items:center;padding:12px 12px 8px 14px}
 .me{display:flex;align-items:center;gap:10px;min-width:0}.mt{display:flex;flex-direction:column;line-height:1.3;min-width:0}.mt span{font-weight:700;direction:ltr;text-align:right;overflow:hidden;text-overflow:ellipsis}.mt small{color:var(--dim);font-size:11.5px}
@@ -220,11 +220,11 @@ li.none{color:var(--dim);justify-content:center;cursor:default!important;padding
 
 /* ---- پروفایل مخاطب ---- */
 #cprof{position:fixed;inset:0;background:#05080b99;backdrop-filter:blur(3px);z-index:40;display:grid;place-items:center}
-#cprof .box{max-height:92dvh;overflow:auto}
+#cprof .box{max-height:92vh;height:92dvh;overflow:auto}
 #cpName{font-size:20px;margin-top:2px}
 .cpstat{margin:10px 0 2px;padding:6px 14px;border-radius:14px;background:var(--raise);font-size:14.5px;line-height:1.7}.cpstat.on{background:color-mix(in srgb,#22b573 18%,var(--panel));color:#22b573;font-weight:700}
 .cpbtns{display:flex;gap:8px;margin:14px 0 8px}.cpbtns button{flex:1;padding:10px 6px;font-size:13.5px;background:var(--raise)}.cpbtns button:first-child{background:var(--acc);color:var(--acc-ink);font-weight:700}
 #cprof .linkbtn{width:100%;background:none;color:var(--dim);font-size:13px}#cprof #cpClose{width:100%;margin-top:4px}
-#cpMembers{list-style:none;padding:0;text-align:start;max-height:36dvh;overflow:auto;margin-top:8px}#cpMembers li{display:flex;align-items:center;gap:12px;padding:7px 8px;border-radius:12px;cursor:pointer}#cpMembers li:hover{background:var(--raise)}
+#cpMembers{list-style:none;padding:0;text-align:start;max-height:36vh;height:36dvh;overflow:auto;margin-top:8px}#cpMembers li{display:flex;align-items:center;gap:12px;padding:7px 8px;border-radius:12px;cursor:pointer}#cpMembers li:hover{background:var(--raise)}
 #room .title{cursor:pointer}#peerAv{cursor:pointer}
 @media (max-width:760px){#cprof{place-items:end center}}

@@ -1258,5 +1258,6 @@ applyTheme(curTheme());
     S.token = token; S.me = me;
     try { await api('/api/me'); await startApp(); } catch (x) { if (x.status === 401) { S.token = null; } else { try { await startApp(); } catch (y) { console.error('startApp', y); } } }
   }
+  if (window.bootDone) bootDone();
   if (window.AndroidApp && AndroidApp.uiReady) try { AndroidApp.uiReady(); } catch {}
 })();
