@@ -157,6 +157,7 @@ async function notify(title, opts) {
 const b64u = (k) => { const p = '='.repeat((4 - (k.length % 4)) % 4); return Uint8Array.from(atob((k + p).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)); };
 async function setupPush(manual) {
   const btn = $('#btnNotif');
+  if (window.AndroidApp) { btn.hidden = true; $('#btnTest').hidden = true; return true; } // اپ اندروید خودش اعلان تماس را مدیریت می‌کند
   const set = (ok, why) => { btn.hidden = ok; if (!ok) { btn.textContent = '🔔 ' + why + ' — لمس کن'; if (manual) toast(why); } return ok; };
   if (!('Notification' in window)) return set(false, 'اعلان در این مرورگر پشتیبانی نمی‌شود');
   if (!('serviceWorker' in navigator) || !('PushManager' in window)) return set(false, 'Push در این مرورگر پشتیبانی نمی‌شود');
@@ -241,7 +242,7 @@ const el = { call: $('#call'), rv: $('#remoteV'), lv: $('#localV'), state: $('#c
 
 function ring(on) {
   clearInterval(ringTimer); ringTimer = null;
-  if (!on) { if (navigator.vibrate) navigator.vibrate(0); return; }
+  if (!on) { if (navigator.vibrate) navigator.vibrate(0); if (window.AndroidApp) try { AndroidApp.stopRing(); } catch {} return; }
   const beep = () => { try { ringCtx = ringCtx || new AudioContext(); const o = ringCtx.createOscillator(), g = ringCtx.createGain(); o.frequency.value = 440; g.gain.value = 0.08; o.connect(g); g.connect(ringCtx.destination); o.start(); o.stop(ringCtx.currentTime + 0.6); if (navigator.vibrate) navigator.vibrate(500); } catch {} };
   beep(); ringTimer = setInterval(beep, 2000);
 }
@@ -297,6 +298,7 @@ async function acceptCall() {
   const ans = await c.pc.createAnswer(); await c.pc.setLocalDescription(ans);
   await sendSignal(c.peer, { k: 'answer', id: c.id, sdp: c.pc.localDescription.toJSON() });
 }
+window.__nativeAnswer = () => { if (call && call.role === 'callee' && !call.pc) acceptCall(); else window.__wantAnswer = Date.now(); };
 async function onSignal(d) {
   let s; try { s = await decryptWithRetry(d.from, d); } catch (e) { toast('پیام تماس از ' + d.from + ' رمزگشایی نشد؛ شاید کلید عوض شده. هر دو از حساب خارج و دوباره وارد شوید'); return; }
   if (s.k === 'offer') {
@@ -305,6 +307,7 @@ async function onSignal(d) {
     call = { peer: d.from, id: s.id, video: !!s.video, role: 'callee', offer: s.sdp, cand: [] };
     contact(d.from); $('#inName').textContent = d.from; $('#inKind').textContent = s.video ? 'تماس تصویری ورودی…' : 'تماس صوتی ورودی…';
     $('#incoming').hidden = false; ring(true);
+    if (window.__wantAnswer && Date.now() - window.__wantAnswer < 60000) { window.__wantAnswer = 0; acceptCall(); return; } // «پاسخ» از اعلان اندروید
     if (document.visibilityState !== 'visible') notify(d.from, { body: 'تماس ورودی 📞', tag: 'call', requireInteraction: true, vibrate: [300, 150, 300, 150, 300] });
     return;
   }
@@ -346,9 +349,11 @@ $('#authForm').onsubmit = async (e) => {
 async function startApp() {
   await ensureKeys(); S.contacts = (await kvGet('contacts')) || [];
   $('#auth').hidden = true; $('#app').hidden = false; $('#meName').textContent = S.me; renderContacts(); connect();
+  if (window.AndroidApp) try { AndroidApp.setSession(S.token, S.me); } catch {}
   setupPush();
 }
 async function logout(expired) {
+  if (window.AndroidApp) try { AndroidApp.clearSession(); } catch {}
   await dropPush();
   S.token = null; await kvSet('token', null); if (S.ws) S.ws.close(); S.ws = null; S.cur = null; S.peers.clear(); S.chats.clear();
   document.body.classList.remove('inroom'); $('#app').hidden = true; $('#room').hidden = true; $('#empty').hidden = false; $('#auth').hidden = false;

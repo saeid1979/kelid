@@ -37,7 +37,7 @@ async def main():
         assert (await wb.receive_json())["type"] == "ready"
         m = await wb.receive_json(); assert m["type"] == "msg" and m["from"] == "ali" and m["ct"] == "Y3Q=", m
         await wb.send_json({"type": "ack", "id": "m1"}); dd = await wa.receive_json(); assert dd["type"] == "delivered", dd
-        await wa.send_json({"type": "signal", "to": "sara", "kind": "cand", "iv": "aXY=", "ct": "c2ln"}); g = await wb.receive_json(); assert g["type"] == "signal" and g["from"] == "ali"
+        await wa.send_json({"type": "signal", "to": "sara", "kind": "cand", "iv": "aXY=", "ct": "c2ln"}); g = await wb.receive_json(); assert g["type"] == "signal" and g["from"] == "ali" and g["kind"] == "cand"
         # large message (>64KB frame path) is rejected cleanly; 10 KB works
         big = "A" * 10000
         await wa.send_json({"type": "msg", "to": "sara", "id": "m2", "iv": "aXY=", "ct": big}); assert (await wa.receive_json())["type"] == "sent"
@@ -53,7 +53,7 @@ async def main():
         await wa.send_json({"type": "signal", "to": "sara", "kind": "cand", "iv": "Yw==", "ct": "Y2FuZA=="}); await asyncio.sleep(0.2)
         wb = await s.ws_connect(base + "/ws"); await wb.send_json({"type": "auth", "token": b["token"]})
         assert (await wb.receive_json())["type"] == "ready"
-        o = await wb.receive_json(); assert o["type"] == "signal" and o["ct"] == "b2ZmZXI=", o
+        o = await wb.receive_json(); assert o["type"] == "signal" and o["ct"] == "b2ZmZXI=" and o["kind"] == "offer", o
         c = await wb.receive_json(); assert c["type"] == "signal" and c["ct"] == "Y2FuZA==", c
         await wb.send_json({"type": "signal", "to": "ali", "kind": "bye", "iv": "Yg==", "ct": "Ynll"}); await asyncio.sleep(0.2)
         assert "sara" not in server.held

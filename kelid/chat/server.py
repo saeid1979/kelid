@@ -488,9 +488,9 @@ async def ws_session(reader, writer, req):
             await ws.send_json({"type": "msg", "id": i, "from": frm, "ts": ts, **json.loads(payload)})
         h = held.get(user)
         if h and time.time() - h["ts"] < CALL_TTL:  # caller is still ringing
-            await ws.send_json({"type": "signal", "from": h["from"], "iv": h["iv"], "ct": h["ct"]})
+            await ws.send_json({"type": "signal", "kind": "offer", "from": h["from"], "iv": h["iv"], "ct": h["ct"]})
             for c in h["cands"]:
-                await ws.send_json({"type": "signal", "from": h["from"], **c})
+                await ws.send_json({"type": "signal", "kind": "cand", "from": h["from"], **c})
 
         while True:
             text = await ws.recv()
@@ -530,7 +530,7 @@ async def ws_session(reader, writer, req):
                     await send_to(row[0], {"type": "delivered", "id": mid, "from": user})
             elif t == "signal":
                 kind = d.get("kind")
-                delivered = await send_to(to, {"type": "signal", "from": user, "ct": ct, "iv": iv})
+                delivered = await send_to(to, {"type": "signal", "kind": kind if kind in ("offer", "answer", "cand", "bye") else "", "from": user, "ct": ct, "iv": iv})
                 if kind in ("answer", "bye"):  # callee replied / either side hung up: stop holding the offer
                     for callee in (user, to):
                         if held.get(callee, {}).get("from") in (user, to):
