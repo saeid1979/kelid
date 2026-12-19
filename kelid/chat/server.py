@@ -42,6 +42,13 @@ BLOB_DAYS = 14
 USERNAME_RE = re.compile(r"^[a-z0-9_]{3,20}$")
 GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
+AI_KEY = os.environ.get("AI_API_KEY", "").strip()
+AI_URL = os.environ.get("AI_BASE_URL", "").strip() or "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+AI_MODEL = os.environ.get("AI_MODEL", "").strip() or "gemini-2.5-flash"
+AI_SYSTEM = ("You are a helpful, honest and knowledgeable AI assistant inside a private messenger. "
+             "Reply in the same language the user writes in (Persian by default). Be clear and reasonably concise; "
+             "use short paragraphs, lists and code blocks when they help. If you are unsure, say so.")
+ai_hits = defaultdict(deque)
 CF_TURN_KEY_ID = os.environ.get("CF_TURN_KEY_ID", "")
 CF_TURN_API_TOKEN = os.environ.get("CF_TURN_API_TOKEN", "")
 TURN_URLS = [u for u in os.environ.get("TURN_URLS", "").split(",") if u]
@@ -282,6 +289,56 @@ async def h_user(req):
         return err("کاربری با این نام پیدا نشد", 404)
     p = db.execute("SELECT dn, photo, created FROM users WHERE username=?", (name,)).fetchone()
     return jresp({"username": name, "pubkey": row[0], "dn": (p[0] or "") if p else "", "photo": (p[1] or "") if p else "", "since": (p[2] or 0) if p else 0})
+
+
+def _ai_call(msgs):
+    body = json.dumps({"model": AI_MODEL, "messages": [{"role": "system", "content": AI_SYSTEM}] + msgs}).encode()
+    r = urllib.request.Request(AI_URL, data=body, headers={"Content-Type": "application/json", "Authorization": "Bearer " + AI_KEY})
+    with urllib.request.urlopen(r, timeout=90) as resp:
+        d = json.loads(resp.read().decode("utf-8"))
+    return (d["choices"][0]["message"]["content"] or "").strip()
+
+
+async def h_ai_status(req):
+    if not user_from_token(req.bearer()):
+        return err("unauthorized", 401)
+    return jresp({"on": bool(AI_KEY)})
+
+
+async def h_ai(req):
+    u = user_from_token(req.bearer())
+    if not u:
+        return err("unauthorized", 401)
+    if not AI_KEY:
+        return err("هوش مصنوعی هنوز روی سرور تنظیم نشده است", 503)
+    q = ai_hits[u]
+    now = time.time()
+    while q and q[0] < now - 600:
+        q.popleft()
+    if len(q) >= 30:
+        return err("تعداد سؤال‌ها زیاد است؛ چند دقیقه بعد دوباره امتحان کنید", 429)
+    q.append(now)
+    d = req.json()
+    msgs, total = [], 0
+    for m in (d.get("messages") or [])[-20:]:
+        if not isinstance(m, dict) or m.get("role") not in ("user", "assistant"):
+            continue
+        c = str(m.get("content") or "")[:6000]
+        if not c.strip():
+            continue
+        total += len(c)
+        msgs.append({"role": m["role"], "content": c})
+    if not msgs or msgs[-1]["role"] != "user" or total > 24000:
+        return err("درخواست نامعتبر", 400)
+    try:
+        reply = await asyncio.to_thread(_ai_call, msgs)
+    except urllib.error.HTTPError as e:
+        print(f"[chat] AI HTTP {e.code}", flush=True)
+        return err("سرویس هوش مصنوعی پر است؛ کمی بعد دوباره بپرسید" if e.code == 429 else "خطا از سرویس هوش مصنوعی (%d)" % e.code, 502)
+    except Exception as e:
+        print(f"[chat] AI error {type(e).__name__}: {e}", flush=True)
+        return err("به سرویس هوش مصنوعی وصل نشد", 502)
+    return jresp({"reply": reply or "(پاسخی نیامد)"})
 
 
 async def h_profile_put(req):
@@ -535,6 +592,8 @@ ROUTES = {
     ("POST", "/api/login"): h_login,
     ("GET", "/api/me"): h_me,
     ("POST", "/api/profile"): h_profile_put,
+    ("POST", "/api/ai"): h_ai,
+    ("GET", "/api/ai/status"): h_ai_status,
     ("GET", "/api/ice"): h_ice,
     ("GET", "/api/push/key"): h_push_key,
     ("POST", "/api/push/subscribe"): h_push_subscribe,

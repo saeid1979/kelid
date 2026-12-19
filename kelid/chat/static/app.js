@@ -1276,6 +1276,61 @@ try { matchMedia('(prefers-color-scheme: light)').addEventListener('change', () 
 
 /* ---------- شروع ---------- */
 document.addEventListener('visibilitychange', () => { if (document.hidden && !call && !g && typeof rec !== 'undefined' && !rec && ringCtx) { try { ringCtx.close(); } catch {} ringCtx = null; } });
+/* ---------- منوی هوش مصنوعی ---------- */
+const AI = { hist: [], busy: false, on: null };
+async function aiLoad() { try { AI.hist = (await kvGet('aiHist')) || []; } catch { AI.hist = []; } }
+function aiSave() { kvSet('aiHist', AI.hist.slice(-40)).catch(() => {}); }
+function aiRender(txt, host) {
+  // نمایش امن: فقط بلوک کد (```) و کد درون‌خطی (`) و **پررنگ** را می‌سازد؛ همه چیز دیگر متن ساده است
+  host.textContent = ''; const parts = txt.split(/```/);
+  parts.forEach((p, i) => {
+    if (i % 2) { const pre = document.createElement('pre'), c = document.createElement('code'); c.textContent = p.replace(/^[a-zA-Z0-9+#_-]*\n/, '').replace(/\n$/, ''); pre.appendChild(c); host.appendChild(pre); return; }
+    p.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/).forEach((t) => {
+      if (!t) return;
+      if (t.length > 2 && t[0] === '`') { const c = document.createElement('code'); c.textContent = t.slice(1, -1); host.appendChild(c); }
+      else if (t.length > 4 && t.startsWith('**')) { const b = document.createElement('b'); b.textContent = t.slice(2, -2); host.appendChild(b); }
+      else host.appendChild(document.createTextNode(t));
+    });
+  });
+}
+function aiBubble(role, text) {
+  const box = $('#aiMsgs'), d = document.createElement('div'); d.className = 'aim ' + (role === 'user' ? 'u' : role === 'err' ? 'err' : 'a'); d.dir = 'auto';
+  if (role === 'assistant') { const body = document.createElement('div'); aiRender(text, body); d.appendChild(body); const cp = document.createElement('button'); cp.className = 'cp'; cp.textContent = 'کپی'; cp.onclick = () => { navigator.clipboard.writeText(text).then(() => toast('کپی شد')).catch(() => {}); }; d.appendChild(cp); }
+  else d.textContent = text;
+  box.appendChild(d); box.scrollTop = box.scrollHeight; return d;
+}
+function aiPaint() {
+  const box = $('#aiMsgs'); box.textContent = '';
+  if (!AI.hist.length) {
+    const e = document.createElement('div'); e.className = 'aiempty'; e.textContent = 'سلام! هر سؤالی دارید بپرسید: توضیح یک موضوع، ترجمه، نوشتن متن، برنامه‌نویسی، آشپزی و…';
+    ['یک نامه اداری کوتاه به زبان اسپانیایی برایم بنویس', 'تفاوت رمزنگاری متقارن و نامتقارن را ساده توضیح بده', 'یک برنامه غذایی ساده برای یک هفته پیشنهاد بده'].forEach((q) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = q; b.onclick = () => { $('#aiIn').value = q; aiAsk(); }; e.appendChild(b); });
+    box.appendChild(e); return;
+  }
+  AI.hist.forEach((m) => aiBubble(m.role, m.content));
+}
+async function openAI() {
+  $('#ai').hidden = false; await aiLoad(); aiPaint(); $('#aiIn').focus();
+  if (AI.on === null) { try { AI.on = (await api('/api/ai/status')).on; } catch { AI.on = null; } }
+  if (AI.on === false) aiBubble('err', 'هوش مصنوعی هنوز روی سرور فعال نشده است. مدیر باید کلید API را در برنامه «کلید» وارد کند.');
+}
+async function aiAsk() {
+  const inp = $('#aiIn'), q = inp.value.trim(); if (!q || AI.busy) return;
+  AI.busy = true; inp.value = ''; inp.style.height = ''; if (!AI.hist.length) $('#aiMsgs').textContent = '';
+  AI.hist.push({ role: 'user', content: q }); aiBubble('user', q);
+  const w = aiBubble('assistant', ''); w.firstChild.className = 'aidots'; w.firstChild.innerHTML = '<span></span><span></span><span></span>'; w.lastChild.hidden = true;
+  try {
+    const r = await api('/api/ai', { messages: AI.hist.slice(-20) });
+    AI.hist.push({ role: 'assistant', content: r.reply }); w.remove(); aiBubble('assistant', r.reply); aiSave();
+  } catch (e) {
+    w.remove(); AI.hist.pop(); aiBubble('err', e.message || 'خطا'); inp.value = q;
+  } finally { AI.busy = false; }
+}
+$('#btnAI').onclick = openAI; $('#aiBack').onclick = () => { $('#ai').hidden = true; };
+$('#aiClear').onclick = () => { if (AI.hist.length && !confirm('گفتگوی هوش مصنوعی پاک شود؟')) return; AI.hist = []; aiSave(); aiPaint(); };
+$('#aiForm').onsubmit = (e) => { e.preventDefault(); aiAsk(); };
+$('#aiIn').addEventListener('input', (e) => { e.target.style.height = 'auto'; e.target.style.height = Math.min(140, e.target.scrollHeight) + 'px'; });
+$('#aiIn').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !/Android|iPhone|iPad/i.test(navigator.userAgent)) { e.preventDefault(); aiAsk(); } });
+
 applyTheme(curTheme());
 (async () => {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

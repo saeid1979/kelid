@@ -230,3 +230,27 @@ li.none{color:var(--dim);justify-content:center;cursor:default!important;padding
 @media (max-width:760px){#cprof{place-items:end center}}
 
 .older{align-self:center;margin:8px auto;padding:7px 16px;border-radius:999px;border:1px solid var(--line,#2a3640);background:transparent;color:var(--dim);font:inherit;font-size:13px;cursor:pointer}
+
+#ai{position:fixed;inset:0;z-index:36;background:var(--bg);display:flex;flex-direction:column}
+#ai[hidden]{display:none}
+.aihead{display:flex;align-items:center;gap:8px;padding:calc(8px + env(safe-area-inset-top)) 10px 8px;background:var(--panel);border-bottom:1px solid var(--line)}
+.aiti{flex:1;display:flex;flex-direction:column;line-height:1.35}.aiti small{color:var(--dim);font-size:12px}
+.ainote{font-size:12px;color:var(--warn);padding:7px 14px;background:var(--raise);line-height:1.6}
+#aiMsgs{flex:1;overflow:auto;padding:14px 12px;display:flex;flex-direction:column;gap:10px;scroll-behavior:smooth}
+.aim{max-width:min(92%,640px);padding:9px 13px;border-radius:16px;line-height:1.75;white-space:pre-wrap;word-break:break-word;font-size:15px}
+.aim.u{align-self:flex-start;background:var(--me);color:var(--me-txt);border-end-start-radius:4px}
+.aim.a{align-self:flex-end;background:var(--peer);border:1px solid var(--line);border-end-end-radius:4px}
+.aim.a pre{direction:ltr;text-align:left;background:var(--raise);border-radius:10px;padding:10px;overflow:auto;font:13px/1.55 ui-monospace,Menlo,Consolas,monospace;margin:6px 0;white-space:pre}
+.aim.a code{direction:ltr;unicode-bidi:isolate;background:var(--raise);padding:1px 5px;border-radius:5px;font:13px ui-monospace,Menlo,Consolas,monospace}
+.aim.a pre code{background:none;padding:0}
+.aim .cp{display:block;margin-top:6px;background:none;color:var(--dim);font-size:12px;padding:2px 0}
+.aim.err{align-self:center;color:var(--red);background:none;border:0;font-size:13px}
+.aidots span{display:inline-block;width:7px;height:7px;margin:0 2px;border-radius:50%;background:var(--dim);animation:aid 1s infinite}
+.aidots span:nth-child(2){animation-delay:.15s}.aidots span:nth-child(3){animation-delay:.3s}
+@keyframes aid{0%,80%,100%{opacity:.25}40%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.aidots span{animation:none}}
+.aiempty{margin:auto;text-align:center;color:var(--dim);max-width:340px;line-height:1.9}
+.aiempty button{display:block;width:100%;margin-top:8px;text-align:start}
+#aiForm{display:flex;gap:8px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:var(--panel);border-top:1px solid var(--line);align-items:flex-end}
+#aiForm textarea{flex:1;background:var(--raise);border:0;border-radius:22px;padding:11px 16px;resize:none;max-height:140px;line-height:1.5}
+#aiForm .icon{width:42px;height:42px;margin-bottom:1px}

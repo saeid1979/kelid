@@ -11,7 +11,7 @@
 <title>پیام‌رسان خصوصی</title>
 <link rel="preload" href="/fonts/Vazirmatn-Regular.ttf" as="font" type="font/ttf" crossorigin>
 <script>try{var t=localStorage.getItem('theme');if(t==='dark'||t==='light')document.documentElement.dataset.theme=t}catch(e){}</script>
-<link rel="stylesheet" href="/style.css?v=19">
+<link rel="stylesheet" href="/style.css?v=20">
 <style>#boot{position:fixed;inset:0;z-index:9999;background:#0d1116;color:#e8edf2;display:flex;flex-direction:column;align-items:center;justify-content:center;font:15px sans-serif;text-align:center;padding:24px}#boot pre{direction:ltr;text-align:left;font-size:11px;opacity:.7;white-space:pre-wrap;max-width:100%}</style>
 <script>(function(){var errs=[];function show(m){errs.push(m);var b=document.getElementById('boot');if(b){var p=b.querySelector('pre');if(p)p.textContent=errs.slice(0,6).join('\n')}}
 window.addEventListener('error',function(e){show((e.message||'error')+' @'+(e.filename||'').split('/').pop()+':'+e.lineno)});
@@ -71,7 +71,7 @@ setTimeout(function(){var b=document.getElementById('boot');if(b){var t=b.queryS
   <aside id="side">
     <header>
       <div class="me"><span id="meAv" class="av sm"></span><div class="mt"><span id="meName"></span><small>رمزنگاری سرتاسری</small></div></div>
-      <div class="hb"><button id="btnGroup" class="icon" title="ساخت گروه جدید"><svg class="i"><use href="#i-users"/></svg></button><button id="btnSettings" class="icon" title="تنظیمات و پشتیبان‌گیری"><svg class="i"><use href="#i-gear"/></svg></button><button id="btnLogout" class="icon" title="خروج"><svg class="i"><use href="#i-out"/></svg></button></div>
+      <div class="hb"><button id="btnAI" class="icon" title="هوش مصنوعی"><svg class="i"><use href="#i-fx"/></svg></button><button id="btnGroup" class="icon" title="ساخت گروه جدید"><svg class="i"><use href="#i-users"/></svg></button><button id="btnSettings" class="icon" title="تنظیمات و پشتیبان‌گیری"><svg class="i"><use href="#i-gear"/></svg></button><button id="btnLogout" class="icon" title="خروج"><svg class="i"><use href="#i-out"/></svg></button></div>
     </header>
     <button id="btnNotif" hidden>فعال‌سازی اعلان تماس و پیام</button>
     <button id="btnTest" hidden>آزمایش اعلان</button>
@@ -163,8 +163,14 @@ setTimeout(function(){var b=document.getElementById('boot');if(b){var t=b.queryS
 <div id="cprof" hidden><div class="box"><div id="cpAv"></div><h3 id="cpName"></h3><p id="cpUser" class="sub" dir="ltr"></p><p id="cpStat" class="cpstat"></p><p id="cpSince" class="sub"></p><ul id="cpMembers" hidden></ul>
 <div class="cpbtns"><button type="button" id="cpMsg">پیام</button><button type="button" id="cpVoice">تماس صوتی</button><button type="button" id="cpVideo">تماس تصویری</button></div>
 <button type="button" id="cpVerify" class="linkbtn">🔐 شماره امنیتی (تأیید هویت)</button><button type="button" id="cpClose">بستن</button></div></div>
+<div id="ai" hidden>
+  <div class="aihead"><button id="aiBack" class="icon" title="بازگشت"><svg class="i"><use href="#i-back"/></svg></button><div class="aiti"><b>هوش مصنوعی ✨</b><small>هر سؤالی دارید بپرسید</small></div><button id="aiClear" class="icon" title="پاک کردن گفتگو"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <div class="ainote">🔓 این بخش رمزنگاری سر تا سر ندارد: سؤال‌های شما برای پاسخ‌دادن به سرویس هوش مصنوعی گوگل فرستاده می‌شود. اطلاعات خصوصی (رمز، شماره کارت و…) ننویسید.</div>
+  <div id="aiMsgs"></div>
+  <form id="aiForm"><textarea id="aiIn" rows="1" placeholder="سؤال خود را بنویسید…" dir="auto"></textarea><button id="aiSend" type="submit" class="icon primary" title="ارسال"><svg class="i"><use href="#i-send"/></svg></button></form>
+</div>
 <div id="toast" hidden></div>
 <script src="/fx.js?v=3"></script>
-<script src="/app.js?v=23"></script>
+<script src="/app.js?v=24"></script>
 </body>
 </html>
