@@ -957,7 +957,7 @@ const el = { call: $('#call'), rv: $('#remoteV'), lv: $('#localV'), state: $('#c
 
 function ring(on) {
   clearInterval(ringTimer); ringTimer = null;
-  if (!on) { if (navigator.vibrate) navigator.vibrate(0); if (window.AndroidApp) try { AndroidApp.stopRing(); } catch {} return; }
+  if (!on) { if (navigator.vibrate) navigator.vibrate(0); if (window.AndroidApp) try { AndroidApp.stopRing(); } catch {} if (ringCtx) { try { ringCtx.close(); } catch {} ringCtx = null; } return; }
   const beep = () => { try { ringCtx = ringCtx || new AudioContext(); const o = ringCtx.createOscillator(), g = ringCtx.createGain(); o.frequency.value = 440; g.gain.value = 0.08; o.connect(g); g.connect(ringCtx.destination); o.start(); o.stop(ringCtx.currentTime + 0.6); if (navigator.vibrate) navigator.vibrate(500); } catch {} };
   beep(); ringTimer = setInterval(beep, 2000);
 }
@@ -1249,6 +1249,7 @@ const curTheme = () => { try { return localStorage.getItem('theme') || 'auto'; }
 try { matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if (curTheme() === 'auto') applyTheme('auto'); }); } catch {}
 
 /* ---------- شروع ---------- */
+document.addEventListener('visibilitychange', () => { if (document.hidden && !call && !g && typeof rec !== 'undefined' && !rec && ringCtx) { try { ringCtx.close(); } catch {} ringCtx = null; } });
 applyTheme(curTheme());
 (async () => {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
