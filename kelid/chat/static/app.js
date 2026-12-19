@@ -100,7 +100,7 @@ const dayKey = (ts) => { const d = new Date(ts); return d.getFullYear() + '-' + 
 const dayLabel = (ts) => (dayKey(ts) === dayKey(Date.now()) ? 'امروز' : dayKey(ts) === dayKey(Date.now() - 864e5) ? 'دیروز' : new Date(ts).toLocaleDateString('fa-IR', { weekday: 'long', month: 'long', day: 'numeric' }));
 const fmtWhen = (ts) => (dayKey(ts) === dayKey(Date.now()) ? fmtTime(ts) : dayKey(ts) === dayKey(Date.now() - 864e5) ? 'دیروز' : new Date(ts).toLocaleDateString('fa-IR', { month: 'short', day: 'numeric' }));
 const sameGroup = (a, b) => !!(a && b && !a.sys && !b.sys && a.me === b.me && (a.from || '') === (b.from || '') && b.ts - a.ts < 300000 && dayKey(a.ts) === dayKey(b.ts));
-const sumOf = (m) => (m.gm ? '🎮 بازی ' + XT.gameName(m.gm.type) : m.loc ? '📍 موقعیت مکانی' : m.f && m.f.kind === 'sticker' ? '🏷️ استیکر' : m.f ? (m.f.kind === 'image' ? '📷 عکس' : m.f.kind === 'voice' ? '🎤 پیام صوتی' : m.f.kind === 'audio' ? '🎵 ' + m.f.name : m.f.kind === 'video' ? '🎬 ' + m.f.name : '📎 ' + m.f.name) : m.t || '');
+const sumOf = (m) => (m.pl ? '📊 ' + m.pl.q : m.f && m.f.rd ? '🎥 ویدیو پیام' : m.gm ? '🎮 بازی ' + XT.gameName(m.gm.type) : m.loc ? '📍 موقعیت مکانی' : m.f && m.f.kind === 'sticker' ? '🏷️ استیکر' : m.f ? (m.f.kind === 'image' ? '📷 عکس' : m.f.kind === 'voice' ? '🎤 پیام صوتی' : m.f.kind === 'audio' ? '🎵 ' + m.f.name : m.f.kind === 'video' ? '🎬 ' + m.f.name : '📎 ' + m.f.name) : m.t || '');
 async function kvDel(k) { const db = await idb; return new Promise((res) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').delete(k); t.oncomplete = res; t.onerror = res; }); }
 async function loadChat(name) { if (!S.chats.has(name)) S.chats.set(name, (await kvGet('chat:' + name)) || []); return S.chats.get(name); }
 async function saveContacts() { await kvSet('contacts', S.contacts); renderContacts(); }
@@ -117,11 +117,11 @@ const recipients = (k) => (isBot(k) ? [] : isGroup(k) ? ((findC(k) || {}).member
 function renderContacts() {
   const ul = $('#contacts'); ul.textContent = '';
   if (!S.contacts.length) { const li = document.createElement('li'); li.className = 'none'; li.textContent = 'هنوز گفتگویی نیست. با نام کاربری یک مخاطب اضافه کن.'; ul.append(li); return; }
-  [...S.contacts].sort((a, b) => b.ts - a.ts).forEach((c) => {
+  [...S.contacts].filter((c) => !!c.arch === !!S.showArch).sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.ts - a.ts).forEach((c) => {
     const li = document.createElement('li'); if (c.name === S.cur) li.className = 'on';
     const ci = document.createElement('div'); ci.className = 'ci';
-    const b = document.createElement('b'); b.textContent = titleOf(c.name); if (!c.group && !isBot(c.name) && !(PROF[c.name] && PROF[c.name].dn)) b.style.direction = 'ltr';
-    const s = document.createElement('small'); s.textContent = c.last || 'بدون پیام';
+    const b = document.createElement('b'); b.textContent = (c.pinned ? '📌 ' : '') + titleOf(c.name); if (!c.group && !isBot(c.name) && !(PROF[c.name] && PROF[c.name].dn)) b.style.direction = 'ltr';
+    const s = document.createElement('small'); s.textContent = c.draft && c.name !== S.cur ? '✏️ پیش‌نویس: ' + c.draft.slice(0, 40) : c.last || 'بدون پیام'; if (c.draft && c.name !== S.cur) s.style.color = 'var(--acc)';
     ci.append(b, s);
     const cr = document.createElement('div'); cr.className = 'cr';
     const w = document.createElement('span'); w.className = 'when'; w.textContent = c.last ? fmtWhen(c.ts) : ''; cr.append(w);
@@ -130,6 +130,7 @@ function renderContacts() {
     li.onclick = () => openChat(c.name);
     ul.append(li);
   });
+  XT2.decorateList(ul);
 }
 
 /* ----- فایل‌ها: رمزنگاری سرتاسری؛ سرور فقط بایت‌های رمزشده را نگه می‌دارد (۱۴ روز) ----- */
@@ -185,10 +186,12 @@ function mediaEl(m) {
     if (k === 'image') { const img = document.createElement('img'); img.onerror = () => unsupported(b); img.src = url; img.onclick = () => openViewer(url, b, f.name); box.append(img); return; }
     const e = document.createElement(k === 'video' ? 'video' : 'audio'); e.controls = true; e.preload = 'metadata'; if (k === 'video') { e.playsInline = true; e.setAttribute('playsinline', ''); }
     e.onerror = () => unsupported(b); e.src = url; box.append(e);
+    if (f.rd && k === 'video') { box.classList.add('round'); e.controls = false; e.loop = false; e.onclick = () => { e.paused ? e.play() : e.pause(); }; e.play().catch(() => {}); }
+    if (f.kind === 'voice') { const sp = document.createElement('button'); sp.type = 'button'; sp.className = 'spd'; sp.textContent = '1×'; sp.onclick = () => { const n = { 1: 1.5, 1.5: 2, 2: 1 }[e.playbackRate] || 1; e.playbackRate = n; sp.textContent = n + '×'; }; box.append(sp); }
     if (k === 'audio' || k === 'video') { const nm = document.createElement('div'); nm.className = 'mname'; nm.textContent = f.name + ' · ' + fmtSize(f.size); box.append(nm); }
     if (k === 'video' || (k === 'audio' && f.kind !== 'voice')) { const bar = document.createElement('div'); bar.className = 'mbar'; if (window.AndroidApp && AndroidApp.openFile) { const o = document.createElement('button'); o.textContent = '↗️ باز کردن با برنامه دیگر'; o.onclick = () => openExternal(b, f.name); bar.append(o); } const sv = document.createElement('button'); sv.textContent = '💾 ذخیره'; sv.onclick = () => saveBlob(b, f.name); bar.append(sv); box.append(bar); }
   };
-  if (k === 'image' || k === 'voice') { ph.textContent = icon + ' در حال بارگیری…'; loadFile(m).then(player).catch(fail); return box; }
+  if (k === 'image' || k === 'voice' || (f.rd && k === 'video')) { ph.textContent = icon + ' در حال بارگیری…'; loadFile(m).then(player).catch(fail); return box; }
   if (k === 'audio' || k === 'video') {
     ph.style.cursor = 'pointer'; ph.textContent = icon + ' ' + f.name + ' (' + fmtSize(f.size) + ') — برای ' + (k === 'video' ? 'پخش ویدیو' : 'پخش') + ' لمس کن';
     ph.onclick = () => { ph.onclick = null; ph.textContent = icon + ' در حال بارگیری…'; loadFile(m).then(player).catch(fail); };
@@ -220,13 +223,15 @@ function msgEl(m, prev) {
     q.append(qb, qt); q.onclick = (e) => { e.stopPropagation(); scrollToMsg(m.r.id); }; d.append(q);
   }
   if (m.f && m.f.kind === 'sticker') d.classList.add('stk');
+  XT2.decorate(d, m);
   if (m.gm) d.append(XT.gameEl(m));
   if (m.loc) d.append(XT.locEl(m));
   if (m.f) d.append(mediaEl(m));
   if (m.tr) { const tr = document.createElement('div'); tr.className = 'tr'; tr.dir = 'auto'; tr.textContent = '📝 ' + m.tr; d.append(tr); }
-  if (m.t) { const t = document.createElement('span'); t.dir = 'auto'; t.textContent = m.t; d.append(t); }
+  if (m.t) d.append(XT2.richText(m.t));
+  XT2.extras(d, m);
   if (!m.sys) {
-    const meta = document.createElement('span'); meta.className = 'meta'; meta.textContent = fmtTime(m.ts);
+    const meta = document.createElement('span'); meta.className = 'meta'; meta.textContent = fmtTime(m.ts); XT2.metaMarks(meta, m);
     if (m.me) { const tk = document.createElement('span'); tk.className = 'tk' + (m.st === 3 ? ' read' : ''); tk.textContent = ['⏳', '✓', '✓✓', '✓✓'][m.st || 0]; meta.append(tk); }
     d.append(meta);
     if (m.rx && Object.keys(m.rx).length) {
@@ -253,7 +258,7 @@ async function pushMsg(name, m) {
   if (m.id && arr.some((x) => x.id === m.id)) return false; // جلوگیری از تکرار
   const prevM = arr[arr.length - 1]; arr.push(m); if (arr.length > 2000) arr.splice(0, arr.length - 2000);
   await kvSet('chat:' + name, arr);
-  const c = contact(name); c.last = (m.me ? '✓ ' : isGroup(name) && m.from ? m.from + ': ' : '') + sumOf(m).slice(0, 40); c.ts = m.ts;
+  const c = contact(name); if (!m.me && !m.sys && c.arch) c.arch = false; c.last = (m.me ? '✓ ' : isGroup(name) && m.from ? m.from + ': ' : '') + sumOf(m).slice(0, 40); c.ts = m.ts;
   const seen = S.cur === name && document.visibilityState === 'visible';
   if (!m.me && !m.sys && !seen) c.unread++;
   await saveContacts();
@@ -290,14 +295,15 @@ async function removeMsgs(key, ids) {
 }
 
 async function openChat(name) {
+  if (S.cur && S.cur !== name) XT2.leaveRoom(S.cur);
   S.cur = name; document.body.classList.add('inroom');
   const g = isGroup(name), c = findC(name);
   $('#empty').hidden = true; $('#room').hidden = false; $('#peerName').textContent = titleOf(name); paintAv($('#peerAv'), name, g); syncSend();
   $('#btnVerify').hidden = g || isBot(name); $('#keyWarn').hidden = true; clearReply(); updStat(); refreshPresence();
-  $('#sendForm').hidden = !!(c && c.left);
+  $('#sendForm').hidden = !!(c && (c.left || (c.channel && c.admin !== S.me)));
   await loadChat(name); renderMsgs();
   if (c) { c.unread = 0; await saveContacts(); }
-  XT.roomUi(name);
+  XT.roomUi(name); XT2.roomUi(name); XT2.enterRoom(name);
   if (!g && !isBot(name)) { try { const p = await getPeer(name); $('#keyWarn').hidden = !p.changed; } catch (e) { toast(e.message); } }
   markRead(name);
 }
@@ -317,6 +323,7 @@ async function sendMessage(key, body, opts = {}) {
   if (isGroup(key)) full.g = key.slice(2);
   if (replyTo && !opts.noReply) { full.r = replyTo; clearReply(); }
   const m = { id, me: true, t: body.t || '', ts, st: 0 }; if (body.f) m.f = body.f; if (body.gm) m.gm = body.gm; if (body.loc) m.loc = body.loc; if (full.r) m.r = full.r;
+  XT2.outFields(key, body, full, m);
   if (opts.blob) await kvSet('blob:' + id, opts.blob);
   await pushMsg(key, m);
   for (const p of peers) wsSend({ type: 'msg', to: p.name, id: isGroup(key) ? id + ':' + p.name : id, ...(await encryptFor(p, full)) });
@@ -325,7 +332,7 @@ async function sendMessage(key, body, opts = {}) {
 async function sendCtl(to, body) {
   try { const p = await getPeer(to); if (p.changed) return; wsSend({ type: 'msg', to, id: uid(), ctl: true, ...(await encryptFor(p, body)) }); } catch {}
 }
-const sendText = (text) => (S.cur && text.trim() ? (isBot(S.cur) ? XT.botAsk(text.trim()) : sendMessage(S.cur, { t: text })) : null);
+const sendText = async (text) => { if (XT2.isEditing()) return XT2.commitEdit(text); if (!S.cur || !text.trim()) return null; if (isBot(S.cur)) return XT.botAsk(text.trim()); const lp = await XT2.previewFor(text); return sendMessage(S.cur, { t: text, ...(lp ? { lp } : {}) }); };
 async function sendFile(file, opts = {}) {
   const key = opts.key || S.cur; if (!key) return;
   const c = findC(key); if (c && c.left) return toast('از این گروه خارج شده‌اید');
@@ -343,7 +350,7 @@ async function sendFile(file, opts = {}) {
     const body = new Uint8Array(12 + ct.length); body.set(iv); body.set(ct, 12);
     const r = await fetch('/api/blob?to=' + encodeURIComponent(to.join(',')), { method: 'POST', headers: { Authorization: 'Bearer ' + S.token, 'Content-Type': 'application/octet-stream' }, body });
     const j = await r.json().catch(() => ({})); if (!r.ok) return toast(j.error || 'ارسال فایل ناموفق بود');
-    await sendMessage(key, { t: '', f: { fid: j.id, key: toB64(raw), name, mime, size: blob.size, kind, dur: opts.dur || 0 } }, { blob });
+    await sendMessage(key, { t: '', f: { fid: j.id, key: toB64(raw), name, mime, size: blob.size, kind, dur: opts.dur || 0, ...(opts.rd ? { rd: 1 } : {}) }, ...(opts.fw ? { fw: opts.fw } : {}) }, { blob, noReply: !!opts.fw });
   } catch (e) { toast('ارسال فایل ناموفق بود: ' + (e.message || '')); }
 }
 
@@ -368,13 +375,14 @@ async function onControl(d, b) {
     if (!members.includes(S.me)) { if (c && !c.left) { c.left = true; await saveContacts(); pushMsg(gk, { id: '', me: false, sys: true, t: '⛔ شما از گروه حذف شدید', ts: Date.now() }); } return; }
     const isNew = !c;
     if (!c) { c = { name: gk, group: true, last: '', ts: Date.now(), unread: 0 }; S.contacts.push(c); }
-    c.title = String(b.name || 'گروه').slice(0, 40); c.members = members; c.admin = admin; c.left = false;
+    c.title = String(b.name || 'گروه').slice(0, 40); c.channel = !!b.ch; c.members = members; c.admin = admin; c.left = false;
     await saveContacts(); pushMsg(gk, { id: '', me: false, sys: true, t: isNew ? '👥 گروه «' + c.title + '» ساخته شد' : '👥 اعضای گروه به‌روز شد', ts: Date.now() });
     if (S.cur === gk) openChat(gk);
   } else if (b.k === 'react') {
     const key = b.g ? 'g:' + b.g : d.from, c = findC(key);
     if (b.g && !(c && c.members.includes(d.from))) return;
     await setRx(key, String(b.id || ''), d.from, String(b.e || '').slice(0, 8));
+  } else if (b.k === 'edit' || b.k === 'vote' || b.k === 'pin' || b.k === 'ttl') { await XT2.onCtl(d, b);
   } else if (b.k === 'gmv' || b.k === 'loc') { await XT.onCtl(d, b);
   } else if (b.k === 'gleave') {
     const gk = 'g:' + String(b.gid || ''), c = findC(gk);
@@ -393,12 +401,12 @@ function react(m, e) {
 }
 let replyTo = null;
 function setReply(m) { replyTo = { id: m.id, who: m.me ? S.me : m.from || S.cur, t: sumOf(m).slice(0, 80) }; $('#replyBar').hidden = false; $('#replyTxt').textContent = replyTo.who + ': ' + replyTo.t; $('#msgIn').focus(); }
-function clearReply() { replyTo = null; const b = $('#replyBar'); if (b) b.hidden = true; }
+function clearReply() { XT2.cancelEdit(); replyTo = null; const b = $('#replyBar'); if (b) b.hidden = true; }
 function scrollToMsg(id) {
   const el = document.querySelector('.msg[data-id="' + CSS.escape(id) + '"]'); if (!el) return toast('پیام اصلی پیدا نشد');
   el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1600);
 }
-function broadcastGroup(c) { c.members.filter((m) => m !== S.me).forEach((m) => sendCtl(m, { k: 'ginfo', gid: c.name.slice(2), name: c.title, members: c.members, admin: c.admin })); }
+function broadcastGroup(c) { c.members.filter((m) => m !== S.me).forEach((m) => sendCtl(m, { k: 'ginfo', gid: c.name.slice(2), name: c.title, members: c.members, admin: c.admin, ch: c.channel ? 1 : 0 })); }
 async function createGroup() {
   const name = await ask('گروه جدید', { input: true, placeholder: 'نام گروه' }); if (!name) return;
   const list = await ask('اعضا', { input: true, msg: 'نام کاربری اعضا را با کاما جدا کنید (مثلاً ali,sara)', placeholder: 'ali,sara' }); if (!list) return;
@@ -424,7 +432,7 @@ function msgMenu(m) {
   if (m.t) items.push({ label: '📋 کپی متن', fn: () => { (navigator.clipboard ? navigator.clipboard.writeText(m.t) : Promise.reject()).then(() => toast('کپی شد'), () => toast('کپی ممکن نشد')); } });
   if (m.f && window.AndroidApp && AndroidApp.openFile) items.push({ label: '↗️ باز کردن با برنامه دیگر', fn: async () => { try { await openExternal(await loadFile(m), m.f.name); } catch { toast('فایل در دسترس نیست'); } } });
   if (m.f) items.push({ label: '💾 ذخیره فایل', fn: async () => { try { await saveBlob(await loadFile(m), m.f.name); } catch { toast('فایل در دسترس نیست'); } } });
-  XT.menuItems(m, items);
+  XT.menuItems(m, items); XT2.menuItems(m, items);
   items.push({ label: '🗑️ حذف برای من', fn: () => removeMsgs(key, [m.id]) });
   if (m.me) items.push({ label: '🗑️ حذف برای همه', danger: true, fn: async () => {
     if (!(await ask('حذف برای همه', { msg: 'این پیام از دستگاه گیرنده‌ها هم پاک می‌شود.', ok: 'حذف' }))) return;
@@ -457,6 +465,7 @@ function roomMenu() {
     if (!(await ask('پاک کردن تاریخچه', { msg: 'همه پیام‌های این گفتگو از این دستگاه پاک می‌شود.', ok: 'پاک کن' }))) return;
     const arr = await loadChat(key); await removeMsgs(key, arr.map((m) => m.id).filter(Boolean)); arr.length = 0; await kvSet('chat:' + key, arr); renderMsgs(); updateLast(key);
   } });
+  XT2.roomItems(key, items);
   openSheet(titleOf(key), items);
 }
 function ask(title, o = {}) {
@@ -611,14 +620,15 @@ async function onMsg(d) {
   const m = { id: String(body.id || logical(d.id)).slice(0, 64), me: false, t: String(body.t || ''), ts: Math.round(d.ts * 1000) || Date.now(), from: d.from };
   if (body.r && typeof body.r === 'object') m.r = { id: String(body.r.id || '').slice(0, 64), who: String(body.r.who || '').slice(0, 30), t: String(body.r.t || '').slice(0, 100) };
   const f = body.f;
-  if (f && typeof f === 'object') m.f = { fid: String(f.fid || ''), key: String(f.key || ''), name: String(f.name || 'file').slice(0, 120), mime: String(f.mime || ''), size: +f.size || 0, kind: ['image', 'voice', 'file', 'audio', 'video', 'sticker'].includes(f.kind) ? f.kind : 'file', dur: +f.dur || 0 };
+  if (f && typeof f === 'object') m.f = { fid: String(f.fid || ''), key: String(f.key || ''), name: String(f.name || 'file').slice(0, 120), mime: String(f.mime || ''), size: +f.size || 0, kind: ['image', 'voice', 'file', 'audio', 'video', 'sticker'].includes(f.kind) ? f.kind : 'file', dur: +f.dur || 0, rd: f.kind === 'video' && !!f.rd };
   if (body.gm && body.gm.type && XT.validGame(body.gm.type)) m.gm = { type: String(body.gm.type), s: XT.initGame(body.gm.type) };
   if (body.loc && typeof body.loc === 'object') m.loc = XT.cleanLoc(body.loc);
+  if (!XT2.inFields(body, m, key, d)) { wsSend({ type: 'ack', id: d.id }); return; }
   const fresh = await pushMsg(key, m);
   wsSend({ type: 'ack', id: d.id });
   if (!fresh) return;
   if (m.f && ['image', 'voice', 'sticker'].includes(m.f.kind)) loadFile(m).catch(() => {});
-  if (document.visibilityState !== 'visible') notify(titleOf(key), { body: 'پیام جدید 🔒', tag: 'msg-' + key });
+  if (document.visibilityState !== 'visible') notify(titleOf(key), { body: m.mn ? 'شما را منشن کرد 🔒' : 'پیام جدید 🔒', tag: 'msg-' + key });
   else if (S.cur === key) markRead(key);
 }
 
@@ -815,9 +825,11 @@ function settingsMenu(cat) {
     { label: '☁️ بازیابی از سرور', fn: restoreFromServer },
     { label: '💾 ذخیره پشتیبان در فایل', fn: backupToFile },
     { label: '📂 بازیابی از فایل', fn: () => $('#restoreIn').click() },
+    { label: '🖼️ پس‌زمینهٔ گفتگو', fn: () => XT2.wallMenu() },
+    { label: '🔗 پیش‌نمایش لینک: ' + (XT2.lpOn() ? 'روشن (خاموش کن)' : 'خاموش (روشن کن)'), fn: () => XT2.lpToggle() },
     { label: S.hide ? '👁️ آخرین بازدید و «در حال تایپ»: خاموش (روشن کن)' : '👁️ آخرین بازدید و «در حال تایپ»: روشن (خاموش کن)', fn: async () => { S.hide = !S.hide; await kvSet('hidePres', S.hide); wsSend({ type: 'prefs', hide: S.hide }); refreshPresence(); toast(S.hide ? 'دیگر وضعیت شما دیده نمی‌شود (و وضعیت دیگران را هم نمی‌بینید)' : 'وضعیت آنلاین و تایپ روشن شد'); } },
   ];
-  const sets = { look: [0, 1], call: [2, 3], backup: [4, 5, 6, 7], priv: [8] }, titles = { look: '🎨 ظاهر و پروفایل', call: '📞 تماس', backup: '☁️ پشتیبان‌گیری', priv: '🔒 حریم خصوصی', app: '🔄 برنامه' };
+  const sets = { look: [0, 1, 8], call: [2, 3], backup: [4, 5, 6, 7], priv: [10, 9] }, titles = { look: '🎨 ظاهر و پروفایل', call: '📞 تماس', backup: '☁️ پشتیبان‌گیری', priv: '🔒 حریم خصوصی', app: '🔄 برنامه' };
   const upd = window.AndroidApp && AndroidApp.checkUpdate ? [{ label: '🔄 بررسی نسخه جدید برنامه', fn: () => AndroidApp.checkUpdate() }] : [];
   if (cat) return openSheet(titles[cat].replace(/^\S+\s/, ''), cat === 'app' ? upd : sets[cat].map((i) => items[i]));
   openSheet('تنظیمات', Object.keys(titles).filter((k) => k !== 'app' || upd.length).map((k) => ({ label: titles[k], fn: () => settingsMenu(k) })));
@@ -1285,7 +1297,7 @@ $('#authForm').onsubmit = async (e) => {
 };
 async function startApp() {
   await ensureKeys(); S.contacts = (await kvGet('contacts')) || []; S.calls = (await kvGet('calls')) || []; S.hide = !!(await kvGet('hidePres'));
-  $('#auth').hidden = true; $('#app').hidden = false; $('#meName').textContent = S.me; loadProf(S.me, true); paintAv($('#meAv'), S.me); renderContacts(); connect(); XT.ensureBot();
+  $('#auth').hidden = true; $('#app').hidden = false; $('#meName').textContent = S.me; loadProf(S.me, true); paintAv($('#meAv'), S.me); renderContacts(); connect(); XT.ensureBot(); XT2.init();
   if (window.AndroidApp) try { AndroidApp.setSession(S.token, S.me); } catch {}
   setupPush();
 }
@@ -1305,7 +1317,7 @@ $('#addForm').onsubmit = async (e) => {
   try { await getPeer(n); contact(n); await saveContacts(); $('#addName').value = ''; openChat(n); } catch (x) { toast(x.message); }
 };
 function syncSend() { const has = $('#msgIn').value.trim().length > 0; $('#btnSend').hidden = !has; $('#btnMic').hidden = has; }
-$('#sendForm').onsubmit = async (e) => { e.preventDefault(); const v = $('#msgIn').value; $('#msgIn').value = ''; $('#msgIn').style.height = ''; syncSend(); e.target.querySelector('#msgIn').style.height = '44px'; await sendText(v); };
+$('#sendForm').onsubmit = async (e) => { e.preventDefault(); const v = $('#msgIn').value; XT2.clearDraft(); $('#msgIn').value = ''; $('#msgIn').style.height = ''; syncSend(); e.target.querySelector('#msgIn').style.height = '44px'; await sendText(v); };
 $('#msgIn').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && window.innerWidth > 760) { e.preventDefault(); $('#sendForm').requestSubmit(); } };
 $('#msgIn').oninput = (e) => { sendTyping(); syncSend(); e.target.style.height = "44px"; e.target.style.height = Math.max(44, Math.min(120, e.target.scrollHeight)) + 'px'; };
 $('#btnAttach').onclick = () => XT.attach();

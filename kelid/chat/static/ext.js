@@ -290,8 +290,10 @@ const XT = (() => {
     openSheet('منو', [
       { head: 'گفتگو' },
       { label: '👥 گروه جدید', fn: () => $('#btnGroup').click() },
+      { label: '📢 کانال جدید', fn: () => XT2.createChannel() },
       { label: '👤 پروفایل من', fn: () => openProfile() },
       { head: 'ابزارها' },
+      { label: '⭐ پیام‌های ستاره‌دار', fn: () => XT2.showStarred() },
       { label: '🏠 املاک (کلید)', fn: openKelid },
       { label: '🏷️ استیکرهای من', fn: openStk },
       { label: '🤖 ربات هوا و فوتبال', fn: () => { document.body.classList.add('inroom'); openChat('b:bot'); } },
@@ -309,6 +311,8 @@ const XT = (() => {
     if (bot) return toast('به ربات فقط متن بفرست');
     openSheet('افزودن', [
       { label: '🖼️ عکس و فایل', fn: () => $('#fileIn').click() },
+      { label: '📊 نظرسنجی', fn: () => XT2.newPoll() },
+      { label: '🎥 ویدیو پیام گرد', fn: () => XT2.recVideo() },
       { label: '🏷️ استیکرها', fn: openStk },
       { label: '🎮 بازی دو نفره', fn: () => openSheet('بازی', [{ label: '❌ دوز', fn: () => startGame('ttt') }, { label: '🔴 چهار در ردیف', fn: () => startGame('c4') }, { label: '✊ سنگ، کاغذ، قیچی', fn: () => startGame('rps') }]) },
       { label: '📍 موقعیت مکانی', fn: () => openSheet('موقعیت مکانی', [{ label: '📍 فقط موقعیت فعلی', fn: () => shareLoc(0) }, { label: '🔴 زنده — ۱۵ دقیقه', fn: () => shareLoc(15) }, { label: '🔴 زنده — ۱ ساعت', fn: () => shareLoc(60) }, { label: '🔴 زنده — ۸ ساعت', fn: () => shareLoc(480) }]) },

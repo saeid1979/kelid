@@ -24,7 +24,7 @@ from collections import defaultdict, deque
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import bots, webpush
+from . import bots, preview, webpush
 
 BASE = Path(__file__).parent
 STATIC = BASE / "static"
@@ -340,6 +340,25 @@ async def h_ai(req):
         print(f"[chat] AI error {type(e).__name__}: {e}", flush=True)
         return err("به سرویس هوش مصنوعی وصل نشد", 502)
     return jresp({"reply": reply or "(پاسخی نیامد)"})
+
+
+async def h_preview(req):
+    u = user_from_token(req.bearer())
+    if not u:
+        return err("unauthorized", 401)
+    q = ai_hits["pv:" + u]
+    now = time.time()
+    while q and q[0] < now - 600:
+        q.popleft()
+    if len(q) >= 25:
+        return err("تعداد درخواست زیاد است", 429)
+    q.append(now)
+    url = str(req.json().get("u") or "")[:500]
+    try:
+        r = await asyncio.wait_for(asyncio.to_thread(preview.fetch, url), 8)
+    except Exception:
+        return err("پیش‌نمایش ممکن نشد", 502)
+    return jresp(r)
 
 
 async def h_bot(req):
@@ -662,6 +681,7 @@ ROUTES = {
     ("GET", "/api/ai/status"): h_ai_status,
     ("POST", "/api/ai/transcribe"): h_transcribe,
     ("POST", "/api/bot"): h_bot,
+    ("POST", "/api/preview"): h_preview,
     ("GET", "/api/ice"): h_ice,
     ("GET", "/api/push/key"): h_push_key,
     ("POST", "/api/push/subscribe"): h_push_subscribe,
