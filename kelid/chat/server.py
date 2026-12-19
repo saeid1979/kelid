@@ -175,7 +175,7 @@ def static_response(path, headers=None):
     st = f.stat()
     etag = '"%x-%x"' % (int(st.st_mtime), st.st_size)
     extra = {"ETag": etag, "Vary": "Accept-Encoding"}
-    if rel.startswith("fx/"):  # big, never-changing effect engine files: cache for a month
+    if rel.startswith("fx/") or rel == "tv/hls.min.js":  # big, never-changing effect engine files: cache for a month
         extra["Cache-Control"] = "public, max-age=2592000, immutable"
     else:
         extra["Cache-Control"] = "no-cache"  # revalidate (cheap 304) so updates reach phones at once

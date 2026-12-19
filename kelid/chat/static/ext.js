@@ -259,6 +259,28 @@ const XT = (() => {
   }
   function openStk() { buildStk(); $('#stk').hidden = false; renderStk(); }
 
+
+  /* ================= تلویزیون (JavidTv داخل چت) ================= */
+  function openTV() {
+    let p = $('#tvp');
+    if (!p) {
+      p = el('div'); p.id = 'tvp';
+      const bar = el('div', 'tvH'), cl = el('button', 'icon', '✕'); cl.type = 'button'; cl.title = 'بستن'; cl.onclick = closeTV;
+      bar.append(el('b', '', '📺 جاوید تیوی'), cl);
+      const fr = el('iframe'); fr.id = 'tvf'; fr.setAttribute('allow', 'autoplay; fullscreen; picture-in-picture; encrypted-media'); fr.setAttribute('allowfullscreen', '');
+      p.append(bar, fr); document.body.append(p);
+    }
+    p.hidden = false; const fr = $('#tvf'); if (!fr.getAttribute('src')) fr.src = '/tv/index.html';
+    history.pushState({ tv: 1 }, '');
+  }
+  function closeTV() { const p = $('#tvp'); if (!p || p.hidden) return; p.hidden = true; $('#tvf').removeAttribute('src'); $('#tvf').src = 'about:blank'; $('#tvf').removeAttribute('src'); }
+  window.addEventListener('popstate', () => { const p = $('#tvp'); if (p && !p.hidden) closeTV(); });
+  function addTvButton() {
+    const hb = document.querySelector('#side .hb'); if (!hb || $('#btnTV')) return;
+    const b = el('button', 'icon', '📺'); b.id = 'btnTV'; b.type = 'button'; b.title = 'تلویزیون'; b.style.fontSize = '18px'; b.onclick = openTV; hb.prepend(b);
+  }
+  document.addEventListener('DOMContentLoaded', addTvButton); if (document.readyState !== 'loading') addTvButton();
+
   /* ================= منوها ================= */
   function attachSheet() {
     if (!S.cur) return;
