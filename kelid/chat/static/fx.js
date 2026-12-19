@@ -380,6 +380,37 @@ const FX = (() => {
         st.run = true; st.gen++; frame(st.gen);
       }
     },
+    /* استیکر: برش آدم از عکس (روی خود گوشی) + حاشیهٔ سفید */
+    async cutout(img, size = 512) {
+      if (!models.segG) {
+        await loadScript('/fx/selfie_segmentation.js');
+        const m = new SelfieSegmentation({ locateFile: (f) => '/fx/' + f }); m.setOptions({ modelSelection: 0 });
+        m.onResults((r) => { models.segGres = r.segmentationMask; });
+        await m.initialize(); models.segG = m;
+      }
+      const sc = Math.min(1, size / Math.max(img.width, img.height)), w = Math.max(8, Math.round(img.width * sc)), h = Math.max(8, Math.round(img.height * sc));
+      const base = cv(w, h); base.getContext('2d').drawImage(img, 0, 0, w, h);
+      models.segGres = null; await models.segG.send({ image: base });
+      if (!models.segGres) throw new Error('seg');
+      const mk = cv(w, h), mx = mk.getContext('2d'); mx.drawImage(models.segGres, 0, 0, w, h);
+      const id = mx.getImageData(0, 0, w, h), d = id.data; let cnt = 0;
+      for (let i = 0; i < d.length; i += 4) { const a = Math.max(0, Math.min(255, (d[i + 3] - 90) * 3)); d[i] = d[i + 1] = d[i + 2] = 255; d[i + 3] = a; if (a > 128) cnt++; }
+      if (cnt < w * h * 0.02) throw new Error('noperson');
+      mx.putImageData(id, 0, 0);
+      const soft = cv(w, h), sx = soft.getContext('2d'); sx.filter = 'blur(1.2px)'; sx.drawImage(mk, 0, 0);
+      const subj = cv(w, h), ux = subj.getContext('2d'); ux.drawImage(soft, 0, 0); ux.globalCompositeOperation = 'source-in'; ux.drawImage(base, 0, 0);
+      const r = Math.max(4, Math.round(Math.max(w, h) / 64)), pad = r + 4, W = w + pad * 2, H = h + pad * 2;
+      const out = cv(W, H), ox = out.getContext('2d');
+      const sil = cv(W, H), lx = sil.getContext('2d'); lx.drawImage(soft, pad, pad); lx.globalCompositeOperation = 'source-in'; lx.fillStyle = '#fff'; lx.fillRect(0, 0, W, H);
+      ox.shadowColor = 'rgba(0,0,0,.35)'; ox.shadowBlur = 5;
+      for (let a = 0; a < 24; a++) { const t = (a / 24) * Math.PI * 2; ox.drawImage(sil, Math.cos(t) * r, Math.sin(t) * r); }
+      ox.shadowColor = 'transparent'; ox.drawImage(sil, 0, 0); ox.drawImage(subj, pad, pad);
+      // برش به مرز محتوا
+      const od = ox.getImageData(0, 0, W, H).data; let x0 = W, y0 = H, x1 = 0, y1 = 0;
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (od[(y * W + x) * 4 + 3] > 20) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      const cw = x1 - x0 + 1, ch = y1 - y0 + 1, fin = cv(cw, ch); fin.getContext('2d').drawImage(out, x0, y0, cw, ch, 0, 0, cw, ch);
+      return fin;
+    },
     stop() { if (st.cur !== 'none') return api.apply('none'); },
   };
   return api;

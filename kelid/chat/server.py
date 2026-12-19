@@ -24,7 +24,7 @@ from collections import defaultdict, deque
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import webpush
+from . import bots, webpush
 
 BASE = Path(__file__).parent
 STATIC = BASE / "static"
@@ -96,6 +96,7 @@ CREATE TABLE IF NOT EXISTS seen(
             db.execute(f"ALTER TABLE users ADD COLUMN {col} TEXT DEFAULT ''")
         except sqlite3.OperationalError:
             pass
+    bots.init(db)
     db.commit()
 
 
@@ -339,6 +340,71 @@ async def h_ai(req):
         print(f"[chat] AI error {type(e).__name__}: {e}", flush=True)
         return err("به سرویس هوش مصنوعی وصل نشد", 502)
     return jresp({"reply": reply or "(پاسخی نیامد)"})
+
+
+async def h_bot(req):
+    u = user_from_token(req.bearer())
+    if not u:
+        return err("unauthorized", 401)
+    q = ai_hits["bot:" + u]
+    now = time.time()
+    while q and q[0] < now - 600:
+        q.popleft()
+    if len(q) >= 40:
+        return err("دستورها زیاد است؛ چند دقیقه صبر کنید", 429)
+    q.append(now)
+    text = str(req.json().get("text") or "")[:300]
+    try:
+        reply = await asyncio.to_thread(bots.handle_sync, db, u, text)
+    except Exception as e:
+        print(f"[chat] bot error {type(e).__name__}: {e}", flush=True)
+        reply = "الان نتوانستم به سرویس بیرونی وصل شوم؛ کمی بعد دوباره امتحان کنید."
+    return jresp({"reply": reply})
+
+
+async def bot_deliver(user, text):
+    ts = time.time()
+    if not await send_to(user, {"type": "bot", "ts": ts, "text": text}):
+        db.execute("INSERT INTO bot_out(user, ts, text) VALUES(?,?,?)", (user, ts, text))
+        db.commit()
+        asyncio.create_task(push_user(user, {"t": "msg", "from": "ربات"}, ttl=86400))
+
+
+def _stt_call(wav_b64):
+    body = json.dumps({"model": AI_MODEL, "messages": [{"role": "user", "content": [
+        {"type": "text", "text": "Transcribe this audio exactly in its original language (Persian, Spanish, English, Turkish ...). Output only the transcript text, no commentary. If there is no speech, output an empty string."},
+        {"type": "input_audio", "input_audio": {"data": wav_b64, "format": "wav"}}]}]}).encode()
+    r = urllib.request.Request(AI_URL, data=body, headers={"Content-Type": "application/json", "Authorization": "Bearer " + AI_KEY})
+    with urllib.request.urlopen(r, timeout=120) as resp:
+        d = json.loads(resp.read().decode("utf-8"))
+    return (d["choices"][0]["message"]["content"] or "").strip()
+
+
+async def h_transcribe(req):
+    u = user_from_token(req.bearer())
+    if not u:
+        return err("unauthorized", 401)
+    if not AI_KEY:
+        return err("هوش مصنوعی هنوز روی سرور تنظیم نشده است", 503)
+    q = ai_hits["stt:" + u]
+    now = time.time()
+    while q and q[0] < now - 600:
+        q.popleft()
+    if len(q) >= 15:
+        return err("تعداد درخواست‌ها زیاد است؛ چند دقیقه بعد دوباره امتحان کنید", 429)
+    q.append(now)
+    raw = req.body
+    if len(raw) < 100 or len(raw) > 12 * 1048576 or raw[:4] != b"RIFF":
+        return err("فایل صوتی نامعتبر است", 400)
+    try:
+        text = await asyncio.to_thread(_stt_call, base64.b64encode(raw).decode())
+    except urllib.error.HTTPError as e:
+        print(f"[chat] STT HTTP {e.code}", flush=True)
+        return err("سرویس هوش مصنوعی پر است؛ کمی بعد دوباره امتحان کنید" if e.code == 429 else "خطا از سرویس تبدیل صوت (%d)" % e.code, 502)
+    except Exception as e:
+        print(f"[chat] STT error {type(e).__name__}: {e}", flush=True)
+        return err("به سرویس هوش مصنوعی وصل نشد", 502)
+    return jresp({"text": text})
 
 
 async def h_profile_put(req):
@@ -594,6 +660,8 @@ ROUTES = {
     ("POST", "/api/profile"): h_profile_put,
     ("POST", "/api/ai"): h_ai,
     ("GET", "/api/ai/status"): h_ai_status,
+    ("POST", "/api/ai/transcribe"): h_transcribe,
+    ("POST", "/api/bot"): h_bot,
     ("GET", "/api/ice"): h_ice,
     ("GET", "/api/push/key"): h_push_key,
     ("POST", "/api/push/subscribe"): h_push_subscribe,
@@ -732,6 +800,10 @@ async def ws_session(reader, writer, req):
                 await ws.send_json({"type": "missed", "id": i, "from": frm, "ts": ts})
             else:
                 await ws.send_json({"type": "msg", "id": i, "from": frm, "ts": ts, **pj})
+        for bi, bts, btxt in db.execute("SELECT id, ts, text FROM bot_out WHERE user=? ORDER BY id", (user,)).fetchall():
+            await ws.send_json({"type": "bot", "ts": bts, "text": btxt})
+            db.execute("DELETE FROM bot_out WHERE id=?", (bi,))
+        db.commit()
         h = held.get(user)
         if h and time.time() - h["ts"] < CALL_TTL:  # caller is still ringing
             await ws.send_json({"type": "signal", "kind": "offer", "from": h["from"], "iv": h["iv"], "ct": h["ct"]})
@@ -934,6 +1006,7 @@ async def cleanup_loop():
 async def serve(host=HOST, port=PORT):
     server = await asyncio.start_server(handle, host, port, limit=2 ** 20)
     asyncio.create_task(cleanup_loop())
+    asyncio.create_task(bots.scheduler(db, bot_deliver))
     async with server:
         await server.serve_forever()
 
