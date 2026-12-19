@@ -3,20 +3,52 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0b141a">
+<meta name="theme-color" content="#0d1116">
+<meta name="color-scheme" content="dark light">
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/icon-192.png">
 <link rel="apple-touch-icon" href="/icon-192.png">
 <title>پیام‌رسان خصوصی</title>
-<link rel="stylesheet" href="/style.css?v=11">
+<link rel="preload" href="/fonts/Vazirmatn-Regular.ttf" as="font" type="font/ttf" crossorigin>
+<script>try{var t=localStorage.getItem('theme');if(t==='dark'||t==='light')document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="stylesheet" href="/style.css?v=12">
 </head>
 <body>
+
+<!-- آیکون‌ها -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-phone" viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></symbol>
+    <symbol id="i-video" viewBox="0 0 24 24"><path d="m22 8-6 4 6 4V8z"/><rect x="2" y="6" width="14" height="12" rx="2"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="12" cy="19" r="1.4"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+    <symbol id="i-clip" viewBox="0 0 24 24"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></symbol>
+    <symbol id="i-micoff" viewBox="0 0 24 24"><path d="m2 2 20 20M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V5a3 3 0 0 0-5.94-.6M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23M12 19v3"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z"/></symbol>
+    <symbol id="i-cam" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></symbol>
+    <symbol id="i-camoff" viewBox="0 0 24 24"><path d="m2 2 20 20M7 7H3a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h14M9.5 3h5L17 7h4a2 2 0 0 1 2 2v8.5M14.12 14.12A3 3 0 0 1 9.88 9.88"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7.5"/><path d="m21 21-4.3-4.3"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2.5"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-out" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
+    <symbol id="i-reply" viewBox="0 0 24 24"><path d="m9 17-5-5 5-5M20 18v-2a4 4 0 0 0-4-4H4"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 0 1-3.46 0"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.6 8.6 0 0 1-3.7-.8L3 21l1.9-5.1A8.4 8.4 0 1 1 21 11.5z"/></symbol>
+    <symbol id="i-call-in" viewBox="0 0 24 24"><path d="M16 2v6h6M23 1l-7 7M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72"/></symbol>
+  </defs>
+</svg>
 
 <!-- ورود / ثبت‌نام -->
 <section id="auth">
   <form id="authForm" autocomplete="on">
-    <h1>🔒 پیام‌رسان خصوصی</h1>
-    <p class="sub">چت، تماس صوتی و تصویری با رمزنگاری سرتاسری</p>
+    <div class="brand"><svg viewBox="0 0 64 64" class="logo" aria-hidden="true"><rect width="64" height="64" rx="18" fill="var(--acc)"/><path d="M32 13c-10.5 0-19 7.3-19 16.5 0 5.2 2.7 9.8 7 12.9L18 51l9.3-4.7c1.5.3 3.1.5 4.7.5 10.5 0 19-7.3 19-16.5S42.5 13 32 13z" fill="var(--acc-ink)"/><circle cx="32" cy="27.5" r="4.5" fill="var(--acc)"/><path d="M30 31h4l1.5 9h-7z" fill="var(--acc)"/></svg></div>
+    <h1>پیام‌رسان خصوصی</h1>
+    <p class="sub">گفتگو و تماس صوتی و تصویری با رمزنگاری سرتاسری. فقط خودت و مخاطبت می‌خوانید.</p>
     <div class="tabs"><button type="button" id="tabLogin" class="on">ورود</button><button type="button" id="tabReg">ثبت‌نام</button></div>
     <input id="fUser" placeholder="نام کاربری (انگلیسی)" autocomplete="username" autocapitalize="none" required>
     <input id="fPass" type="password" placeholder="رمز عبور (حداقل ۸ کاراکتر)" autocomplete="current-password" required>
@@ -30,36 +62,43 @@
 <div id="app" hidden>
   <aside id="side">
     <header>
-      <div class="me"><span id="meName"></span><small>🔒 رمزنگاری سرتاسری</small></div>
-      <div><button id="btnSettings" class="icon" title="تنظیمات و پشتیبان‌گیری">⚙️</button><button id="btnLogout" title="خروج">خروج</button></div>
+      <div class="me"><span id="meAv" class="av sm"></span><div class="mt"><span id="meName"></span><small>رمزنگاری سرتاسری</small></div></div>
+      <div class="hb"><button id="btnGroup" class="icon" title="ساخت گروه جدید"><svg class="i"><use href="#i-users"/></svg></button><button id="btnSettings" class="icon" title="تنظیمات و پشتیبان‌گیری"><svg class="i"><use href="#i-gear"/></svg></button><button id="btnLogout" class="icon" title="خروج"><svg class="i"><use href="#i-out"/></svg></button></div>
     </header>
-    <button id="btnNotif" hidden style="margin:10px 10px 0;background:#f5c518;color:#000;font-weight:700">🔔 فعال‌سازی اعلان تماس و پیام</button>
-    <button id="btnTest" style="margin:10px 10px 0;background:#2a3942">🧪 آزمایش اعلان</button>
-    <input id="searchIn" placeholder="🔍 جست‌وجو در پیام‌ها و مخاطبین…" style="margin:10px 10px 0;width:calc(100% - 20px)">
-    <div class="stabs"><button id="tabChats" class="on">💬 گفتگوها</button><button id="tabCalls">📞 تماس‌ها</button></div>
-    <form id="addForm"><input id="addName" placeholder="افزودن مخاطب با نام کاربری…" autocapitalize="none"><button>+</button></form>
-    <button id="btnGroup" style="margin:0 10px 8px;background:#2a3942">👥 ساخت گروه جدید</button>
+    <button id="btnNotif" hidden>فعال‌سازی اعلان تماس و پیام</button>
+    <button id="btnTest" hidden>آزمایش اعلان</button>
+    <div class="search"><svg class="i"><use href="#i-search"/></svg><input id="searchIn" placeholder="جست‌وجو در پیام‌ها و مخاطبین" autocomplete="off"></div>
+    <div class="stabs"><button id="tabChats" class="on"><svg class="i"><use href="#i-chat"/></svg>گفتگوها</button><button id="tabCalls"><svg class="i"><use href="#i-phone"/></svg>تماس‌ها</button></div>
+    <form id="addForm"><input id="addName" placeholder="افزودن مخاطب با نام کاربری" autocapitalize="none" autocomplete="off"><button title="افزودن"><svg class="i"><use href="#i-plus"/></svg></button></form>
     <ul id="contacts"></ul>
     <ul id="callsList" hidden></ul>
     <ul id="searchRes" hidden></ul>
   </aside>
 
   <main id="chat">
-    <div id="empty">یک مخاطب را انتخاب کنید یا با نام کاربری اضافه کنید</div>
+    <div id="empty"><svg viewBox="0 0 64 64" class="logo big" aria-hidden="true"><rect width="64" height="64" rx="18" fill="var(--raise)"/><path d="M32 13c-10.5 0-19 7.3-19 16.5 0 5.2 2.7 9.8 7 12.9L18 51l9.3-4.7c1.5.3 3.1.5 4.7.5 10.5 0 19-7.3 19-16.5S42.5 13 32 13z" fill="var(--acc)"/><circle cx="32" cy="27.5" r="4.5" fill="var(--panel)"/><path d="M30 31h4l1.5 9h-7z" fill="var(--panel)"/></svg><b>یک گفتگو را انتخاب کن</b><span>یا با نام کاربری یک مخاطب اضافه کن. همه پیام‌ها و تماس‌ها فقط روی دستگاه تو و مخاطبت باز می‌شوند.</span></div>
     <section id="room" hidden>
       <header>
-        <button id="btnBack" class="icon">›</button>
+        <button id="btnBack" class="icon" title="بازگشت"><svg class="i"><use href="#i-back"/></svg></button>
+        <span id="peerAv" class="av sm"></span>
         <div class="title"><b id="peerName"></b><small id="peerStat"></small></div>
-        <button id="btnVerify" class="icon" title="تأیید امنیتی">🛡️</button>
-        <button id="btnVoice" class="icon" title="تماس صوتی">📞</button>
-        <button id="btnVideo" class="icon" title="تماس تصویری">🎥</button>
-        <button id="btnMore" class="icon" title="بیشتر">⋮</button>
+        <button id="btnVerify" class="icon" title="تأیید امنیتی"><svg class="i"><use href="#i-shield"/></svg></button>
+        <button id="btnVoice" class="icon" title="تماس صوتی"><svg class="i"><use href="#i-phone"/></svg></button>
+        <button id="btnVideo" class="icon" title="تماس تصویری"><svg class="i"><use href="#i-video"/></svg></button>
+        <button id="btnMore" class="icon" title="بیشتر"><svg class="i fill"><use href="#i-more"/></svg></button>
       </header>
-      <div id="keyWarn" hidden>⚠️ کلید امنیتی این مخاطب تغییر کرده است (شاید دستگاه جدید). با او تأیید کنید و سپس <button id="btnAccept">پذیرفتن کلید جدید</button></div>
+      <div id="keyWarn" hidden>کلید امنیتی این مخاطب تغییر کرده است (شاید دستگاه جدید). با او تأیید کن و سپس <button id="btnAccept">پذیرفتن کلید جدید</button></div>
       <div id="msgs"></div>
-      <div id="replyBar" hidden><span id="replyTxt"></span><button type="button" id="replyX" class="icon">✖</button></div>
-      <form id="sendForm"><button type="button" id="btnAttach" class="icon" title="عکس / فایل">📎</button><textarea id="msgIn" rows="1" placeholder="پیام…"></textarea><button type="button" id="btnMic" class="icon" title="پیام صوتی">🎤</button><button class="primary">ارسال</button></form>
-      <div id="recBar" hidden><button type="button" id="recCancel" class="danger">✖</button><span>🔴 در حال ضبط… <b id="recTime">0:00</b></span><button type="button" id="recSend" class="primary">ارسال</button></div>
+      <div id="replyBar" hidden><svg class="i"><use href="#i-reply"/></svg><span id="replyTxt"></span><button type="button" id="replyX" class="icon"><svg class="i"><use href="#i-x"/></svg></button></div>
+      <form id="sendForm">
+        <div class="field">
+          <button type="button" id="btnAttach" class="icon" title="عکس و فایل"><svg class="i"><use href="#i-clip"/></svg></button>
+          <textarea id="msgIn" rows="1" placeholder="پیام"></textarea>
+        </div>
+        <button type="button" id="btnMic" class="round" title="پیام صوتی"><svg class="i"><use href="#i-mic"/></svg></button>
+        <button id="btnSend" class="round" title="ارسال" hidden><svg class="i flip"><use href="#i-send"/></svg></button>
+      </form>
+      <div id="recBar" hidden><button type="button" id="recCancel" class="round ghost" title="لغو"><svg class="i"><use href="#i-x"/></svg></button><span class="rec"><i></i>در حال ضبط <b id="recTime">0:00</b></span><button type="button" id="recSend" class="round" title="ارسال"><svg class="i flip"><use href="#i-send"/></svg></button></div>
       <input type="file" id="fileIn" hidden multiple>
       <input type="file" id="restoreIn" hidden>
     </section>
@@ -70,36 +109,40 @@
 <div id="call" hidden>
   <video id="remoteV" autoplay playsinline></video>
   <video id="localV" autoplay playsinline muted></video>
-  <div id="callInfo"><div id="callAvatar">👤</div><h2 id="callName"></h2><p id="callState"></p><p id="callDbg" dir="ltr"></p></div>
+  <div id="callInfo"><div id="callAvatar" class="av xl"></div><h2 id="callName"></h2><p id="callState"></p><p id="callDbg" dir="ltr"></p></div>
   <div id="callBtns">
-    <button id="cMute" title="میکروفون">🎤</button>
-    <button id="cCam" title="دوربین">📷</button>
-    <button id="cEnd" class="danger" title="قطع">📵</button>
+    <button id="cMute" title="میکروفون"><svg class="i on-ic"><use href="#i-mic"/></svg><svg class="i off-ic"><use href="#i-micoff"/></svg></button>
+    <button id="cCam" title="دوربین"><svg class="i on-ic"><use href="#i-cam"/></svg><svg class="i off-ic"><use href="#i-camoff"/></svg></button>
+    <button id="cEnd" class="danger" title="قطع"><svg class="i hang"><use href="#i-phone"/></svg></button>
   </div>
 </div>
 <div id="gcall" hidden>
   <div id="gHead"><b id="gTitle"></b><span id="gState"></span></div>
   <div id="gGrid"></div>
-  <div id="gBtns"><button id="gMute" title="میکروفون">🎤</button><button id="gCam" title="دوربین">📷</button><button id="gEnd" class="danger" title="قطع">📵</button></div>
+  <div id="gBtns">
+    <button id="gMute" title="میکروفون"><svg class="i on-ic"><use href="#i-mic"/></svg><svg class="i off-ic"><use href="#i-micoff"/></svg></button>
+    <button id="gCam" title="دوربین"><svg class="i on-ic"><use href="#i-cam"/></svg><svg class="i off-ic"><use href="#i-camoff"/></svg></button>
+    <button id="gEnd" class="danger" title="قطع"><svg class="i hang"><use href="#i-phone"/></svg></button>
+  </div>
 </div>
 <div id="incoming" hidden>
-  <div class="box"><div id="inAvatar">👤</div><h2 id="inName"></h2><p id="inKind"></p>
-    <div><button id="inNo" class="danger">رد</button><button id="inYes" class="ok">پاسخ</button></div></div>
+  <div class="box"><div id="inAvatar" class="av xl"></div><h2 id="inName"></h2><p id="inKind"></p>
+    <div class="inbtns"><button id="inNo" class="danger" title="رد"><svg class="i hang"><use href="#i-phone"/></svg><span>رد</span></button><button id="inYes" class="ok" title="پاسخ"><svg class="i"><use href="#i-phone"/></svg><span>پاسخ</span></button></div></div>
 </div>
 
 <!-- تأیید امنیتی -->
 <div id="modal" hidden><div class="box">
   <h3>شماره امنیتی</h3>
-  <p>این عدد را با مخاطبتان از راه دیگری (حضوری یا تلفن) مقایسه کنید. اگر یکی بود، هیچ‌کس وسط ارتباط شما نیست.</p>
+  <p>این عدد را با مخاطبت از راه دیگری (حضوری یا تلفن) مقایسه کن. اگر یکی بود، هیچ‌کس وسط ارتباط شما نیست.</p>
   <div id="safety"></div>
   <button id="modalClose" class="primary">بستن</button>
 </div></div>
 
 <div id="sheet" hidden><div class="box"><h3 id="sheetTitle"></h3><div id="sheetBtns"></div></div></div>
 <div id="ask" hidden><div class="box"><h3 id="askTitle"></h3><p id="askMsg" style="white-space:pre-line"></p><input id="askIn" hidden><div class="row"><button type="button" id="askNo">انصراف</button><button type="button" id="askYes" class="primary">تأیید</button></div></div></div>
-<div id="viewer" hidden><img id="viewImg" alt=""><div class="row"><button id="viewSave" class="primary">💾 ذخیره</button><button id="viewClose">بستن</button></div></div>
+<div id="viewer" hidden><button id="viewClose" class="round ghost" title="بستن"><svg class="i"><use href="#i-x"/></svg></button><img id="viewImg" alt=""><div class="row"><button id="viewSave" class="primary">ذخیره</button></div></div>
 
 <div id="toast" hidden></div>
-<script src="/app.js?v=11"></script>
+<script src="/app.js?v=12"></script>
 </body>
 </html>
