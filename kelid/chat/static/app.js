@@ -242,7 +242,15 @@ function appendMsg(box, m, prev, isNew) {
   if (!m.sys || m.ts) if (!prev || dayKey(prev.ts) !== dayKey(m.ts)) { const d = document.createElement('div'); d.className = 'day'; d.textContent = dayLabel(m.ts); box.append(d); }
   const el = msgEl(m, prev); if (isNew) el.classList.add('new'); box.append(el);
 }
-function renderMsgs() { const box = $('#msgs'); box.style.scrollBehavior = 'auto'; box.textContent = ''; let prev = null; (S.chats.get(S.cur) || []).forEach((m) => { appendMsg(box, m, prev, false); prev = m; }); box.scrollTop = box.scrollHeight; box.style.scrollBehavior = ''; }
+const MLIM = {};
+function renderMsgs(keepScroll) {
+  const box = $('#msgs'), list = S.chats.get(S.cur) || [], lim = MLIM[S.cur] || 60, start = Math.max(0, list.length - lim);
+  const h0 = box.scrollHeight; box.style.scrollBehavior = 'auto'; box.textContent = '';
+  if (start > 0) { const b = document.createElement('button'); b.className = 'older'; b.textContent = `نمایش پیام‌های قدیمی‌تر (${start})`; b.onclick = () => { MLIM[S.cur] = lim + 60; renderMsgs(true); }; box.appendChild(b); }
+  let prev = start > 0 ? list[start - 1] : null;
+  for (let i = start; i < list.length; i++) { appendMsg(box, list[i], prev, false); prev = list[i]; }
+  box.scrollTop = keepScroll ? box.scrollHeight - h0 : box.scrollHeight; box.style.scrollBehavior = '';
+}
 async function removeMsgs(key, ids) {
   const arr = await loadChat(key), set = new Set(ids);
   const keep = arr.filter((m) => !set.has(m.id));
@@ -961,6 +969,16 @@ function ring(on) {
   const beep = () => { try { ringCtx = ringCtx || new AudioContext(); const o = ringCtx.createOscillator(), g = ringCtx.createGain(); o.frequency.value = 440; g.gain.value = 0.08; o.connect(g); g.connect(ringCtx.destination); o.start(); o.stop(ringCtx.currentTime + 0.6); if (navigator.vibrate) navigator.vibrate(500); } catch {} };
   beep(); ringTimer = setInterval(beep, 2000);
 }
+/* اتصال دوباره بدون قطع تماس (مثلاً وقتی وای‌فای و موبایل عوض می‌شود) */
+async function restartCall(msg) {
+  const c = call; if (!c || !c.pc || !c.t0) return;
+  if (msg) toast(msg);
+  if (c.role !== 'caller') return sendSignal(c.peer, { k: 'rreq', id: c.id }).catch(() => {});
+  if (c.restarting && Date.now() - c.restarting < 4000) return; c.restarting = Date.now();
+  try { c.pc.restartIce(); const o = await c.pc.createOffer({ iceRestart: true }); o.sdp = tuneSdp(o.sdp); await c.pc.setLocalDescription(o); await sendSignal(c.peer, { k: 'roffer', id: c.id, sdp: c.pc.localDescription.toJSON() }); } catch (e) { console.warn('restart', e); }
+}
+window.addEventListener('online', () => { if (call && call.t0) setTimeout(() => restartCall(), 800); });
+try { if (navigator.connection) navigator.connection.addEventListener('change', () => { if (call && call.t0) setTimeout(() => restartCall(), 1200); }); } catch {}
 async function sendSignal(peerName, obj) { const p = await getPeer(peerName); wsSend({ type: 'signal', to: peerName, kind: obj.k, ...(await encryptFor(p, obj)) }); }
 /* ---------- کیفیت تصویر و صدا ---------- */
 const QP = {
@@ -1047,8 +1065,13 @@ async function makePC() {
   pc.onconnectionstatechange = () => {
     if (!call) return;
     if (pc.connectionState === 'connected') { onConnected(); tuneSenders(pc); startStats(pc); }
-    if (pc.connectionState === 'failed') endCall('اتصال برقرار نشد', true);
-    if (pc.connectionState === 'disconnected') { const id = call.id; setTimeout(() => { if (call && call.id === id && pc.connectionState === 'disconnected') endCall('ارتباط قطع شد', true); }, 8000); }
+    const id = call.id, st = pc.connectionState;
+    if (st === 'connected') { call.rst = 0; el.state.classList.remove('weak'); }
+    if (st === 'failed' || st === 'disconnected') {
+      if (call.t0) { restartCall('شبکه تغییر کرد؛ در حال اتصال دوباره…'); setTimeout(() => { if (call && call.id === id && call.pc === pc && pc.connectionState !== 'connected') endCall('ارتباط قطع شد', true); }, 25000); }
+      else if (st === 'failed') endCall('اتصال برقرار نشد', true);
+      else setTimeout(() => { if (call && call.id === id && pc.connectionState === 'disconnected') endCall('ارتباط قطع شد', true); }, 8000);
+    }
   };
 }
 let statT = null;
@@ -1124,6 +1147,9 @@ async function onSignal(d) {
     return;
   }
   if (!call || call.id !== s.id || call.peer !== d.from) return;
+  if (s.k === 'rreq') { if (call.role === 'caller') restartCall(); return; }
+  if (s.k === 'roffer' && call.pc) { await call.pc.setRemoteDescription(s.sdp); await mkAnswer(call.pc); await sendSignal(d.from, { k: 'ranswer', id: call.id, sdp: call.pc.localDescription.toJSON() }); return; }
+  if (s.k === 'ranswer' && call.pc) { await call.pc.setRemoteDescription(s.sdp).catch(() => {}); return; }
   if (s.k === 'answer' && call.pc) await call.pc.setRemoteDescription(s.sdp);
   else if (s.k === 'cand') { if (call.dbg) call.dbg.r++; if (call.pc && call.pc.remoteDescription) await call.pc.addIceCandidate(s.c).catch(() => {}); else call.cand.push(s.c); }
   else if (s.k === 'bye' && s.why === 'upgrade') { S.upg = { peer: d.from, ts: Date.now() }; endCall('تماس به تماس گروهی تبدیل می‌شود…', false); }

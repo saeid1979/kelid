@@ -6,6 +6,7 @@ Storage: SQLite. HTTP + WebSocket are implemented here on asyncio because the ph
 """
 import asyncio
 import base64
+import gzip
 import hashlib
 import hmac
 import json
@@ -121,7 +122,7 @@ class HttpError(Exception):
         self.status, self.msg = status, msg
 
 
-STATUS = {101: "Switching Protocols", 200: "OK", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden",
+STATUS = {101: "Switching Protocols", 304: "Not Modified", 200: "OK", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden",
           404: "Not Found", 405: "Method Not Allowed", 409: "Conflict", 413: "Payload Too Large",
           429: "Too Many Requests", 500: "Internal Server Error"}
 
@@ -149,17 +150,41 @@ def err(msg, status=400):
     return jresp({"error": msg}, status)
 
 
-def static_response(path):
+_gz_cache = {}
+_GZ_TYPES = ("text/", "application/javascript", "application/json", "application/wasm", "image/svg", "font/ttf", "application/x-font-ttf", "application/manifest")
+
+
+def static_response(path, headers=None):
+    headers = headers or {}
     rel = unquote(path).lstrip("/") or "index.html"
     f = (STATIC / rel).resolve()
     if STATIC.resolve() not in f.parents or not f.is_file():
         return response(404, "not found")
     ctype = mimetypes.guess_type(str(f))[0] or "application/octet-stream"
+    base_type = ctype
     if ctype.startswith("text/") or ctype in ("application/javascript", "application/json"):
         ctype += "; charset=utf-8"
+    st = f.stat()
+    etag = '"%x-%x"' % (int(st.st_mtime), st.st_size)
+    extra = {"ETag": etag, "Vary": "Accept-Encoding"}
     if rel.startswith("fx/"):  # big, never-changing effect engine files: cache for a month
-        return response(200, f.read_bytes(), ctype, {"Cache-Control": "public, max-age=2592000, immutable"})
-    return response(200, f.read_bytes(), ctype, {"Cache-Control": "no-cache"})  # revalidate so updates reach phones at once
+        extra["Cache-Control"] = "public, max-age=2592000, immutable"
+    else:
+        extra["Cache-Control"] = "no-cache"  # revalidate (cheap 304) so updates reach phones at once
+        if headers.get("if-none-match") == etag:
+            return response(304, b"", ctype, extra)
+    body = f.read_bytes()
+    if "gzip" in headers.get("accept-encoding", "") and len(body) > 1024 and base_type.startswith(_GZ_TYPES):
+        key = (str(f), etag)
+        z = _gz_cache.get(key)
+        if z is None:
+            if len(_gz_cache) > 200:
+                _gz_cache.clear()
+            z = _gz_cache[key] = gzip.compress(body, 6, mtime=0)
+        if len(z) < len(body):
+            body = z
+            extra["Content-Encoding"] = "gzip"
+    return response(200, body, ctype, extra)
 
 
 def limited(ip, limit=10, window=300):
@@ -810,7 +835,7 @@ async def handle(reader, writer):
                 elif (req.method, req.path) in ROUTES:
                     out = await ROUTES[(req.method, req.path)](req)
                 elif req.method == "GET" and not req.path.startswith("/api"):
-                    out = static_response(req.path)
+                    out = static_response(req.path, req.headers)
                 else:
                     out = response(404, "not found")
             except HttpError as e:

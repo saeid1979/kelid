@@ -228,3 +228,5 @@ li.none{color:var(--dim);justify-content:center;cursor:default!important;padding
 #cpMembers{list-style:none;padding:0;text-align:start;max-height:36vh;height:36dvh;overflow:auto;margin-top:8px}#cpMembers li{display:flex;align-items:center;gap:12px;padding:7px 8px;border-radius:12px;cursor:pointer}#cpMembers li:hover{background:var(--raise)}
 #room .title{cursor:pointer}#peerAv{cursor:pointer}
 @media (max-width:760px){#cprof{place-items:end center}}
+
+.older{align-self:center;margin:8px auto;padding:7px 16px;border-radius:999px;border:1px solid var(--line,#2a3640);background:transparent;color:var(--dim);font:inherit;font-size:13px;cursor:pointer}
