@@ -887,7 +887,7 @@ async function flipStream(stream, pcs, videoEl) {
   const cur = stream.getVideoTracks()[0]; if (!cur) return;
   const was = (cur.getSettings().facingMode || 'user'), want = was === 'environment' ? 'user' : 'environment', en = cur.enabled;
   cur.stop(); stream.removeTrack(cur);
-  const get = (f) => navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: f }, width: { ideal: 960 }, height: { ideal: 720 } } }).then((x) => x.getVideoTracks()[0]);
+  const get = (f) => navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: f }, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 30 } } }).then((x) => x.getVideoTracks()[0]);
   let nt, face = want; try { nt = await get(want); } catch { try { nt = await get(was); face = was; toast('دوربین دیگری پیدا نشد'); } catch { return toast('دوربین در دسترس نیست'); } }
   nt.enabled = en; stream.addTrack(nt);
   for (const pc of pcs) pc.getSenders().forEach((x) => { if (x.track && x.track.kind === 'video') x.replaceTrack(nt); });
@@ -919,7 +919,7 @@ function ring(on) {
 }
 async function sendSignal(peerName, obj) { const p = await getPeer(peerName); wsSend({ type: 'signal', to: peerName, kind: obj.k, ...(await encryptFor(p, obj)) }); }
 async function getMedia(video) {
-  return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: video ? { facingMode: 'user', width: { ideal: 960 }, height: { ideal: 720 } } : false });
+  return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: video ? { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 30 } } : false });
 }
 async function makePC() {
   let ice = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };

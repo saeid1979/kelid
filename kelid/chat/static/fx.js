@@ -1,7 +1,7 @@
 /* افکت‌های تماس تصویری: فیلتر، پس‌زمینه، صورت، بارش — همه روی خود گوشی اجرا می‌شود */
 'use strict';
 const FX = (() => {
-  const MAXS = 540;
+  let MAXS = 420, ema = 40, nfr = 0, skip = 0;
   const loaded = {};
   const loadScript = (src) => loaded[src] || (loaded[src] = new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => { delete loaded[src]; rej(new Error('load ' + src)); }; document.head.append(s); }));
   const models = {};
@@ -23,7 +23,7 @@ const FX = (() => {
 
   const st = { cur: 'none', run: false, raw: null, out: null, stream: null, pcs: () => [], prev: null, seg: null, lm: null, W: 0, H: 0, t0: performance.now(), gen: 0 };
   const cv = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
-  let vid, src, sctx, out, octx, tmp, tctx, small, smctx, mask, mctx, trail;
+  let mlc, mlx, vid, src, sctx, out, octx, tmp, tctx, small, smctx, mask, mctx, trail;
   const rnd = (() => { let s = 7; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
   const stars = Array.from({ length: 90 }, () => [rnd(), rnd(), rnd() * 1.6 + 0.4, rnd() * 6]);
   const flies = Array.from({ length: 26 }, () => [rnd(), rnd(), rnd() * 2 + 1, rnd() * 6]);
@@ -212,6 +212,7 @@ const FX = (() => {
   const kind = (id) => (FILTERS[id] ? 'filter' : BG[id] ? 'bg' : FACE[id] ? 'face' : RAINS[id] ? 'rain' : null);
 
   /* ---------- حلقه پردازش ---------- */
+  function toML(W, H, m) { const sc = m / Math.max(W, H), w = Math.round(W * sc), h = Math.round(H * sc); if (mlc.width !== w || mlc.height !== h) { mlc.width = w; mlc.height = h; } mlx.drawImage(src, 0, 0, w, h); }
   async function frame(gen) {
     if (gen !== st.gen || !st.run) return;
     const t0 = performance.now();
@@ -221,21 +222,23 @@ const FX = (() => {
         if (W !== st.W || H !== st.H) { st.W = W; st.H = H; src.width = out.width = tmp.width = W; src.height = out.height = tmp.height = H; trail = null; }
         sctx.drawImage(vid, 0, 0, W, H); const id = st.cur, k = kind(id), t = (t0 - st.t0) / 1000;
         octx.clearRect(0, 0, W, H);
-        if (k === 'face') { const m = await getFace(); if (gen !== st.gen) return; await m.send({ image: src }); octx.drawImage(src, 0, 0); if (st.lm) FACE[id](geom(st.lm, W, H), t); }
-        else if (k === 'bg') { if (id === 'blur' || true) { const m = await getSeg(); if (gen !== st.gen) return; await m.send({ image: src }); } BG[id](t, W, H); if (st.seg) { tctx.globalCompositeOperation = 'source-over'; tctx.clearRect(0, 0, W, H); tctx.drawImage(src, 0, 0); tctx.globalCompositeOperation = 'destination-in'; tctx.filter = 'blur(2px)'; tctx.drawImage(st.seg, 0, 0, W, H); tctx.filter = 'none'; tctx.globalCompositeOperation = 'source-over'; octx.drawImage(tmp, 0, 0); } else octx.drawImage(src, 0, 0); }
+        if (k === 'face') { const m = await getFace(); if (gen !== st.gen) return; toML(W, H, 224); await m.send({ image: mlc }); octx.drawImage(src, 0, 0); if (st.lm) FACE[id](geom(st.lm, W, H), t); }
+        else if (k === 'bg') { if (id === 'blur' || true) { const m = await getSeg(); if (gen !== st.gen) return; if (!st.seg || (skip++ & 1) === 0) { toML(W, H, 256); await m.send({ image: mlc }); } } BG[id](t, W, H); if (st.seg) { tctx.globalCompositeOperation = 'source-over'; tctx.clearRect(0, 0, W, H); tctx.drawImage(src, 0, 0); tctx.globalCompositeOperation = 'destination-in'; tctx.filter = 'blur(2px)'; tctx.drawImage(st.seg, 0, 0, W, H); tctx.filter = 'none'; tctx.globalCompositeOperation = 'source-over'; octx.drawImage(tmp, 0, 0); } else octx.drawImage(src, 0, 0); }
         else if (k === 'filter') FILTERS[id](t, W, H);
         else if (k === 'rain') RAINS[id](t, W, H);
         else octx.drawImage(src, 0, 0);
       }
     } catch (e) { console.warn('fx', e); }
     if (gen !== st.gen) return;
-    setTimeout(() => frame(gen), Math.max(0, 42 - (performance.now() - t0)));
+    const dt = performance.now() - t0; ema = ema * 0.9 + dt * 0.1;
+    if (++nfr % 25 === 0) { if (ema > 85 && MAXS > 240) { MAXS = MAXS > 330 ? 320 : 240; st.W = 0; ema = 50; } }
+    setTimeout(() => frame(gen), Math.max(0, (ema > 70 ? 66 : 42) - dt));
   }
   function ensure() {
     if (vid) return;
     vid = document.createElement('video'); vid.muted = true; vid.playsInline = true; vid.autoplay = true;
     src = cv(2, 2); sctx = src.getContext('2d', { willReadFrequently: true }); out = cv(2, 2); octx = out.getContext('2d', { willReadFrequently: true }); tmp = cv(2, 2); tctx = tmp.getContext('2d', { willReadFrequently: true });
-    small = cv(64, 64); smctx = small.getContext('2d');
+    small = cv(64, 64); smctx = small.getContext('2d'); mlc = cv(2, 2); mlx = mlc.getContext('2d');
   }
   function swapTrack(newT, oldT) {
     const s = st.stream; if (!s) return;
@@ -261,7 +264,7 @@ const FX = (() => {
         st.raw = raw; vid.srcObject = new MediaStream([raw]); await vid.play().catch(() => {});
         if (!vid.videoWidth) await new Promise((r) => { vid.onloadedmetadata = r; setTimeout(r, 1500); });
         st.W = 0; const sc = Math.min(1, MAXS / Math.max(vid.videoWidth || 640, vid.videoHeight || 480)); out.width = Math.round((vid.videoWidth || 640) * sc); out.height = Math.round((vid.videoHeight || 480) * sc);
-        st.out = out.captureStream(24).getVideoTracks()[0]; st.out.enabled = raw.enabled; swapTrack(st.out, raw);
+        st.out = out.captureStream(20).getVideoTracks()[0]; st.out.enabled = raw.enabled; swapTrack(st.out, raw);
         st.run = true; st.gen++; frame(st.gen);
       }
     },
