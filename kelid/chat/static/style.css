@@ -69,3 +69,5 @@ input[dir=ltr],#fUser,#fPass,#fInvite,#addName{direction:ltr;text-align:left}
   html[dir=rtl] #chat{transform:translateX(-100%)}
   body.inroom #chat{transform:none}#btnBack{display:block}
 }
+
+#callDbg{font:11px/1.4 monospace;opacity:.6;margin-top:10px;word-break:break-all;max-width:90vw}

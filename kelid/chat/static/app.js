@@ -255,8 +255,15 @@ async function makePC() {
   try { ice = await api('/api/ice'); } catch {}
   const pc = new RTCPeerConnection(ice);
   call.pc = pc;
+  // سطر عیب‌یابی زیر صفحه تماس: نوع کاندیدهای محلی (h=host s=srflx r=relay)، تعداد کاندیدهای دریافتی، خطای TURN
+  const dbg = { l: { host: 0, srflx: 0, relay: 0 }, r: 0, err: '' };
+  call.dbg = dbg;
+  const turnN = (ice.iceServers || []).flatMap((x) => [].concat(x.urls || [])).filter((u) => String(u).startsWith('turn')).length;
+  pc.onicecandidateerror = (e) => { dbg.err = (e.errorCode || '') + ' ' + String(e.url || '').slice(0, 40); };
+  const dt = setInterval(() => { const d = $('#callDbg'); if (!call || call.pc !== pc) { clearInterval(dt); if (d) d.textContent = ''; return; }
+    if (d) d.textContent = `ice:${pc.iceConnectionState} sig:${pc.signalingState} local h${dbg.l.host} s${dbg.l.srflx} r${dbg.l.relay} remote ${dbg.r} turn-urls:${turnN}${dbg.err ? ' err:' + dbg.err : ''}`; }, 700);
   call.stream.getTracks().forEach((t) => pc.addTrack(t, call.stream));
-  pc.onicecandidate = (e) => { if (e.candidate && call) sendSignal(call.peer, { k: 'cand', id: call.id, c: e.candidate.toJSON() }).catch(() => {}); };
+  pc.onicecandidate = (e) => { if (e.candidate && call) { const t = e.candidate.type; if (t in dbg.l) dbg.l[t]++; } if (e.candidate && call) sendSignal(call.peer, { k: 'cand', id: call.id, c: e.candidate.toJSON() }).catch(() => {}); };
   pc.ontrack = (e) => { el.rv.srcObject = e.streams[0]; el.rv.play().catch(() => {}); };
   pc.onconnectionstatechange = () => {
     if (!call) return;
@@ -313,7 +320,7 @@ async function onSignal(d) {
   }
   if (!call || call.id !== s.id || call.peer !== d.from) return;
   if (s.k === 'answer' && call.pc) await call.pc.setRemoteDescription(s.sdp);
-  else if (s.k === 'cand') { if (call.pc && call.pc.remoteDescription) await call.pc.addIceCandidate(s.c).catch(() => {}); else call.cand.push(s.c); }
+  else if (s.k === 'cand') { if (call.dbg) call.dbg.r++; if (call.pc && call.pc.remoteDescription) await call.pc.addIceCandidate(s.c).catch(() => {}); else call.cand.push(s.c); }
   else if (s.k === 'bye') endCall(s.why === 'busy' ? 'مخاطب در تماس دیگری است' : s.why === 'reject' ? 'تماس رد شد' : 'تماس پایان یافت', false);
 }
 function endCall(msg, notify = true, noAnswer = false) {
