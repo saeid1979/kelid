@@ -414,6 +414,7 @@ function openSheet(title, items) {
   $('#sheetTitle').textContent = title; const box = $('#sheetBtns'); box.textContent = '';
   items.forEach((it) => {
     if (it.emojis) { const row = document.createElement('div'); row.className = 'emrow'; it.emojis.forEach((e) => { const b = document.createElement('button'); b.textContent = e; b.onclick = () => { $('#sheet').hidden = true; it.fn(e); }; row.append(b); }); box.append(row); return; }
+    if (it.head) { const h = document.createElement('div'); h.className = 'shead'; h.textContent = it.head; box.append(h); return; }
     const b = document.createElement('button'); b.textContent = it.label.replace(/^[^\p{L}\p{N}]+/u, ''); if (it.danger) b.className = 'danger'; b.onclick = () => { $('#sheet').hidden = true; it.fn(); }; box.append(b); });
   const x = document.createElement('button'); x.textContent = 'بستن'; x.style.textAlign = 'center'; x.onclick = () => ($('#sheet').hidden = true); box.append(x);
   $('#sheet').hidden = false;
@@ -802,7 +803,8 @@ async function openContactProfile(key) {
 }
 function closeProf() { $('#cprof').hidden = true; cpKey = null; }
 setInterval(() => { updStat(); renderProf(); }, 30000);
-function settingsMenu() {
+function settingsMenu(cat) {
+  if (typeof cat !== 'string') cat = '';
   const th = curTheme(), nextTheme = { auto: 'dark', dark: 'light', light: 'auto' }[th];
   const items = [
     { label: 'پوسته: ' + { auto: 'خودکار (طبق گوشی)', dark: 'شب', light: 'روز' }[th] + ' — تغییر به ' + { auto: 'خودکار', dark: 'شب', light: 'روز' }[nextTheme], fn: () => applyTheme(nextTheme) },
@@ -815,8 +817,10 @@ function settingsMenu() {
     { label: '📂 بازیابی از فایل', fn: () => $('#restoreIn').click() },
     { label: S.hide ? '👁️ آخرین بازدید و «در حال تایپ»: خاموش (روشن کن)' : '👁️ آخرین بازدید و «در حال تایپ»: روشن (خاموش کن)', fn: async () => { S.hide = !S.hide; await kvSet('hidePres', S.hide); wsSend({ type: 'prefs', hide: S.hide }); refreshPresence(); toast(S.hide ? 'دیگر وضعیت شما دیده نمی‌شود (و وضعیت دیگران را هم نمی‌بینید)' : 'وضعیت آنلاین و تایپ روشن شد'); } },
   ];
-  if (window.AndroidApp && AndroidApp.checkUpdate) items.push({ label: '🔄 بررسی نسخه جدید برنامه', fn: () => AndroidApp.checkUpdate() });
-  openSheet('تنظیمات', items);
+  const sets = { look: [0, 1], call: [2, 3], backup: [4, 5, 6, 7], priv: [8] }, titles = { look: '🎨 ظاهر و پروفایل', call: '📞 تماس', backup: '☁️ پشتیبان‌گیری', priv: '🔒 حریم خصوصی', app: '🔄 برنامه' };
+  const upd = window.AndroidApp && AndroidApp.checkUpdate ? [{ label: '🔄 بررسی نسخه جدید برنامه', fn: () => AndroidApp.checkUpdate() }] : [];
+  if (cat) return openSheet(titles[cat].replace(/^\S+\s/, ''), cat === 'app' ? upd : sets[cat].map((i) => items[i]));
+  openSheet('تنظیمات', Object.keys(titles).filter((k) => k !== 'app' || upd.length).map((k) => ({ label: titles[k], fn: () => settingsMenu(k) })));
 }
 
 /* ---------- تماس گروهی (حداکثر ۴ نفر، اتصال مستقیم هر دو نفر با هم) ---------- */
@@ -1365,7 +1369,7 @@ async function aiAsk() {
     w.remove(); AI.hist.pop(); aiBubble('err', e.message || 'خطا'); inp.value = q;
   } finally { AI.busy = false; }
 }
-$('#tabAI').onclick = openAI; $('#aiBack').onclick = () => { $('#ai').hidden = true; };
+$('#btnMenu').onclick = () => XT.mainMenu(); $('#tabTV').onclick = () => XT.openTV(); $('#tabAI').onclick = openAI; $('#aiBack').onclick = () => { $('#ai').hidden = true; };
 $('#aiClear').onclick = () => { if (AI.hist.length && !confirm('گفتگوی هوش مصنوعی پاک شود؟')) return; AI.hist = []; aiSave(); aiPaint(); };
 $('#aiForm').onsubmit = (e) => { e.preventDefault(); aiAsk(); };
 $('#aiIn').addEventListener('input', (e) => { e.target.style.height = 'auto'; e.target.style.height = Math.min(140, e.target.scrollHeight) + 'px'; });

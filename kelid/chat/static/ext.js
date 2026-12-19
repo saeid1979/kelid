@@ -275,11 +275,21 @@ const XT = (() => {
   }
   function closeTV() { const p = $('#tvp'); if (!p || p.hidden) return; p.hidden = true; $('#tvf').removeAttribute('src'); $('#tvf').src = 'about:blank'; $('#tvf').removeAttribute('src'); }
   window.addEventListener('popstate', () => { const p = $('#tvp'); if (p && !p.hidden) closeTV(); });
-  function addTvButton() {
-    const hb = document.querySelector('#side .hb'); if (!hb || $('#btnTV')) return;
-    const b = el('button', 'icon', '📺'); b.id = 'btnTV'; b.type = 'button'; b.title = 'تلویزیون'; b.style.fontSize = '18px'; b.onclick = openTV; hb.prepend(b);
+
+  function mainMenu() {
+    openSheet('منو', [
+      { head: 'گفتگو' },
+      { label: '👥 گروه جدید', fn: () => $('#btnGroup').click() },
+      { label: '👤 پروفایل من', fn: () => openProfile() },
+      { head: 'ابزارها' },
+      { label: '🏷️ استیکرهای من', fn: openStk },
+      { label: '🤖 ربات هوا و فوتبال', fn: () => { document.body.classList.add('inroom'); openChat('b:bot'); } },
+      { head: 'تنظیمات' },
+      { label: '⚙️ تنظیمات برنامه', fn: () => settingsMenu() },
+      { head: 'حساب' },
+      { label: '🚪 خروج از حساب', danger: true, fn: () => $('#btnLogout').click() },
+    ]);
   }
-  document.addEventListener('DOMContentLoaded', addTvButton); if (document.readyState !== 'loading') addTvButton();
 
   /* ================= منوها ================= */
   function attachSheet() {
@@ -304,6 +314,6 @@ const XT = (() => {
     document.body.classList.toggle('botroom', bot);
     $('#msgIn').placeholder = bot ? '/help یا /weather سالامانکا' : 'پیام';
   }
-  return { attach: attachSheet, gameEl, gameName, validGame, initGame, locEl, cleanLoc, onCtl, onBot, botAsk, ensureBot, menuItems, roomUi };
+  return { mainMenu, openTV, attach: attachSheet, gameEl, gameName, validGame, initGame, locEl, cleanLoc, onCtl, onBot, botAsk, ensureBot, menuItems, roomUi };
 })();
 window.XT = XT;

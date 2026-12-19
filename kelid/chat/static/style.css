@@ -296,3 +296,7 @@ body.botroom #btnVoice,body.botroom #btnVideo,body.botroom #btnAttach,body.botro
 #tvp .tvH{display:flex;align-items:center;gap:8px;padding:calc(6px + env(safe-area-inset-top)) 12px 6px;background:var(--panel,#131920);color:var(--txt,#e8edf2)}
 #tvp .tvH b{flex:1}#tvp .tvH .icon{border:0;background:none;color:inherit;font-size:20px;padding:6px 10px}
 #tvf{flex:1;width:100%;border:0;background:#0b141a}
+.hb #btnGroup,.hb #btnSettings,.hb #btnLogout{display:none}
+.stabs{gap:2px;padding:8px 8px 4px}.stabs button{flex-direction:column;gap:3px;font-size:11.5px;border-radius:14px;padding:7px 2px;line-height:1.2}.stabs button .i{width:20px;height:20px}
+#tabTV .i{color:#5ec8ff}
+.shead{margin:8px 4px 0;font-size:12px;color:var(--dim);font-weight:600}

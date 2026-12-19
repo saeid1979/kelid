@@ -11,7 +11,7 @@
 <title>پیام‌رسان خصوصی</title>
 <link rel="preload" href="/fonts/Vazirmatn-Regular.ttf" as="font" type="font/ttf" crossorigin>
 <script>try{var t=localStorage.getItem('theme');if(t==='dark'||t==='light')document.documentElement.dataset.theme=t}catch(e){}</script>
-<link rel="stylesheet" href="/style.css?v=26">
+<link rel="stylesheet" href="/style.css?v=27">
 <style>#boot{position:fixed;inset:0;z-index:9999;background:#0d1116;color:#e8edf2;display:flex;flex-direction:column;align-items:center;justify-content:center;font:15px sans-serif;text-align:center;padding:24px}#boot pre{direction:ltr;text-align:left;font-size:11px;opacity:.7;white-space:pre-wrap;max-width:100%}</style>
 <script>(function(){var errs=[];function show(m){errs.push(m);var b=document.getElementById('boot');if(b){var p=b.querySelector('pre');if(p)p.textContent=errs.slice(0,6).join('\n')}}
 window.addEventListener('error',function(e){show((e.message||'error')+' @'+(e.filename||'').split('/').pop()+':'+e.lineno)});
@@ -49,7 +49,7 @@ setTimeout(function(){var b=document.getElementById('boot');if(b){var t=b.queryS
     <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.6 8.6 0 0 1-3.7-.8L3 21l1.9-5.1A8.4 8.4 0 1 1 21 11.5z"/></symbol>
     <symbol id="i-call-in" viewBox="0 0 24 24"><path d="M16 2v6h6M23 1l-7 7M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72"/></symbol>
   </defs>
-<symbol id="i-flip" viewBox="0 0 24 24"><path d="M17 3l4 4-4 4M21 7H8M7 21l-4-4 4-4M3 17h13"/></symbol><symbol id="i-min" viewBox="0 0 24 24"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></symbol><symbol id="i-fx" viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8zM5 14l.6 1.6L7.2 16l-1.6.6L5 18.2l-.6-1.6L2.8 16l1.6-.4z"/></symbol></svg>
+<symbol id="i-flip" viewBox="0 0 24 24"><path d="M17 3l4 4-4 4M21 7H8M7 21l-4-4 4-4M3 17h13"/></symbol><symbol id="i-min" viewBox="0 0 24 24"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></symbol><symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol><symbol id="i-tv" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M9 3l3 3 3-3M8 21h8"/></symbol><symbol id="i-fx" viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8zM5 14l.6 1.6L7.2 16l-1.6.6L5 18.2l-.6-1.6L2.8 16l1.6-.4z"/></symbol></svg>
 
 <!-- ورود / ثبت‌نام -->
 <section id="auth">
@@ -71,12 +71,12 @@ setTimeout(function(){var b=document.getElementById('boot');if(b){var t=b.queryS
   <aside id="side">
     <header>
       <div class="me"><span id="meAv" class="av sm"></span><div class="mt"><span id="meName"></span><small>رمزنگاری سرتاسری</small></div></div>
-      <div class="hb"><button id="btnGroup" class="icon" title="ساخت گروه جدید"><svg class="i"><use href="#i-users"/></svg></button><button id="btnSettings" class="icon" title="تنظیمات و پشتیبان‌گیری"><svg class="i"><use href="#i-gear"/></svg></button><button id="btnLogout" class="icon" title="خروج"><svg class="i"><use href="#i-out"/></svg></button></div>
+      <div class="hb"><button id="btnMenu" class="icon" title="منو"><svg class="i"><use href="#i-menu"/></svg></button><button id="btnGroup" class="icon" title="ساخت گروه جدید"><svg class="i"><use href="#i-users"/></svg></button><button id="btnSettings" class="icon" title="تنظیمات و پشتیبان‌گیری"><svg class="i"><use href="#i-gear"/></svg></button><button id="btnLogout" class="icon" title="خروج"><svg class="i"><use href="#i-out"/></svg></button></div>
     </header>
     <button id="btnNotif" hidden>فعال‌سازی اعلان تماس و پیام</button>
     <button id="btnTest" hidden>آزمایش اعلان</button>
     <div class="search"><svg class="i"><use href="#i-search"/></svg><input id="searchIn" placeholder="جست‌وجو در پیام‌ها و مخاطبین" autocomplete="off"></div>
-    <div class="stabs"><button id="tabChats" class="on"><svg class="i"><use href="#i-chat"/></svg>گفتگوها</button><button id="tabCalls"><svg class="i"><use href="#i-phone"/></svg>تماس‌ها</button><button id="tabAI" type="button"><svg class="i"><use href="#i-fx"/></svg>هوش مصنوعی</button></div>
+    <div class="stabs"><button id="tabChats" class="on"><svg class="i"><use href="#i-chat"/></svg>گفتگوها</button><button id="tabCalls"><svg class="i"><use href="#i-phone"/></svg>تماس‌ها</button><button id="tabAI" type="button"><svg class="i"><use href="#i-fx"/></svg>هوش مصنوعی</button><button id="tabTV" type="button"><svg class="i"><use href="#i-tv"/></svg>تلویزیون</button></div>
     <form id="addForm"><input id="addName" placeholder="افزودن مخاطب با نام کاربری" autocapitalize="none" autocomplete="off"><button title="افزودن"><svg class="i"><use href="#i-plus"/></svg></button></form>
     <ul id="contacts"></ul>
     <ul id="callsList" hidden></ul>
@@ -171,7 +171,7 @@ setTimeout(function(){var b=document.getElementById('boot');if(b){var t=b.queryS
 </div>
 <div id="toast" hidden></div>
 <script src="/fx.js?v=5"></script>
-<script src="/ext.js?v=3"></script>
-<script src="/app.js?v=28"></script>
+<script src="/ext.js?v=4"></script>
+<script src="/app.js?v=29"></script>
 </body>
 </html>
