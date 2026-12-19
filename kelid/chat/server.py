@@ -10,6 +10,7 @@ import hashlib
 import hmac
 import json
 import mimetypes
+mimetypes.add_type("application/wasm", ".wasm")
 import os
 import re
 import secrets
@@ -156,6 +157,8 @@ def static_response(path):
     ctype = mimetypes.guess_type(str(f))[0] or "application/octet-stream"
     if ctype.startswith("text/") or ctype in ("application/javascript", "application/json"):
         ctype += "; charset=utf-8"
+    if rel.startswith("fx/"):  # big, never-changing effect engine files: cache for a month
+        return response(200, f.read_bytes(), ctype, {"Cache-Control": "public, max-age=2592000, immutable"})
     return response(200, f.read_bytes(), ctype, {"Cache-Control": "no-cache"})  # revalidate so updates reach phones at once
 
 

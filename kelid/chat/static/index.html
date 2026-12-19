@@ -11,7 +11,7 @@
 <title>پیام‌رسان خصوصی</title>
 <link rel="preload" href="/fonts/Vazirmatn-Regular.ttf" as="font" type="font/ttf" crossorigin>
 <script>try{var t=localStorage.getItem('theme');if(t==='dark'||t==='light')document.documentElement.dataset.theme=t}catch(e){}</script>
-<link rel="stylesheet" href="/style.css?v=14">
+<link rel="stylesheet" href="/style.css?v=15">
 </head>
 <body>
 
@@ -41,7 +41,7 @@
     <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.6 8.6 0 0 1-3.7-.8L3 21l1.9-5.1A8.4 8.4 0 1 1 21 11.5z"/></symbol>
     <symbol id="i-call-in" viewBox="0 0 24 24"><path d="M16 2v6h6M23 1l-7 7M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72"/></symbol>
   </defs>
-<symbol id="i-flip" viewBox="0 0 24 24"><path d="M17 3l4 4-4 4M21 7H8M7 21l-4-4 4-4M3 17h13"/></symbol><symbol id="i-min" viewBox="0 0 24 24"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></symbol></svg>
+<symbol id="i-flip" viewBox="0 0 24 24"><path d="M17 3l4 4-4 4M21 7H8M7 21l-4-4 4-4M3 17h13"/></symbol><symbol id="i-min" viewBox="0 0 24 24"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></symbol><symbol id="i-fx" viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8zM5 14l.6 1.6L7.2 16l-1.6.6L5 18.2l-.6-1.6L2.8 16l1.6-.4z"/></symbol></svg>
 
 <!-- ورود / ثبت‌نام -->
 <section id="auth">
@@ -114,6 +114,7 @@
   <div id="callBtns">
     <button id="cMute" title="میکروفون"><svg class="i on-ic"><use href="#i-mic"/></svg><svg class="i off-ic"><use href="#i-micoff"/></svg></button>
     <button id="cCam" title="دوربین"><svg class="i on-ic"><use href="#i-cam"/></svg><svg class="i off-ic"><use href="#i-camoff"/></svg></button>
+    <button id="cFx" title="افکت‌ها"><svg class="i"><use href="#i-fx"/></svg></button>
     <button id="cFlip" title="چرخاندن دوربین"><svg class="i"><use href="#i-flip"/></svg></button>
     <button id="cAdd" title="افزودن به تماس"><svg class="i"><use href="#i-plus"/></svg></button>
     <button id="cEnd" class="danger" title="قطع"><svg class="i hang"><use href="#i-phone"/></svg></button>
@@ -125,6 +126,7 @@
   <div id="gBtns">
     <button id="gMute" title="میکروفون"><svg class="i on-ic"><use href="#i-mic"/></svg><svg class="i off-ic"><use href="#i-micoff"/></svg></button>
     <button id="gCam" title="دوربین"><svg class="i on-ic"><use href="#i-cam"/></svg><svg class="i off-ic"><use href="#i-camoff"/></svg></button>
+    <button id="gFx" title="افکت‌ها"><svg class="i"><use href="#i-fx"/></svg></button>
     <button id="gFlip" title="چرخاندن دوربین"><svg class="i"><use href="#i-flip"/></svg></button>
     <button id="gEnd" class="danger" title="قطع"><svg class="i hang"><use href="#i-phone"/></svg></button>
   </div>
@@ -147,8 +149,10 @@
 <div id="viewer" hidden><button id="viewClose" class="round ghost" title="بستن"><svg class="i"><use href="#i-x"/></svg></button><img id="viewImg" alt=""><div class="row"><button id="viewSave" class="primary">ذخیره</button></div></div>
 
 <div id="prof" hidden><div class="box"><h3>پروفایل من</h3><div id="profAv"></div><div class="row" style="display:flex;gap:8px;justify-content:center;margin-bottom:12px"><button type="button" id="profPick">انتخاب عکس</button><button type="button" id="profDel">حذف عکس</button></div><input id="profFile" type="file" accept="image/*" hidden><input id="profName" maxlength="40" placeholder="نام نمایشی (مثلاً سعید)"><p class="sub" style="margin-top:8px">عکس و نام نمایشی برای مخاطبانت دیده می‌شود؛ پیام‌ها همچنان رمزنگاری‌اند.</p><div class="row" style="display:flex;gap:10px;justify-content:center;margin-top:14px"><button type="button" id="profNo">انصراف</button><button type="button" id="profYes" class="primary">ذخیره</button></div></div></div>
+<div id="fxPanel" hidden><div class="fxbox"><div class="fxhead"><b>افکت‌های تماس ✨</b><button id="fxClose" class="icon" title="بستن"><svg class="i"><use href="#i-x"/></svg></button></div><div id="fxTabs"></div><div id="fxRow"></div><p id="fxHint" class="sub"></p></div></div>
 <div id="callBar" hidden><svg class="i"><use href="#i-phone"/></svg><span id="callBarTxt"></span><b>بازگشت به تماس</b></div>
 <div id="toast" hidden></div>
-<script src="/app.js?v=14"></script>
+<script src="/fx.js?v=1"></script>
+<script src="/app.js?v=15"></script>
 </body>
 </html>

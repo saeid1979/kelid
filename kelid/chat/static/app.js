@@ -831,7 +831,7 @@ async function gHandle(d, s) {
   if (s.k === 'gcand') { const e = await gPeer(u); if (e.pc.remoteDescription) await e.pc.addIceCandidate(s.c).catch(() => {}); else e.cand.push(s.c); }
 }
 function endGroupCall(msg, notify = true, silent = false) {
-  const x = g; if (!x) return; g = null; clearTimeout(x.timer); clearInterval(x.tick); ring(false);
+  const x = g; if (!x) return; if (window.FX) FX.stop(); $('#fxPanel').hidden = true; g = null; clearTimeout(x.timer); clearInterval(x.tick); ring(false);
   if (notify) x.members.forEach((m) => { if (m !== S.me) sendG(m, { k: 'gbye', id: x.id, why: 'end' }, 'bye'); });
   if (wake) wake.release().catch(() => {}); wake = null;
   Object.values(x.pcs).forEach((e) => { try { e.pc.close(); } catch {} });
@@ -858,6 +858,29 @@ function swapVideos() { $('#call').classList.toggle('swap'); }
   $('#remoteV').addEventListener('click', onTap(() => sw()));
   $('#localV').addEventListener('click', onTap(() => !sw()));
 }
+function fxCtx() {
+  if (g && g.video && g.stream && g.self) return { stream: g.stream, pcs: () => (g ? Object.values(g.pcs).map((e) => e.pc) : []), preview: g.self.v };
+  if (call && call.video && call.stream) return { stream: call.stream, pcs: () => (call && call.pc ? [call.pc] : []), preview: el.lv };
+  return null;
+}
+let fxTab = 'filter', fxBusy = false;
+const FXTABS = { filter: '🎨 فیلتر', bg: '🏞️ پس‌زمینه', face: '🤪 صورت', rain: '🎉 بارش' };
+const FXHINT = { filter: 'فیلترهای رنگی و کارتونی؛ سبک و سریع', bg: 'پس‌زمینه‌ات را عوض می‌کند؛ بار اول چند ثانیه آماده‌سازی دارد', face: 'روی صورتت می‌چسبد و با حرکت سرت می‌چرخد؛ صورت باید در تصویر دیده شود', rain: 'چیزهای خنده‌دار روی تصویر می‌بارد' };
+function renderFx() {
+  const tabs = $('#fxTabs'), row = $('#fxRow'); tabs.textContent = ''; row.textContent = '';
+  for (const k of Object.keys(FXTABS)) { const b = document.createElement('button'); b.textContent = FXTABS[k]; b.className = k === fxTab ? 'on' : ''; b.onclick = () => { fxTab = k; renderFx(); }; tabs.append(b); }
+  const mk = (id, ic, label) => { const b = document.createElement('button'); b.className = 'fxc' + (FX.cur === id ? ' on' : ''); b.innerHTML = '<span></span><small></small>'; b.firstChild.textContent = ic; b.lastChild.textContent = label; b.onclick = () => fxPick(id); row.append(b); };
+  mk('none', '🚫', 'بدون افکت'); FX.LIST[fxTab].forEach(([id, ic, label]) => mk(id, ic, label));
+  $('#fxHint').textContent = FXHINT[fxTab];
+}
+async function fxPick(id) {
+  const c = fxCtx(); if (!c || fxBusy) return; fxBusy = true; const was = $('#fxRow'); was.style.opacity = 0.5;
+  try { if (id !== 'none') toast('در حال آماده‌سازی افکت…'); await FX.apply(id, c); $('#toast').hidden = true; }
+  catch (e) { console.warn(e); toast('این افکت روی این دستگاه اجرا نشد'); try { await FX.apply('none', c); } catch {} }
+  fxBusy = false; was.style.opacity = ''; renderFx();
+}
+function openFx() { if (!fxCtx()) return toast('افکت فقط در تماس تصویری کار می‌کند'); renderFx(); $('#fxPanel').hidden = false; }
+async function withFxOff(fn) { const c = fxCtx(), e = FX.cur; if (c && e !== 'none') await FX.apply('none', c); try { await fn(); } finally { const c2 = fxCtx(); if (c2 && e !== 'none') await FX.apply(e, c2).catch(() => {}); } }
 let uiT = {};
 function uiPoke(root, active) { root.classList.remove('hideui'); clearTimeout(uiT[root.id]); if (active()) uiT[root.id] = setTimeout(() => root.classList.add('hideui'), 4000); }
 async function flipStream(stream, pcs, videoEl) {
@@ -978,7 +1001,7 @@ async function onSignal(d) {
   else if (s.k === 'bye') endCall(s.why === 'busy' ? 'مخاطب در تماس دیگری است' : s.why === 'reject' ? 'تماس رد شد' : 'تماس پایان یافت', false);
 }
 function endCall(msg, notify = true, noAnswer = false, why) {
-  const c = call; if (!c) return; call = null;
+  const c = call; if (!c) return; if (window.FX) FX.stop(); $('#fxPanel').hidden = true; call = null;
   if (notify) sendSignal(c.peer, { k: 'bye', id: c.id, why: why || (c.role === 'callee' && !c.t0 && !c.pc ? 'reject' : 'end') }).catch(() => {});
   ring(false); clearInterval(tickTimer); if (wake) wake.release().catch(() => {}); wake = null;
   try { c.pc && c.pc.close(); } catch {}
@@ -1052,8 +1075,9 @@ $('#tabChats').onclick = () => showTab('chats'); $('#tabCalls').onclick = () => 
 $('#btnBack').onclick = () => { document.body.classList.remove('inroom'); S.cur = null; renderContacts(); };
 $('#btnVoice').onclick = () => startCall(false); $('#btnVideo').onclick = () => startCall(true);
 $('#cEnd').onclick = () => endCall('', true);
-$('#cFlip').onclick = () => { if (call && call.video && call.stream) flipStream(call.stream, call.pc ? [call.pc] : [], el.lv); };
-$('#gFlip').onclick = () => { if (g && g.video && g.stream) flipStream(g.stream, Object.values(g.pcs).map((e) => e.pc), g.self.v); };
+$('#cFlip').onclick = () => { if (call && call.video && call.stream) withFxOff(() => flipStream(call.stream, call.pc ? [call.pc] : [], el.lv)); };
+$('#gFlip').onclick = () => { if (g && g.video && g.stream) withFxOff(() => flipStream(g.stream, Object.values(g.pcs).map((e) => e.pc), g.self.v)); };
+$('#cFx').onclick = openFx; $('#gFx').onclick = openFx; $('#fxClose').onclick = () => ($('#fxPanel').hidden = true);
 $('#cAdd').onclick = addToCall;
 $('#cMin').onclick = () => el.call.classList.add('mini'); $('#gMin').onclick = () => $('#gcall').classList.add('mini');
 $('#callBar').onclick = () => { el.call.classList.remove('mini'); $('#gcall').classList.remove('mini'); };
