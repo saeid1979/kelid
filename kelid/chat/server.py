@@ -78,6 +78,8 @@ CREATE TABLE IF NOT EXISTS push(
 CREATE INDEX IF NOT EXISTS push_user ON push(username);
 CREATE TABLE IF NOT EXISTS blobs(
   id TEXT PRIMARY KEY, owner TEXT, recipients TEXT, size INTEGER, ts REAL);
+CREATE TABLE IF NOT EXISTS seen(
+  username TEXT PRIMARY KEY, ts REAL, hide INTEGER DEFAULT 0);
 """
     )
     db.commit()
@@ -406,6 +408,61 @@ async def h_blob_get(req):
     return response(200, f.read_bytes(), "application/octet-stream", {"Cache-Control": "no-store"})
 
 
+def is_online(user):
+    return any(getattr(w, "web", False) for w in conns.get(user, ()))
+
+
+def touch_seen(user):
+    db.execute("INSERT INTO seen(username, ts) VALUES(?,?) ON CONFLICT(username) DO UPDATE SET ts=excluded.ts", (user, time.time()))
+    db.commit()
+
+
+def is_hidden(user):
+    row = db.execute("SELECT hide FROM seen WHERE username=?", (user,)).fetchone()
+    return bool(row and row[0])
+
+
+def presence_for(requester, names):
+    out = {}
+    if is_hidden(requester):  # who hides their own status can't see others' either
+        return out
+    for n in names[:50]:
+        n = str(n).lower()
+        if not USERNAME_RE.match(n) or is_hidden(n):
+            continue
+        if is_online(n):
+            out[n] = {"o": 1}
+        else:
+            row = db.execute("SELECT ts FROM seen WHERE username=?", (n,)).fetchone()
+            if row:
+                out[n] = {"o": 0, "t": row[0]}
+    return out
+
+
+async def h_backup_put(req):
+    u = user_from_token(req.bearer())
+    if not u:
+        return err("unauthorized", 401)
+    if not req.body or len(req.body) > MAX_BLOB:
+        return err("پشتیبان خیلی بزرگ است (حداکثر ۲۴ مگابایت)", 413)
+    BLOB_DIR.mkdir(parents=True, exist_ok=True)
+    f = BLOB_DIR / ("backup_" + u)
+    tmp = f.with_suffix(".tmp")
+    tmp.write_bytes(req.body)
+    tmp.replace(f)
+    return jresp({"ok": True, "size": len(req.body)})
+
+
+async def h_backup_get(req):
+    u = user_from_token(req.bearer())
+    if not u:
+        return err("unauthorized", 401)
+    f = BLOB_DIR / ("backup_" + u)
+    if not f.is_file():
+        return err("پشتیبانی روی سرور پیدا نشد", 404)
+    return response(200, f.read_bytes(), "application/octet-stream", {"Cache-Control": "no-store", "X-Backup-Ts": str(int(f.stat().st_mtime))})
+
+
 def record_missed(callee, caller):
     """A call that was never answered: keep a record for the callee (shown in their call history)."""
     mid = "m-" + secrets.token_hex(6)
@@ -432,6 +489,8 @@ ROUTES = {
     ("POST", "/api/push/unsubscribe"): h_push_unsubscribe,
     ("POST", "/api/push/test"): h_push_test,
     ("POST", "/api/blob"): h_blob_put,
+    ("POST", "/api/backup"): h_backup_put,
+    ("GET", "/api/backup"): h_backup_get,
     ("GET", "/.well-known/assetlinks.json"): h_assetlinks,
 }
 
@@ -550,7 +609,10 @@ async def ws_session(reader, writer, req):
             await ws.send_json({"type": "auth_failed"})
             await ws.close()
             return
+        ws.web = bool(d.get("web"))  # the page itself (not the background service) decides "online"
         conns[user].add(ws)
+        if ws.web:
+            touch_seen(user)
         await ws.send_json({"type": "ready"})
         rows = db.execute("SELECT id, from_user, payload, ts FROM pending WHERE to_user=? ORDER BY ts", (user,)).fetchall()
         for i, frm, payload, ts in rows:
@@ -578,6 +640,20 @@ async def ws_session(reader, writer, req):
             t = d.get("type")
             to = str(d.get("to", "")).lower()
             ct, iv = d.get("ct"), d.get("iv")
+            if t == "typing":
+                if USERNAME_RE.match(to) and not is_hidden(user):
+                    g = d.get("g")
+                    await send_to(to, {"type": "typing", "from": user, **({"g": str(g)[:40]} if g else {})})
+                continue
+            if t == "presence":
+                names = d.get("users")
+                await ws.send_json({"type": "presence", "data": presence_for(user, names if isinstance(names, list) else [])})
+                continue
+            if t == "prefs":
+                db.execute("INSERT INTO seen(username, ts, hide) VALUES(?,?,?) ON CONFLICT(username) DO UPDATE SET hide=excluded.hide",
+                           (user, time.time(), 1 if d.get("hide") else 0))
+                db.commit()
+                continue
             if t in ("msg", "signal"):
                 if not (isinstance(ct, str) and isinstance(iv, str) and len(ct) < MAX_PAYLOAD and len(iv) < 64):
                     continue
@@ -603,7 +679,8 @@ async def ws_session(reader, writer, req):
                 if row:
                     db.execute("DELETE FROM pending WHERE id=?", (mid,))
                     db.commit()
-                    await send_to(row[0], {"type": "delivered", "id": mid, "from": user})
+                    if not mid.startswith("m-"):
+                        await send_to(row[0], {"type": "delivered", "id": mid, "from": user})
             elif t == "signal":
                 kind = d.get("kind")
                 delivered = await send_to(to, {"type": "signal", "kind": kind if kind in ("offer", "answer", "cand", "bye") else "", "from": user, "ct": ct, "iv": iv})
@@ -636,6 +713,8 @@ async def ws_session(reader, writer, req):
         ptask.cancel()
         if user:
             conns[user].discard(ws)
+            if getattr(ws, "web", False):
+                touch_seen(user)
         ws.closed = True
         try:
             writer.close()
@@ -664,7 +743,7 @@ async def read_request(reader, writer):
         headers[k.strip().lower()] = v.strip()
     n = int(headers.get("content-length", "0") or 0)
     u = urlsplit(target)
-    big = method.upper() == "POST" and u.path == "/api/blob"
+    big = method.upper() == "POST" and u.path in ("/api/blob", "/api/backup")
     if big:
         h = headers.get("authorization", "")
         if not user_from_token(h[7:] if h.startswith("Bearer ") else None):

@@ -88,6 +88,23 @@ async def main():
         assert (await wb.receive_json())["type"] == "ready"
         m = await wb.receive_json(); assert m["type"] == "missed" and m["from"] == "ali", m
         await wb.send_json({"type": "ack", "id": m["id"]}); await asyncio.sleep(0.2)
+        await asyncio.sleep(0.3)
+        # --- typing, presence (only the web page counts as online), backup
+        await wa.send_json({"type": "typing", "to": "sara"}); tp = await wb.receive_json(); assert tp == {"type": "typing", "from": "ali"}, tp
+        await wa.send_json({"type": "presence", "users": ["sara", "ali"]}); pr = await wa.receive_json(); assert pr["type"] == "presence" and pr["data"] == {}, pr  # nobody is a web page yet
+        wc = await s.ws_connect(base + "/ws"); await wc.send_json({"type": "auth", "token": b["token"], "web": True}); assert (await wc.receive_json())["type"] == "ready"
+        await wa.send_json({"type": "presence", "users": ["sara"]}); pr = await wa.receive_json(); assert pr["data"] == {"sara": {"o": 1}}, pr
+        await wb.close(); await wc.close(); await asyncio.sleep(0.3)
+        await wa.send_json({"type": "presence", "users": ["sara"]}); pr = await wa.receive_json(); assert pr["data"]["sara"]["o"] == 0 and pr["data"]["sara"]["t"] > 0, pr
+        await wa.send_json({"type": "prefs", "hide": True}); await asyncio.sleep(0.1)
+        await wa.send_json({"type": "presence", "users": ["sara"]}); assert (await wa.receive_json())["data"] == {}
+        await wa.send_json({"type": "prefs", "hide": False}); await asyncio.sleep(0.1)
+        bk = os.urandom(5000)
+        assert (await s.get(base + "/api/backup", headers=HA)).status == 404
+        assert (await s.post(base + "/api/backup", data=bk, headers=HA)).status == 200
+        r = await s.get(base + "/api/backup", headers=HA); assert await r.read() == bk
+        assert (await s.get(base + "/api/backup", headers={"Authorization": "Bearer " + b["token"]})).status == 404
+        wb = await s.ws_connect(base + "/ws"); await wb.send_json({"type": "auth", "token": b["token"]}); assert (await wb.receive_json())["type"] == "ready"
         bad = await s.ws_connect(base + "/ws"); await bad.send_json({"type": "auth", "token": "nope"}); assert (await bad.receive_json())["type"] == "auth_failed"
         # heartbeat ping from client side is answered
         await wa.ping(); await asyncio.sleep(0.2); assert not wa.closed

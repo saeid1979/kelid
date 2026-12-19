@@ -8,7 +8,7 @@
 <link rel="icon" href="/icon-192.png">
 <link rel="apple-touch-icon" href="/icon-192.png">
 <title>پیام‌رسان خصوصی</title>
-<link rel="stylesheet" href="/style.css?v=10">
+<link rel="stylesheet" href="/style.css?v=11">
 </head>
 <body>
 
@@ -31,15 +31,17 @@
   <aside id="side">
     <header>
       <div class="me"><span id="meName"></span><small>🔒 رمزنگاری سرتاسری</small></div>
-      <button id="btnLogout" title="خروج">خروج</button>
+      <div><button id="btnSettings" class="icon" title="تنظیمات و پشتیبان‌گیری">⚙️</button><button id="btnLogout" title="خروج">خروج</button></div>
     </header>
     <button id="btnNotif" hidden style="margin:10px 10px 0;background:#f5c518;color:#000;font-weight:700">🔔 فعال‌سازی اعلان تماس و پیام</button>
     <button id="btnTest" style="margin:10px 10px 0;background:#2a3942">🧪 آزمایش اعلان</button>
+    <input id="searchIn" placeholder="🔍 جست‌وجو در پیام‌ها و مخاطبین…" style="margin:10px 10px 0;width:calc(100% - 20px)">
     <div class="stabs"><button id="tabChats" class="on">💬 گفتگوها</button><button id="tabCalls">📞 تماس‌ها</button></div>
     <form id="addForm"><input id="addName" placeholder="افزودن مخاطب با نام کاربری…" autocapitalize="none"><button>+</button></form>
     <button id="btnGroup" style="margin:0 10px 8px;background:#2a3942">👥 ساخت گروه جدید</button>
     <ul id="contacts"></ul>
     <ul id="callsList" hidden></ul>
+    <ul id="searchRes" hidden></ul>
   </aside>
 
   <main id="chat">
@@ -55,9 +57,11 @@
       </header>
       <div id="keyWarn" hidden>⚠️ کلید امنیتی این مخاطب تغییر کرده است (شاید دستگاه جدید). با او تأیید کنید و سپس <button id="btnAccept">پذیرفتن کلید جدید</button></div>
       <div id="msgs"></div>
+      <div id="replyBar" hidden><span id="replyTxt"></span><button type="button" id="replyX" class="icon">✖</button></div>
       <form id="sendForm"><button type="button" id="btnAttach" class="icon" title="عکس / فایل">📎</button><textarea id="msgIn" rows="1" placeholder="پیام…"></textarea><button type="button" id="btnMic" class="icon" title="پیام صوتی">🎤</button><button class="primary">ارسال</button></form>
       <div id="recBar" hidden><button type="button" id="recCancel" class="danger">✖</button><span>🔴 در حال ضبط… <b id="recTime">0:00</b></span><button type="button" id="recSend" class="primary">ارسال</button></div>
       <input type="file" id="fileIn" hidden multiple>
+      <input type="file" id="restoreIn" hidden>
     </section>
   </main>
 </div>
@@ -72,6 +76,11 @@
     <button id="cCam" title="دوربین">📷</button>
     <button id="cEnd" class="danger" title="قطع">📵</button>
   </div>
+</div>
+<div id="gcall" hidden>
+  <div id="gHead"><b id="gTitle"></b><span id="gState"></span></div>
+  <div id="gGrid"></div>
+  <div id="gBtns"><button id="gMute" title="میکروفون">🎤</button><button id="gCam" title="دوربین">📷</button><button id="gEnd" class="danger" title="قطع">📵</button></div>
 </div>
 <div id="incoming" hidden>
   <div class="box"><div id="inAvatar">👤</div><h2 id="inName"></h2><p id="inKind"></p>
@@ -91,6 +100,6 @@
 <div id="viewer" hidden><img id="viewImg" alt=""><div class="row"><button id="viewSave" class="primary">💾 ذخیره</button><button id="viewClose">بستن</button></div></div>
 
 <div id="toast" hidden></div>
-<script src="/app.js?v=10"></script>
+<script src="/app.js?v=11"></script>
 </body>
 </html>
