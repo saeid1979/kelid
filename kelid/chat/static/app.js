@@ -828,10 +828,12 @@ function settingsMenu(cat) {
     { label: '🖼️ پس‌زمینهٔ گفتگو', fn: () => XT2.wallMenu() },
     { label: '🔗 پیش‌نمایش لینک: ' + (XT2.lpOn() ? 'روشن (خاموش کن)' : 'خاموش (روشن کن)'), fn: () => XT2.lpToggle() },
     { label: '🌐 زبان / Language: ' + (EN ? 'English' : 'فارسی'), fn: () => openSheet('زبان / Language', [{ label: 'فارسی', fn: () => setLang('fa') }, { label: 'English', fn: () => setLang('en') }]) },
-    { label: '🔔 بلندی صدای زنگ تماس: ' + Math.round(ringVol() * 100) + '٪', fn: () => openSheet('بلندی صدای زنگ', [0, 0.25, 0.5, 0.75, 1].map((v) => ({ label: (Math.abs(ringVol() - v) < 0.01 ? '✓ ' : '🔔 ') + (v ? Math.round(v * 100) + '٪' : 'بی‌صدا'), fn: () => { try { localStorage.setItem('rv', String(v)); } catch {} ring(true); setTimeout(() => ring(false), 3200); } }))) },
+    { label: '🔔 بلندی صدای زنگ تماس: ' + Math.round(ringVol() * 100) + '٪', fn: () => openSheet('بلندی صدای زنگ', [0, 0.1, 0.25, 0.5, 0.75, 1].map((v) => ({ label: (Math.abs(ringVol() - v) < 0.01 ? '✓ ' : '🔔 ') + (v ? Math.round(v * 100) + '٪' : 'بی‌صدا'), fn: () => { try { localStorage.setItem('rv', String(v)); } catch {} ring(true); setTimeout(() => ring(false), 3200); } }))) },
     { label: S.hide ? '👁️ آخرین بازدید و «در حال تایپ»: خاموش (روشن کن)' : '👁️ آخرین بازدید و «در حال تایپ»: روشن (خاموش کن)', fn: async () => { S.hide = !S.hide; await kvSet('hidePres', S.hide); wsSend({ type: 'prefs', hide: S.hide }); refreshPresence(); toast(S.hide ? 'دیگر وضعیت شما دیده نمی‌شود (و وضعیت دیگران را هم نمی‌بینید)' : 'وضعیت آنلاین و تایپ روشن شد'); } },
+    { label: '🎵 ملودی زنگ: ' + melody().name, fn: () => openSheet('ملودی زنگ تماس', MELODIES.map((m) => ({ label: (m.id === melody().id ? '✓ ' : '🎵 ') + m.name, fn: () => { try { localStorage.setItem('rt', m.id); } catch {} ring(true); setTimeout(() => ring(false), m.n[m.n.length - 1][1] * 1000 + 800); toast('ملودی: ' + m.name); } }))) },
+    { label: '📞 بلندی بوق انتظار (تماس‌گیرنده): ' + Math.round(backVol() * 100) + '٪', fn: () => openSheet('بلندی بوق انتظار', [0, 0.1, 0.25, 0.5, 0.75, 1].map((v) => ({ label: (Math.abs(backVol() - v) < 0.01 ? '✓ ' : '📞 ') + (v ? Math.round(v * 100) + '٪' : 'بی‌صدا'), fn: () => { try { localStorage.setItem('bv', String(v)); } catch {} ring(true, 'back'); setTimeout(() => ring(false), 1500); } }))) },
   ];
-  const sets = { look: [0, 1, 8, 10], call: [2, 3, 11], backup: [4, 5, 6, 7], priv: [12, 9] }, titles = { look: '🎨 ظاهر و پروفایل', call: '📞 تماس', backup: '☁️ پشتیبان‌گیری', priv: '🔒 حریم خصوصی', app: '🔄 برنامه' };
+  const sets = { look: [0, 1, 8, 10], call: [2, 3, 13, 11, 14], backup: [4, 5, 6, 7], priv: [12, 9] }, titles = { look: '🎨 ظاهر و پروفایل', call: '📞 تماس', backup: '☁️ پشتیبان‌گیری', priv: '🔒 حریم خصوصی', app: '🔄 برنامه' };
   const upd = window.AndroidApp && AndroidApp.checkUpdate ? [{ label: '🔄 بررسی نسخه جدید برنامه', fn: () => AndroidApp.checkUpdate() }] : [];
   if (cat) return openSheet(titles[cat].replace(/^\S+\s/, ''), cat === 'app' ? upd : sets[cat].map((i) => items[i]));
   openSheet('تنظیمات', Object.keys(titles).filter((k) => k !== 'app' || upd.length).map((k) => ({ label: titles[k], fn: () => settingsMenu(k) })));
@@ -1065,8 +1067,18 @@ async function upgradeCall(n) {
 }
 const el = { call: $('#call'), rv: $('#remoteV'), lv: $('#localV'), state: $('#callState'), name: $('#callName') };
 
+const MELODIES = [
+  { id: 'classic', name: 'کلاسیک', w: 'sine', n: [[784, 0], [988, 0.2], [1175, 0.4], [988, 0.6], [784, 1.0], [988, 1.2], [1175, 1.4], [1319, 1.6]], d: 0.17 },
+  { id: 'chime', name: 'زنگوله', w: 'triangle', n: [[1319, 0], [1047, 0.35], [1319, 0.7], [1568, 1.05], [1319, 1.6]], d: 0.3 },
+  { id: 'marimba', name: 'ماریمبا', w: 'triangle', n: [[523, 0], [659, 0.15], [784, 0.3], [1047, 0.45], [784, 0.75], [659, 0.9], [784, 1.05], [1047, 1.2]], d: 0.14 },
+  { id: 'digital', name: 'دیجیتال', w: 'square', n: [[880, 0], [880, 0.18], [880, 0.36], [1175, 0.8], [1175, 0.98], [1175, 1.16]], d: 0.12, g: 0.4 },
+  { id: 'waltz', name: 'والس', w: 'sine', n: [[659, 0], [784, 0.3], [784, 0.6], [880, 0.9], [659, 1.2], [523, 1.5], [659, 1.8]], d: 0.25 },
+  { id: 'alarm', name: 'هشدار', w: 'sawtooth', n: [[700, 0], [900, 0.25], [700, 0.5], [900, 0.75], [700, 1.0], [900, 1.25]], d: 0.2, g: 0.35 },
+];
+const melody = () => { let id = ''; try { id = localStorage.getItem('rt'); } catch {} return MELODIES.find((m) => m.id === id) || MELODIES[0]; };
+const backVol = () => { try { const v = parseFloat(localStorage.getItem('bv')); return v >= 0 && v <= 1 ? v : 0.7; } catch { return 0.7; } };
 const ringVol = () => { try { const v = parseFloat(localStorage.getItem('rv')); return v >= 0 && v <= 1 ? v : 0.7; } catch { return 0.7; } };
-function ringTone(ctx, f, t0, d, v) { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(v, t0 + 0.03); g.gain.setValueAtTime(v, t0 + d - 0.06); g.gain.linearRampToValueAtTime(0, t0 + d); o.connect(g); g.connect(ctx.destination); o.start(t0); o.stop(t0 + d + 0.02); }
+function ringTone(ctx, f, t0, d, v, w) { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = w || 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(v, t0 + 0.03); g.gain.setValueAtTime(v, t0 + d - 0.06); g.gain.linearRampToValueAtTime(0, t0 + d); o.connect(g); g.connect(ctx.destination); o.start(t0); o.stop(t0 + d + 0.02); }
 /* mode: 'ring' = زنگ تماس ورودی (ملودی)، 'back' = بوق انتظار تماس‌گیرنده */
 function ring(on, mode) {
   clearInterval(ringTimer); ringTimer = null;
@@ -1074,9 +1086,9 @@ function ring(on, mode) {
   const play = () => {
     try {
       ringCtx = ringCtx || new AudioContext(); if (ringCtx.state === 'suspended') ringCtx.resume().catch(() => {});
-      const c = ringCtx, t = c.currentTime + 0.05, v = 0.5 * ringVol(); if (v <= 0) return;
+      const c = ringCtx, t = c.currentTime + 0.05, v = 0.5 * (mode === 'back' ? backVol() : ringVol()); if (v <= 0) return;
       if (mode === 'back') { ringTone(c, 425, t, 1.0, v * 0.7); ringTone(c, 480, t, 1.0, v * 0.5); }
-      else { [[784, 0], [988, 0.2], [1175, 0.4], [988, 0.6], [784, 1.0], [988, 1.2], [1175, 1.4], [1319, 1.6]].forEach(([f, o]) => ringTone(c, f, t + o, 0.17, v)); if (navigator.vibrate) navigator.vibrate([300, 150, 300]); }
+      else { const M = melody(); M.n.forEach(([f, o]) => ringTone(c, f, t + o, M.d, v * (M.g || 1), M.w)); if (navigator.vibrate) navigator.vibrate([300, 150, 300]); }
     } catch {}
   };
   play(); ringTimer = setInterval(play, mode === 'back' ? 4000 : 3000);

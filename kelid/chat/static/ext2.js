@@ -411,6 +411,10 @@ const XT2 = (() => {
       }
     };
     const kick = () => { if (!raf) raf = requestAnimationFrame(sync); };
+    document.addEventListener('click', (ev) => {
+      const t = ev.target, m = { sheet: () => { $('#sheet').hidden = true; }, ask: () => $('#askNo').click(), modal: () => $('#modalClose').click(), prof: () => $('#profNo').click(), cprof: () => $('#cpClose').click() };
+      if (t && t.id && m[t.id] && !t.hidden) m[t.id]();
+    });
     new MutationObserver(kick).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['hidden', 'class'] });
     new MutationObserver(kick).observe(document.body, { childList: true });
     window.addEventListener('popstate', () => {
