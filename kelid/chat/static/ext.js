@@ -260,21 +260,31 @@ const XT = (() => {
   function openStk() { buildStk(); $('#stk').hidden = false; renderStk(); }
 
 
-  /* ================= تلویزیون (JavidTv داخل چت) ================= */
-  function openTV() {
-    let p = $('#tvp');
+  /* ================= پنل‌های تمام‌صفحه (تلویزیون، املاک) ================= */
+  const PANELS = {
+    tv: { title: '📺 جاوید تیوی', src: '/tv/index.html', allow: 'autoplay; fullscreen; picture-in-picture; encrypted-media' },
+    kelid: { title: '🏠 املاک — کلید', src: 'https://kelid.casadekebab.com/', allow: 'fullscreen; geolocation; microphone; clipboard-write' },
+  };
+  function openPanel(k) {
+    const d = PANELS[k], id = 'pnl_' + k;
+    let p = document.getElementById(id);
     if (!p) {
-      p = el('div'); p.id = 'tvp';
-      const bar = el('div', 'tvH'), cl = el('button', 'icon', '✕'); cl.type = 'button'; cl.title = 'بستن'; cl.onclick = closeTV;
-      bar.append(el('b', '', '📺 جاوید تیوی'), cl);
-      const fr = el('iframe'); fr.id = 'tvf'; fr.setAttribute('allow', 'autoplay; fullscreen; picture-in-picture; encrypted-media'); fr.setAttribute('allowfullscreen', '');
+      p = el('div'); p.id = id; p.className = 'pnl';
+      const bar = el('div', 'tvH'), cl = el('button', 'icon', '✕'); cl.type = 'button'; cl.title = 'بستن'; cl.onclick = () => closePanels();
+      bar.append(el('b', '', d.title), cl);
+      const fr = el('iframe'); fr.className = 'pnlF'; fr.setAttribute('allow', d.allow); fr.setAttribute('allowfullscreen', '');
       p.append(bar, fr); document.body.append(p);
     }
-    p.hidden = false; const fr = $('#tvf'); if (!fr.getAttribute('src')) fr.src = '/tv/index.html';
-    history.pushState({ tv: 1 }, '');
+    p.hidden = false; const fr = p.querySelector('iframe'); if (!fr.getAttribute('src')) fr.src = d.src;
+    history.pushState({ pnl: k }, '');
   }
-  function closeTV() { const p = $('#tvp'); if (!p || p.hidden) return; p.hidden = true; $('#tvf').removeAttribute('src'); $('#tvf').src = 'about:blank'; $('#tvf').removeAttribute('src'); }
-  window.addEventListener('popstate', () => { const p = $('#tvp'); if (p && !p.hidden) closeTV(); });
+  function closePanels() {
+    document.querySelectorAll('.pnl:not([hidden])').forEach(p => {
+      p.hidden = true; const fr = p.querySelector('iframe'); fr.src = 'about:blank'; fr.removeAttribute('src');
+    });
+  }
+  const openTV = () => openPanel('tv'), openKelid = () => openPanel('kelid');
+  window.addEventListener('popstate', closePanels);
 
   function mainMenu() {
     openSheet('منو', [
@@ -282,6 +292,7 @@ const XT = (() => {
       { label: '👥 گروه جدید', fn: () => $('#btnGroup').click() },
       { label: '👤 پروفایل من', fn: () => openProfile() },
       { head: 'ابزارها' },
+      { label: '🏠 املاک (کلید)', fn: openKelid },
       { label: '🏷️ استیکرهای من', fn: openStk },
       { label: '🤖 ربات هوا و فوتبال', fn: () => { document.body.classList.add('inroom'); openChat('b:bot'); } },
       { head: 'تنظیمات' },
@@ -314,6 +325,6 @@ const XT = (() => {
     document.body.classList.toggle('botroom', bot);
     $('#msgIn').placeholder = bot ? '/help یا /weather سالامانکا' : 'پیام';
   }
-  return { mainMenu, openTV, attach: attachSheet, gameEl, gameName, validGame, initGame, locEl, cleanLoc, onCtl, onBot, botAsk, ensureBot, menuItems, roomUi };
+  return { mainMenu, openTV, openKelid, attach: attachSheet, gameEl, gameName, validGame, initGame, locEl, cleanLoc, onCtl, onBot, botAsk, ensureBot, menuItems, roomUi };
 })();
 window.XT = XT;
