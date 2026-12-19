@@ -23,6 +23,9 @@ async def main():
         st, l = await post("/api/login", {"username": "ali", "password": "password1"}); assert st == 200 and l["token"]
         r = await s.get(base + "/api/me", headers={"Authorization": "Bearer " + a["token"]}); assert (await r.json())["username"] == "ali"
         r = await s.get(base + "/api/user/sara", headers={"Authorization": "Bearer " + a["token"]}); assert (await r.json())["username"] == "sara"
+        r = await s.post(base + "/api/profile", json={"dn": "Sara Jan", "photo": "data:image/jpeg;base64,AAAA"}, headers={"Authorization": "Bearer " + a["token"]}); assert r.status == 200
+        r = await s.get(base + "/api/user/ali", headers={"Authorization": "Bearer " + a["token"]})
+        r = await s.post(base + "/api/profile", json={"photo": "data:text/html;base64,AA"}, headers={"Authorization": "Bearer " + a["token"]}); assert r.status == 400
         r = await s.get(base + "/api/user/sara"); assert r.status == 401
         r = await s.get(base + "/api/user/zzz", headers={"Authorization": "Bearer " + a["token"]}); assert r.status == 404
         r = await s.get(base + "/api/ice", headers={"Authorization": "Bearer " + a["token"]}); assert (await r.json())["iceServers"]

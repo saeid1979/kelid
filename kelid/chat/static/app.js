@@ -93,7 +93,7 @@ const fmtDate = (ts) => new Date(ts).toLocaleDateString('fa-IR', { month: 'short
 const fmtSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
 const HUES = [['#14b8a6', '#0e7490'], ['#6366f1', '#4338ca'], ['#ec4899', '#be185d'], ['#10b981', '#047857'], ['#f59e0b', '#b45309'], ['#8b5cf6', '#6d28d9'], ['#06b6d4', '#0369a1'], ['#f43f5e', '#be123c']];
 function hueOf(name) { let h = 0; for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return HUES[h % HUES.length]; }
-function paintAv(el, name, group) { const [a, b] = hueOf(name); el.style.setProperty('--a', a); el.style.setProperty('--b', b); if (group) el.innerHTML = '<svg class="i"><use href="#i-users"/></svg>'; else el.textContent = String(name)[0] || '?'; return el; }
+function paintAv(el, name, group) { const [a, b] = hueOf(name); el.style.setProperty('--a', a); el.style.setProperty('--b', b); const p = !group && PROF[name]; if (p && p.photo) { el.textContent = ''; el.style.backgroundImage = 'url(' + p.photo + ')'; el.style.backgroundSize = 'cover'; el.style.backgroundPosition = 'center'; return el; } el.style.backgroundImage = ''; if (group) el.innerHTML = '<svg class="i"><use href="#i-users"/></svg>'; else el.textContent = String((p && p.dn) || name)[0] || '?'; return el; }
 function avEl(name, group, cls) { const a = document.createElement('div'); a.className = 'av' + (cls ? ' ' + cls : ''); return paintAv(a, name, group); }
 const dayKey = (ts) => { const d = new Date(ts); return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate(); };
 const dayLabel = (ts) => (dayKey(ts) === dayKey(Date.now()) ? 'امروز' : dayKey(ts) === dayKey(Date.now() - 864e5) ? 'دیروز' : new Date(ts).toLocaleDateString('fa-IR', { weekday: 'long', month: 'long', day: 'numeric' }));
@@ -105,7 +105,12 @@ async function loadChat(name) { if (!S.chats.has(name)) S.chats.set(name, (await
 async function saveContacts() { await kvSet('contacts', S.contacts); renderContacts(); }
 function contact(name) { let c = S.contacts.find((x) => x.name === name); if (!c) { c = { name, last: '', ts: Date.now(), unread: 0 }; S.contacts.push(c); } return c; }
 const findC = (k) => S.contacts.find((x) => x.name === k);
-const titleOf = (k) => (isGroup(k) ? (findC(k) || {}).title || 'گروه' : k);
+const PROF = {}, PROF_TRY = {};
+function loadProf(u, force) {
+  if (!u || isGroup(u) || (PROF_TRY[u] && !force) || !S.token) return; PROF_TRY[u] = 1;
+  api('/api/user/' + encodeURIComponent(u)).then((i) => { const n = { dn: i.dn || '', photo: i.photo || '' }, o = PROF[u]; PROF[u] = n; if (!o || o.dn !== n.dn || o.photo !== n.photo) { renderContacts(); renderCalls(); if (S.cur) { $('#peerName').textContent = titleOf(S.cur); paintAv($('#peerAv'), S.cur); } paintAv($('#meAv'), S.me); } }).catch(() => {});
+}
+const titleOf = (k) => { if (isGroup(k)) return (findC(k) || {}).title || 'گروه'; loadProf(k); return (PROF[k] && PROF[k].dn) || k; };
 const recipients = (k) => (isGroup(k) ? ((findC(k) || {}).members || []).filter((m) => m !== S.me) : [k]);
 
 function renderContacts() {
@@ -114,13 +119,13 @@ function renderContacts() {
   [...S.contacts].sort((a, b) => b.ts - a.ts).forEach((c) => {
     const li = document.createElement('li'); if (c.name === S.cur) li.className = 'on';
     const ci = document.createElement('div'); ci.className = 'ci';
-    const b = document.createElement('b'); b.textContent = c.group ? c.title : c.name; if (!c.group) b.style.direction = 'ltr';
+    const b = document.createElement('b'); b.textContent = titleOf(c.name); if (!c.group && !(PROF[c.name] && PROF[c.name].dn)) b.style.direction = 'ltr';
     const s = document.createElement('small'); s.textContent = c.last || 'بدون پیام';
     ci.append(b, s);
     const cr = document.createElement('div'); cr.className = 'cr';
     const w = document.createElement('span'); w.className = 'when'; w.textContent = c.last ? fmtWhen(c.ts) : ''; cr.append(w);
     if (c.unread) { const u = document.createElement('span'); u.className = 'badge'; u.textContent = c.unread; cr.append(u); }
-    li.append(avEl(c.group ? c.title : c.name, !!c.group), ci, cr);
+    li.append(avEl(c.name, !!c.group), ci, cr);
     li.onclick = () => openChat(c.name);
     ul.append(li);
   });
@@ -250,7 +255,7 @@ async function removeMsgs(key, ids) {
 async function openChat(name) {
   S.cur = name; document.body.classList.add('inroom');
   const g = isGroup(name), c = findC(name);
-  $('#empty').hidden = true; $('#room').hidden = false; $('#peerName').textContent = titleOf(name); paintAv($('#peerAv'), titleOf(name), g); syncSend();
+  $('#empty').hidden = true; $('#room').hidden = false; $('#peerName').textContent = titleOf(name); paintAv($('#peerAv'), name, g); syncSend();
   $('#btnVerify').hidden = g; $('#keyWarn').hidden = true; clearReply(); updStat(); refreshPresence();
   $('#sendForm').hidden = !!(c && c.left);
   await loadChat(name); renderMsgs();
@@ -434,7 +439,7 @@ function renderCalls() {
     ci.append(b, s);
     const v = document.createElement('button'); v.className = 'icon'; v.innerHTML = ico('phone'); v.title = 'تماس صوتی'; v.onclick = (ev) => { ev.stopPropagation(); openChat(e.peer).then(() => startCall(false)); };
     const w = document.createElement('button'); w.className = 'icon'; w.innerHTML = ico('video'); w.title = 'تماس تصویری'; w.onclick = (ev) => { ev.stopPropagation(); openChat(e.peer).then(() => startCall(true)); };
-    li.append(avEl(titleOf(e.peer), isGroup(e.peer)), ci, v, w); li.onclick = () => openChat(e.peer); ul.append(li);
+    li.append(avEl(e.peer, isGroup(e.peer)), ci, v, w); li.onclick = () => openChat(e.peer); ul.append(li);
   });
 }
 function showTab(t) {
@@ -686,10 +691,32 @@ async function restoreFromFile(file) {
   const p = await askPass(false); if (!p) return;
   try { const n = await restoreBackup(await file.arrayBuffer(), p); toast('بازیابی شد ✓ (' + n + ' پیام اضافه شد)'); } catch (e) { toast(e.message); }
 }
+async function photoToJpeg(file) {
+  const bmp = await createImageBitmap(file), n = 256, s = Math.min(bmp.width, bmp.height);
+  const c = document.createElement('canvas'); c.width = c.height = n;
+  c.getContext('2d').drawImage(bmp, (bmp.width - s) / 2, (bmp.height - s) / 2, s, s, 0, 0, n, n);
+  return c.toDataURL('image/jpeg', 0.8);
+}
+function openProfile() {
+  const me = PROF[S.me] || { dn: '', photo: '' }; let photo = me.photo;
+  const av = avEl(S.me, false, 'xl'); const paint = () => { PROF[S.me] = { dn: me.dn, photo }; paintAv(av, S.me); };
+  const box = $('#profBox'); $('#profAv').replaceChildren(av); $('#profName').value = me.dn || '';
+  $('#profPick').onclick = () => $('#profFile').click();
+  $('#profFile').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { photo = await photoToJpeg(f); paint(); } catch { toast('تصویر خوانده نشد'); } };
+  $('#profDel').onclick = () => { photo = ''; paint(); };
+  $('#profNo').onclick = () => { PROF[S.me] = me; paintAv($('#meAv'), S.me); $('#prof').hidden = true; };
+  $('#profYes').onclick = async () => {
+    const dn = $('#profName').value.trim();
+    try { await api('/api/profile', { dn, photo }); PROF[S.me] = { dn, photo }; $('#prof').hidden = true; paintAv($('#meAv'), S.me); toast('پروفایل ذخیره شد'); }
+    catch (e) { toast(e.message); }
+  };
+  $('#prof').hidden = false;
+}
 function settingsMenu() {
   const th = curTheme(), nextTheme = { auto: 'dark', dark: 'light', light: 'auto' }[th];
   const items = [
     { label: 'پوسته: ' + { auto: 'خودکار (طبق گوشی)', dark: 'شب', light: 'روز' }[th] + ' — تغییر به ' + { auto: 'خودکار', dark: 'شب', light: 'روز' }[nextTheme], fn: () => applyTheme(nextTheme) },
+    { label: 'پروفایل من (عکس و نام نمایشی)', fn: openProfile },
     { label: '☁️ پشتیبان‌گیری روی سرور', fn: backupToServer },
     { label: '☁️ بازیابی از سرور', fn: restoreFromServer },
     { label: '💾 ذخیره پشتیبان در فایل', fn: backupToFile },
@@ -705,7 +732,7 @@ let g = null, pendingInv = null; const gq = {};
 const GKIND = { ginvite: 'offer', gjoin: 'answer', gbye: 'bye' };
 async function sendG(peer, obj, kind) { try { const p = await getPeer(peer); wsSend({ type: 'signal', to: peer, kind: kind || '', ...(await encryptFor(p, obj)) }); } catch {} }
 function gTile(user) {
-  const t = document.createElement('div'); t.className = 'gt';
+  const t = document.createElement('div'); t.className = 'gt'; t.ondblclick = () => { const was = t.classList.contains('spot'); document.querySelectorAll('#gGrid .gt.spot').forEach((x) => x.classList.remove('spot')); $('#gGrid').classList.toggle('hasspot', !was); if (!was) t.classList.add('spot'); };
   const av = document.createElement('div'); av.className = 'ga'; av.textContent = user[0].toUpperCase(); { const [a, b] = hueOf(user); av.style.setProperty('--a', a); av.style.setProperty('--b', b); }
   const v = document.createElement('video'); v.autoplay = true; v.playsInline = true; if (user === S.me) { v.muted = true; v.className = 'self'; }
   const n = document.createElement('span'); n.className = 'gn'; n.textContent = user === S.me ? 'شما' : user;
@@ -817,6 +844,18 @@ function endGroupCall(msg, notify = true, silent = false) {
 
 /* ---------- تماس صوتی/تصویری (WebRTC) ---------- */
 let call = null, ringTimer = null, ringCtx = null, wake = null, tickTimer = null;
+function swapVideos() { $('#call').classList.toggle('swap'); }
+{
+  let last = 0;
+  const onTap = (isSmall) => (e) => {
+    if (!$('#call').classList.contains('video')) return;
+    const now = Date.now(), small = isSmall();
+    if (small || now - last < 350) { e.preventDefault(); last = 0; swapVideos(); } else last = now;
+  };
+  const sw = () => $('#call').classList.contains('swap');
+  $('#remoteV').addEventListener('click', onTap(() => sw()));
+  $('#localV').addEventListener('click', onTap(() => !sw()));
+}
 const el = { call: $('#call'), rv: $('#remoteV'), lv: $('#localV'), state: $('#callState'), name: $('#callName') };
 
 function ring(on) {
@@ -853,7 +892,7 @@ async function makePC() {
 }
 function showCall(video, state) {
   el.call.hidden = false; el.call.className = (video ? 'video' : 'audio') + ' calling'; el.name.textContent = call.peer; el.state.textContent = state;
-  paintAv($('#callAvatar'), call.peer); { const [a, b] = hueOf(call.peer); el.call.style.setProperty('--a', a); el.call.style.setProperty('--b', b); }
+  paintAv($('#callAvatar'), call.peer); el.name.textContent = titleOf(call.peer); { const [a, b] = hueOf(call.peer); el.call.style.setProperty('--a', a); el.call.style.setProperty('--b', b); }
   el.lv.srcObject = call.stream; el.lv.hidden = !video;
   $('#cMute').className = ''; $('#cCam').className = ''; $('#cCam').hidden = !video;
 }
@@ -895,7 +934,7 @@ async function onSignal(d) {
     if (call && call.id === s.id) return; // همان زنگ دوباره رسیده
     if (call || g || pendingInv) { toast('تماس ورودی از ' + d.from + ' رد شد چون تماس قبلی هنوز باز است'); return sendSignal(d.from, { k: 'bye', id: s.id, why: 'busy' }).catch(() => {}); }
     call = { peer: d.from, id: s.id, video: !!s.video, role: 'callee', offer: s.sdp, cand: [] };
-    contact(d.from); paintAv($('#inAvatar'), d.from); $('#inName').textContent = d.from; $('#inKind').textContent = s.video ? 'تماس تصویری ورودی…' : 'تماس صوتی ورودی…';
+    contact(d.from); paintAv($('#inAvatar'), d.from); $('#inName').textContent = titleOf(d.from); $('#inKind').textContent = s.video ? 'تماس تصویری ورودی…' : 'تماس صوتی ورودی…';
     $('#incoming').hidden = false; ring(true);
     if (window.__wantAnswer && Date.now() - window.__wantAnswer < 60000) { window.__wantAnswer = 0; acceptCall(); return; } // «پاسخ» از اعلان اندروید
     if (document.visibilityState !== 'visible') notify(d.from, { body: 'تماس ورودی 📞', tag: 'call', requireInteraction: true, vibrate: [300, 150, 300, 150, 300] });
@@ -948,7 +987,7 @@ $('#authForm').onsubmit = async (e) => {
 };
 async function startApp() {
   await ensureKeys(); S.contacts = (await kvGet('contacts')) || []; S.calls = (await kvGet('calls')) || []; S.hide = !!(await kvGet('hidePres'));
-  $('#auth').hidden = true; $('#app').hidden = false; $('#meName').textContent = S.me; paintAv($('#meAv'), S.me); renderContacts(); connect();
+  $('#auth').hidden = true; $('#app').hidden = false; $('#meName').textContent = S.me; loadProf(S.me, true); paintAv($('#meAv'), S.me); renderContacts(); connect();
   if (window.AndroidApp) try { AndroidApp.setSession(S.token, S.me); } catch {}
   setupPush();
 }
@@ -974,7 +1013,7 @@ $('#msgIn').oninput = (e) => { sendTyping(); syncSend(); e.target.style.height =
 $('#btnAttach').onclick = () => $('#fileIn').click();
 $('#fileIn').onchange = async (e) => { const fs = [...e.target.files]; e.target.value = ''; for (const f of fs) await sendFile(f); };
 $('#btnMic').onclick = startRec; $('#recCancel').onclick = () => stopRec(true); $('#recSend').onclick = () => stopRec(false);
-$('#btnMore').onclick = roomMenu; $('#btnSettings').onclick = settingsMenu; $('#replyX').onclick = clearReply;
+$('#meAv').onclick = openProfile; $('#btnMore').onclick = roomMenu; $('#btnSettings').onclick = settingsMenu; $('#replyX').onclick = clearReply;
 $('#restoreIn').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) restoreFromFile(f); };
 let srT; $('#searchIn').oninput = () => { clearTimeout(srT); srT = setTimeout(doSearch, 250); }; $('#btnGroup').onclick = createGroup;
 $('#tabChats').onclick = () => showTab('chats'); $('#tabCalls').onclick = () => showTab('calls');

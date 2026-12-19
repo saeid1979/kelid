@@ -82,6 +82,11 @@ CREATE TABLE IF NOT EXISTS seen(
   username TEXT PRIMARY KEY, ts REAL, hide INTEGER DEFAULT 0);
 """
     )
+    for col in ("dn", "photo"):
+        try:
+            db.execute(f"ALTER TABLE users ADD COLUMN {col} TEXT DEFAULT ''")
+        except sqlite3.OperationalError:
+            pass
     db.commit()
 
 
@@ -214,7 +219,7 @@ async def h_register(req):
         return err("این نام کاربری گرفته شده", 409)
     salt = secrets.token_bytes(16)
     h = await asyncio.get_running_loop().run_in_executor(None, hash_pw, password, salt)
-    db.execute("INSERT INTO users VALUES(?,?,?,?,?)", (username, salt, h, d["pubkey"], time.time()))
+    db.execute("INSERT INTO users(username,salt,hash,pubkey,created) VALUES(?,?,?,?,?)", (username, salt, h, d["pubkey"], time.time()))
     db.commit()
     return jresp({"token": new_session(username), "username": username})
 
@@ -247,7 +252,22 @@ async def h_user(req):
     row = db.execute("SELECT pubkey FROM users WHERE username=?", (name,)).fetchone()
     if not row:
         return err("کاربری با این نام پیدا نشد", 404)
-    return jresp({"username": name, "pubkey": row[0]})
+    p = db.execute("SELECT dn, photo FROM users WHERE username=?", (name,)).fetchone()
+    return jresp({"username": name, "pubkey": row[0], "dn": (p[0] or "") if p else "", "photo": (p[1] or "") if p else ""})
+
+
+async def h_profile_put(req):
+    u = user_from_token(req.bearer())
+    if not u:
+        return err("unauthorized", 401)
+    d = req.json()
+    dn = str(d.get("dn") or "").strip()[:40]
+    photo = str(d.get("photo") or "")
+    if photo and (not photo.startswith("data:image/jpeg;base64,") or len(photo) > 60000):
+        return err("تصویر نامعتبر یا بزرگ است", 400)
+    db.execute("UPDATE users SET dn=?, photo=? WHERE username=?", (dn, photo, u))
+    db.commit()
+    return jresp({"ok": True})
 
 
 _ice_cache = {"t": 0, "v": None}
@@ -483,6 +503,7 @@ ROUTES = {
     ("POST", "/api/register"): h_register,
     ("POST", "/api/login"): h_login,
     ("GET", "/api/me"): h_me,
+    ("POST", "/api/profile"): h_profile_put,
     ("GET", "/api/ice"): h_ice,
     ("GET", "/api/push/key"): h_push_key,
     ("POST", "/api/push/subscribe"): h_push_subscribe,
