@@ -1,7 +1,7 @@
 /* افکت‌های تماس تصویری: فیلتر، پس‌زمینه، صورت، بارش — همه روی خود گوشی اجرا می‌شود */
 'use strict';
 const FX = (() => {
-  let MAXS = 420, ema = 40, nfr = 0, skip = 0;
+  let MAXS = 640, ema = 40, nfr = 0, skip = 0;
   const loaded = {};
   const loadScript = (src) => loaded[src] || (loaded[src] = new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => { delete loaded[src]; rej(new Error('load ' + src)); }; document.head.append(s); }));
   const models = {};
@@ -231,7 +231,7 @@ const FX = (() => {
     } catch (e) { console.warn('fx', e); }
     if (gen !== st.gen) return;
     const dt = performance.now() - t0; ema = ema * 0.9 + dt * 0.1;
-    if (++nfr % 25 === 0) { if (ema > 85 && MAXS > 240) { MAXS = MAXS > 330 ? 320 : 240; st.W = 0; ema = 50; } }
+    if (++nfr % 25 === 0) { if (ema > 85 && MAXS > 240) { MAXS = MAXS > 560 ? 480 : MAXS > 420 ? 360 : 240; st.W = 0; ema = 50; } }
     setTimeout(() => frame(gen), Math.max(0, (ema > 70 ? 66 : 42) - dt));
   }
   function ensure() {
@@ -264,7 +264,7 @@ const FX = (() => {
         st.raw = raw; vid.srcObject = new MediaStream([raw]); await vid.play().catch(() => {});
         if (!vid.videoWidth) await new Promise((r) => { vid.onloadedmetadata = r; setTimeout(r, 1500); });
         st.W = 0; const sc = Math.min(1, MAXS / Math.max(vid.videoWidth || 640, vid.videoHeight || 480)); out.width = Math.round((vid.videoWidth || 640) * sc); out.height = Math.round((vid.videoHeight || 480) * sc);
-        st.out = out.captureStream(20).getVideoTracks()[0]; st.out.enabled = raw.enabled; swapTrack(st.out, raw);
+        st.out = out.captureStream(30).getVideoTracks()[0]; st.out.enabled = raw.enabled; swapTrack(st.out, raw);
         st.run = true; st.gen++; frame(st.gen);
       }
     },

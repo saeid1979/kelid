@@ -717,6 +717,8 @@ function settingsMenu() {
   const items = [
     { label: 'پوسته: ' + { auto: 'خودکار (طبق گوشی)', dark: 'شب', light: 'روز' }[th] + ' — تغییر به ' + { auto: 'خودکار', dark: 'شب', light: 'روز' }[nextTheme], fn: () => applyTheme(nextTheme) },
     { label: 'پروفایل من (عکس و نام نمایشی)', fn: openProfile },
+    { label: 'کیفیت تماس: ' + QUAL().label + ' — تغییر', fn: () => { const n = { hd: 'max', max: 'eco', eco: 'hd' }[qLevel()]; try { localStorage.setItem('q', n); } catch {} toast('کیفیت تماس بعدی: ' + QP[n].label); } },
+    { label: 'حذف نویز هوشمند صدا (هوش مصنوعی): ' + (dnOn() ? 'روشن' : 'خاموش'), fn: () => { try { localStorage.setItem('dn', dnOn() ? '0' : '1'); } catch {} toast('حذف نویز ' + (dnOn() ? 'روشن شد' : 'خاموش شد') + '؛ از تماس بعدی'); } },
     { label: '☁️ پشتیبان‌گیری روی سرور', fn: backupToServer },
     { label: '☁️ بازیابی از سرور', fn: restoreFromServer },
     { label: '💾 ذخیره پشتیبان در فایل', fn: backupToFile },
@@ -773,13 +775,13 @@ function gPeer(user) {
   return (g.pp[user] = (async () => {
     await me.ready;
     let ice = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] }; try { ice = await api('/api/ice'); } catch {}
-    const pc = new RTCPeerConnection(ice), e = { pc, cand: [], tile: gTile(user) }; me.pcs[user] = e;
-    me.stream.getTracks().forEach((t) => pc.addTrack(t, me.stream));
+    const pc = new RTCPeerConnection({ ...ice, bundlePolicy: 'max-bundle', iceCandidatePoolSize: 2 }), e = { pc, cand: [], tile: gTile(user) }; me.pcs[user] = e;
+    me.stream.getTracks().forEach((t) => pc.addTrack(t, me.stream)); prefCodecs(pc);
     pc.onicecandidate = (ev) => { if (ev.candidate && g === me) sendG(user, { k: 'gcand', id: me.id, c: ev.candidate.toJSON() }, ''); };
     pc.ontrack = (ev) => { e.tile.v.srcObject = ev.streams[0]; e.tile.v.play().catch(() => {}); };
     pc.onconnectionstatechange = () => {
       if (g !== me || me.pcs[user] !== e) return; const st = pc.connectionState;
-      if (st === 'connected') { e.tile.s.textContent = ''; onGConnected(); }
+      if (st === 'connected') { e.tile.s.textContent = ''; onGConnected(); tuneSenders(pc, Object.keys(me.pcs).length + 1); }
       if (st === 'failed' || st === 'closed') gDrop(user, 'اتصال با ' + user + ' برقرار نشد');
       if (st === 'disconnected') setTimeout(() => { if (g === me && me.pcs[user] === e && pc.connectionState === 'disconnected') gDrop(user, 'ارتباط با ' + user + ' قطع شد'); }, 8000);
     };
@@ -818,13 +820,13 @@ async function gHandle(d, s) {
   if (s.k === 'gjoin') {
     if (g.pcs[u]) gDrop(u, '');
     if (!g) return;
-    const e = await gPeer(u), off = await e.pc.createOffer(); await e.pc.setLocalDescription(off);
+    const e = await gPeer(u); await mkOffer(e.pc);
     return sendG(u, { k: 'goffer', id: g.id, sdp: e.pc.localDescription.toJSON() }, '');
   }
   if (s.k === 'goffer') {
     const e = await gPeer(u); await e.pc.setRemoteDescription(s.sdp);
     for (const x of e.cand.splice(0)) await e.pc.addIceCandidate(x).catch(() => {});
-    const ans = await e.pc.createAnswer(); await e.pc.setLocalDescription(ans);
+    await mkAnswer(e.pc);
     return sendG(u, { k: 'ganswer', id: g.id, sdp: e.pc.localDescription.toJSON() }, '');
   }
   if (s.k === 'ganswer') { const e = await gPeer(u); await e.pc.setRemoteDescription(s.sdp); for (const x of e.cand.splice(0)) await e.pc.addIceCandidate(x).catch(() => {}); return; }
@@ -835,7 +837,7 @@ function endGroupCall(msg, notify = true, silent = false) {
   if (notify) x.members.forEach((m) => { if (m !== S.me) sendG(m, { k: 'gbye', id: x.id, why: 'end' }, 'bye'); });
   if (wake) wake.release().catch(() => {}); wake = null;
   Object.values(x.pcs).forEach((e) => { try { e.pc.close(); } catch {} });
-  if (x.stream) x.stream.getTracks().forEach((t) => t.stop());
+  stopDn(x.stream); if (x.stream) x.stream.getTracks().forEach((t) => t.stop());
   $('#gGrid').textContent = ''; $('#gcall').hidden = true; $('#gcall').classList.remove('mini', 'hideui');
   if (silent) return;
   const kind = x.video ? 'تماس تصویری گروهی' : 'تماس صوتی گروهی', dur = x.t0 ? Math.floor((Date.now() - x.t0) / 1000) : 0;
@@ -887,7 +889,7 @@ async function flipStream(stream, pcs, videoEl) {
   const cur = stream.getVideoTracks()[0]; if (!cur) return;
   const was = (cur.getSettings().facingMode || 'user'), want = was === 'environment' ? 'user' : 'environment', en = cur.enabled;
   cur.stop(); stream.removeTrack(cur);
-  const get = (f) => navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: f }, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 30 } } }).then((x) => x.getVideoTracks()[0]);
+  const get = (f) => navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: f }, width: { ideal: QUAL().w }, height: { ideal: QUAL().h }, frameRate: { ideal: QUAL().fps, max: 30 } } }).then((x) => x.getVideoTracks()[0]);
   let nt, face = want; try { nt = await get(want); } catch { try { nt = await get(was); face = was; toast('دوربین دیگری پیدا نشد'); } catch { return toast('دوربین در دسترس نیست'); } }
   nt.enabled = en; stream.addTrack(nt);
   for (const pc of pcs) pc.getSenders().forEach((x) => { if (x.track && x.track.kind === 'video') x.replaceTrack(nt); });
@@ -918,13 +920,76 @@ function ring(on) {
   beep(); ringTimer = setInterval(beep, 2000);
 }
 async function sendSignal(peerName, obj) { const p = await getPeer(peerName); wsSend({ type: 'signal', to: peerName, kind: obj.k, ...(await encryptFor(p, obj)) }); }
+/* ---------- کیفیت تصویر و صدا ---------- */
+const QP = {
+  max: { w: 1280, h: 720, fps: 30, vbr: 3000000, abr: 128000, label: 'حداکثر (HD، پرمصرف)' },
+  hd: { w: 1280, h: 720, fps: 30, vbr: 2000000, abr: 64000, label: 'بالا (HD)' },
+  eco: { w: 640, h: 480, fps: 24, vbr: 700000, abr: 32000, label: 'صرفه‌جویی' },
+};
+const qLevel = () => { try { const v = localStorage.getItem('q'); return QP[v] ? v : 'hd'; } catch { return 'hd'; } };
+const QUAL = () => QP[qLevel()];
+const dnOn = () => { try { return localStorage.getItem('dn') !== '0'; } catch { return true; } };
+function tuneSdp(sdp) {
+  const m = sdp.match(/a=rtpmap:(\d+) opus\/48000\/2/); if (!m) return sdp;
+  const pt = m[1], want = { minptime: '10', useinbandfec: '1', usedtx: '0', stereo: '0', 'sprop-stereo': '0', maxaveragebitrate: String(QUAL().abr), maxplaybackrate: '48000', cbr: '0' };
+  const re = new RegExp('a=fmtp:' + pt + ' ([^\\r\\n]*)');
+  const join = (o) => Object.entries(o).map(([k, v]) => (v === undefined ? k : k + '=' + v)).join(';');
+  if (re.test(sdp)) return sdp.replace(re, (_, p) => { const o = {}; p.split(';').forEach((kv) => { const [k, v] = kv.split('='); if (k) o[k] = v; }); return 'a=fmtp:' + pt + ' ' + join({ ...o, ...want }); });
+  return sdp.replace(m[0], m[0] + '\r\na=fmtp:' + pt + ' ' + join(want));
+}
+async function mkOffer(pc) { const o = await pc.createOffer(); o.sdp = tuneSdp(o.sdp); await pc.setLocalDescription(o); return pc.localDescription; }
+async function mkAnswer(pc) { const o = await pc.createAnswer(); o.sdp = tuneSdp(o.sdp); await pc.setLocalDescription(o); return pc.localDescription; }
+function prefCodecs(pc) {
+  try {
+    const caps = RTCRtpSender.getCapabilities('video'); if (!caps) return;
+    const mobile = /Android|iPhone|iPad/i.test(navigator.userAgent), order = mobile ? ['video/h264', 'video/vp8', 'video/vp9', 'video/av1'] : ['video/vp9', 'video/vp8', 'video/h264', 'video/av1'];
+    const rank = (c) => { const m = c.mimeType.toLowerCase(); let i = order.indexOf(m); if (i < 0) i = 9; if (m === 'video/h264' && c.sdpFmtpLine && !/profile-level-id=42/.test(c.sdpFmtpLine)) i += 0.5; return i; };
+    const codecs = [...caps.codecs].sort((a, b) => rank(a) - rank(b));
+    pc.getTransceivers().forEach((t) => { if (t.sender && t.sender.track && t.sender.track.kind === 'video' && t.setCodecPreferences) t.setCodecPreferences(codecs); });
+  } catch {}
+}
+async function tuneSenders(pc, peers = 1) {
+  const q = QUAL();
+  for (const s of pc.getSenders()) {
+    if (!s.track) continue;
+    try {
+      const p = s.getParameters(); if (!p.encodings || !p.encodings.length) p.encodings = [{}];
+      const e = p.encodings[0]; e.priority = 'high'; e.networkPriority = 'high';
+      if (s.track.kind === 'video') { e.maxBitrate = peers > 2 ? Math.min(q.vbr, 1200000) : q.vbr; e.maxFramerate = q.fps; p.degradationPreference = 'balanced'; s.track.contentHint = 'motion'; }
+      else { e.maxBitrate = q.abr; s.track.contentHint = 'speech'; }
+      await s.setParameters(p);
+    } catch {}
+  }
+}
+async function aiDenoise(st) {
+  const raw = st.getAudioTracks()[0]; if (!raw) return;
+  const ctx = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
+  try {
+    await ctx.resume().catch(() => {}); if (ctx.state !== 'running') throw new Error('audio ctx suspended');
+    const ns = await import('/fx/ns/index.js');
+    const bin = await ns.loadRnnoise({ url: '/fx/ns/rnnoise.wasm', simdUrl: '/fx/ns/rnnoise_simd.wasm' });
+    await ctx.audioWorklet.addModule('/fx/ns/rnnoise/workletProcessor.js');
+    const src = ctx.createMediaStreamSource(new MediaStream([raw])), node = new ns.RnnoiseWorkletNode(ctx, { wasmBinary: bin, maxChannels: 1 }), dest = ctx.createMediaStreamDestination();
+    src.connect(node); node.connect(dest);
+    const proc = dest.stream.getAudioTracks()[0]; proc.contentHint = 'speech';
+    st.removeTrack(raw); st.addTrack(proc); st._dn = { ctx, raw };
+  } catch (e) { try { ctx.close(); } catch {} raw.applyConstraints({ noiseSuppression: true }).catch(() => {}); throw e; }
+}
+function stopDn(st) { if (st && st._dn) { try { st._dn.raw.stop(); } catch {} try { st._dn.ctx.close(); } catch {} st._dn = null; } }
 async function getMedia(video) {
-  return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: video ? { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 30 } } : false });
+  const q = QUAL(), dn = dnOn();
+  const st = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: !dn, autoGainControl: true, channelCount: 1, sampleRate: 48000, voiceIsolation: !dn },
+    video: video ? { facingMode: 'user', width: { ideal: q.w }, height: { ideal: q.h }, frameRate: { ideal: q.fps, max: 30 } } : false,
+  });
+  const at = st.getAudioTracks()[0], vt = st.getVideoTracks()[0]; if (at) at.contentHint = 'speech'; if (vt) vt.contentHint = 'motion';
+  if (dn) await aiDenoise(st).catch((e) => console.warn('denoise', e));
+  return st;
 }
 async function makePC() {
   let ice = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
   try { ice = await api('/api/ice'); } catch {}
-  const pc = new RTCPeerConnection(ice);
+  const pc = new RTCPeerConnection({ ...ice, bundlePolicy: 'max-bundle', iceCandidatePoolSize: 2 });
   call.pc = pc;
   // سطر عیب‌یابی زیر صفحه تماس: نوع کاندیدهای محلی (h=host s=srflx r=relay)، تعداد کاندیدهای دریافتی، خطای TURN
   const dbg = { l: { host: 0, srflx: 0, relay: 0 }, r: 0, err: '' };
@@ -933,15 +998,32 @@ async function makePC() {
   pc.onicecandidateerror = (e) => { dbg.err = (e.errorCode || '') + ' ' + String(e.url || '').slice(0, 40); };
   const dt = setInterval(() => { const d = $('#callDbg'); if (!call || call.pc !== pc) { clearInterval(dt); if (d) d.textContent = ''; return; }
     if (d) d.textContent = `ice:${pc.iceConnectionState} sig:${pc.signalingState} local h${dbg.l.host} s${dbg.l.srflx} r${dbg.l.relay} remote ${dbg.r} turn-urls:${turnN}${dbg.err ? ' err:' + dbg.err : ''}`; }, 700);
-  call.stream.getTracks().forEach((t) => pc.addTrack(t, call.stream));
+  call.stream.getTracks().forEach((t) => pc.addTrack(t, call.stream)); prefCodecs(pc);
   pc.onicecandidate = (e) => { if (e.candidate && call) { const t = e.candidate.type; if (t in dbg.l) dbg.l[t]++; } if (e.candidate && call) sendSignal(call.peer, { k: 'cand', id: call.id, c: e.candidate.toJSON() }).catch(() => {}); };
   pc.ontrack = (e) => { el.rv.srcObject = e.streams[0]; el.rv.play().catch(() => {}); };
   pc.onconnectionstatechange = () => {
     if (!call) return;
-    if (pc.connectionState === 'connected') onConnected();
+    if (pc.connectionState === 'connected') { onConnected(); tuneSenders(pc); startStats(pc); }
     if (pc.connectionState === 'failed') endCall('اتصال برقرار نشد', true);
     if (pc.connectionState === 'disconnected') { const id = call.id; setTimeout(() => { if (call && call.id === id && pc.connectionState === 'disconnected') endCall('ارتباط قطع شد', true); }, 8000); }
   };
+}
+let statT = null;
+function startStats(pc) {
+  clearInterval(statT); let prev = null; const q = $('#callQ');
+  statT = setInterval(async () => {
+    if (!call || call.pc !== pc) { clearInterval(statT); q.hidden = true; return; }
+    try {
+      const rep = await pc.getStats(); let vin, rtt, rel = false, lost = 0, recv = 0; const now = Date.now();
+      rep.forEach((r) => { if (r.type === 'inbound-rtp' && r.kind === 'video') vin = r; if (r.type === 'inbound-rtp') { lost += r.packetsLost || 0; recv += r.packetsReceived || 0; } if (r.type === 'candidate-pair' && (r.nominated || r.state === 'succeeded') && r.currentRoundTripTime !== undefined) rtt = r.currentRoundTripTime; if (r.type === 'local-candidate' && r.candidateType === 'relay') rel = true; });
+      const parts = [];
+      if (vin && vin.frameWidth) { const kbps = prev ? Math.round(((vin.bytesReceived - prev.b) * 8) / (now - prev.t)) : 0; prev = { b: vin.bytesReceived, t: now }; parts.push(vin.frameHeight + 'p', Math.round(vin.framesPerSecond || 0) + ' fps', (kbps / 1000).toFixed(1) + ' Mbps'); }
+      if (rtt !== undefined) parts.push('تأخیر ' + Math.round(rtt * 1000) + 'ms');
+      if (recv > 50 && lost / (lost + recv) > 0.03) parts.push('⚠ افت بسته ' + Math.round((100 * lost) / (lost + recv)) + '%');
+      parts.push(rel ? 'رله' : 'مستقیم');
+      q.textContent = parts.join(' · '); q.hidden = false;
+    } catch {}
+  }, 2000);
 }
 function showCall(video, state) {
   el.call.hidden = false; el.call.className = (video ? 'video' : 'audio') + ' calling'; el.name.textContent = call.peer; el.state.textContent = state;
@@ -965,7 +1047,7 @@ async function startCall(video) {
   try { call.stream = await getMedia(video); } catch { call = null; return toast('دسترسی به میکروفون/دوربین داده نشد'); }
   showCall(video, 'در حال تماس…'); ring(true);
   await makePC();
-  const offer = await call.pc.createOffer(); await call.pc.setLocalDescription(offer);
+  await mkOffer(call.pc);
   await sendSignal(peer, { k: 'offer', id: call.id, video, sdp: call.pc.localDescription.toJSON() });
   const id = call.id; setTimeout(() => { if (call && call.id === id && !call.t0) endCall('پاسخی داده نشد', true, true); }, 45000);
 }
@@ -977,7 +1059,7 @@ async function acceptCall() {
   await makePC();
   await c.pc.setRemoteDescription(c.offer);
   for (const x of c.cand.splice(0)) await c.pc.addIceCandidate(x).catch(() => {});
-  const ans = await c.pc.createAnswer(); await c.pc.setLocalDescription(ans);
+  await mkAnswer(c.pc);
   await sendSignal(c.peer, { k: 'answer', id: c.id, sdp: c.pc.localDescription.toJSON() });
 }
 window.__nativeAnswer = () => { if (pendingInv) joinGroupCall(); else if (call && call.role === 'callee' && !call.pc) acceptCall(); else window.__wantAnswer = Date.now(); };
@@ -1005,8 +1087,8 @@ function endCall(msg, notify = true, noAnswer = false, why) {
   if (notify) sendSignal(c.peer, { k: 'bye', id: c.id, why: why || (c.role === 'callee' && !c.t0 && !c.pc ? 'reject' : 'end') }).catch(() => {});
   ring(false); clearInterval(tickTimer); if (wake) wake.release().catch(() => {}); wake = null;
   try { c.pc && c.pc.close(); } catch {}
-  c.stream && c.stream.getTracks().forEach((t) => t.stop());
-  el.rv.srcObject = null; el.lv.srcObject = null; el.call.hidden = true; el.call.classList.remove('connected', 'mini', 'hideui'); $('#incoming').hidden = true;
+  stopDn(c.stream); c.stream && c.stream.getTracks().forEach((t) => t.stop());
+  el.rv.srcObject = null; el.lv.srcObject = null; el.call.hidden = true; $('#callQ').hidden = true; clearInterval(statT); el.call.classList.remove('connected', 'mini', 'hideui'); $('#incoming').hidden = true;
   const kind = c.video ? 'تماس تصویری' : 'تماس صوتی';
   const dir = c.role === 'caller' ? 'out' : 'in';
   let log = '';
