@@ -332,6 +332,8 @@ public class KelidService extends Service {
                 env.put("VAPID_FILE", new File(homeDir(this), "chat_vapid.hex").getAbsolutePath());
                 String inv = prefs(this).getString("chat_invite", "").trim();
                 if (!inv.isEmpty()) env.put("INVITE_CODE", inv);
+                String tid = prefs(this).getString("turn_id", "").trim(), ttok = prefs(this).getString("turn_token", "").trim();
+                if (!tid.isEmpty() && !ttok.isEmpty()) { env.put("CF_TURN_KEY_ID", tid); env.put("CF_TURN_API_TOKEN", ttok); }
                 log("[chat] starting private chat server");
                 Process proc = pb.start();
                 chatProc = proc;

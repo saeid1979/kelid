@@ -29,7 +29,7 @@ import java.nio.charset.StandardCharsets;
 
 /** Settings and status screen for the in-app Kelid server (second launcher icon: «کلید (سرور)»). */
 public class KelidActivity extends Activity {
-    private EditText hf, dataset, pw, tgtoken, cftoken, users, chatInvite;
+    private EditText hf, dataset, pw, tgtoken, cftoken, users, chatInvite, turnId, turnToken;
     private TextView status, upd;
     private Button updBtn;
     private volatile int newCode = 0;
@@ -110,6 +110,8 @@ public class KelidActivity extends Activity {
         users.setMinLines(2);
         users.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         chatInvite = field(root, "کد دعوت ثبت‌نام در چت خصوصی (chat.casadekebab.com)", p.getString("chat_invite", "13600101"), false);
+        turnId = field(root, "شناسه کلید TURN کلودفلر (Turn Token ID؛ برای تماس بین شبکه‌های مختلف، اختیاری)", p.getString("turn_id", ""), false);
+        turnToken = field(root, "توکن API کلید TURN کلودفلر (اختیاری)", p.getString("turn_token", ""), true);
         tgtoken = field(root, "توکن ربات تلگرام از BotFather (اختیاری؛ اگر پر باشد، جای توکن داخل داده‌ها را می‌گیرد)", p.getString("tg_token", ""), true);
 
         button(root, "ذخیره و روشن کردن", v -> {
@@ -118,7 +120,7 @@ public class KelidActivity extends Activity {
                 Toast.makeText(this, "توکن، نام دیتاست (مثل Kelid/kelid-data) و رمز ۶ نویسه‌ای لازم است", Toast.LENGTH_LONG).show();
                 return;
             }
-            p.edit().putString("hf_token", t).putString("hf_dataset", d).putString("admin_pw", a).putString("tg_token", tgtoken.getText().toString().trim()).putString("cf_token", cftoken.getText().toString().trim()).putString("users", users.getText().toString().trim()).putString("chat_invite", chatInvite.getText().toString().trim()).putBoolean("enabled", true).apply();
+            p.edit().putString("hf_token", t).putString("hf_dataset", d).putString("admin_pw", a).putString("tg_token", tgtoken.getText().toString().trim()).putString("cf_token", cftoken.getText().toString().trim()).putString("users", users.getText().toString().trim()).putString("chat_invite", chatInvite.getText().toString().trim()).putString("turn_id", turnId.getText().toString().trim()).putString("turn_token", turnToken.getText().toString().trim()).putBoolean("enabled", true).apply();
             // start the service first, while the app is still in front; the permission dialog comes after
             try {
                 stopService(new Intent(this, KelidService.class));
