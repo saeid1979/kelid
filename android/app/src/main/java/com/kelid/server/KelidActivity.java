@@ -195,7 +195,7 @@ public class KelidActivity extends Activity {
             // the tunnel's start-up checks fill the log: hide them, keep everything else (chat, push, errors)
             StringBuilder sb = new StringBuilder();
             for (String line : new String(b, StandardCharsets.UTF_8).split("\n")) {
-                if (line.contains("[tunnel]") && !line.contains(" ERR ") && !line.contains(" WRN ") && !line.contains("exited") && !line.contains("starting")) continue;
+                if (line.contains("[tunnel]") && !line.contains(" ERR ") && !line.contains(" WRN ") && !line.contains(" FTL ") && !line.contains("exited") && !line.contains("starting")) continue;
                 sb.append(line).append('\n');
             }
             String out = sb.toString();
