@@ -294,6 +294,8 @@ const XT = (() => {
       { label: '⭐ پیام‌های ستاره‌دار', fn: () => XT2.showStarred() },
       { label: '🏠 املاک (کلید)', fn: openKelid },
       { label: '🏷️ استیکرهای من', fn: openStk },
+      { label: '📝 یادداشت‌های من', fn: () => XT2.openNotes() },
+      { label: '⏰ زمان‌بندی‌ها و یادآورها', fn: () => XT2.schedList() },
       { label: '🤖 ربات هوا و فوتبال', fn: () => { document.body.classList.add('inroom'); openChat('b:bot'); } },
       { head: 'تنظیمات' },
       { label: '⚙️ تنظیمات برنامه', fn: () => settingsMenu() },
@@ -309,6 +311,7 @@ const XT = (() => {
     if (bot) return toast('به ربات فقط متن بفرست');
     openSheet('افزودن', [
       { label: '🖼️ عکس و فایل', fn: () => $('#fileIn').click() },
+      { label: '👁️ عکس یک‌بار دیدن', fn: () => { window.__vo = true; $('#fileIn').click(); } },
       { label: '📊 نظرسنجی', fn: () => XT2.newPoll() },
       { label: '🎥 ویدیو پیام گرد', fn: () => XT2.recVideo() },
       { label: '🏷️ استیکرها', fn: openStk },

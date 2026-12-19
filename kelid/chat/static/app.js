@@ -87,7 +87,8 @@ async function safetyNumber(peer) {
 /* ---------- مخاطبین، گروه‌ها و پیام‌ها ---------- */
 const USERNAME = /^[a-z0-9_]{3,20}$/;
 const isGroup = (k) => !!k && k.startsWith('g:');
-const isBot = (k) => k === 'b:bot';
+const isNotes = (k) => k === 'b:notes';
+const isBot = (k) => k === 'b:bot' || k === 'b:notes';
 const logical = (id) => String(id).split(':')[0];
 const fmtTime = (ts) => new Date(ts).toLocaleTimeString(LOC(), { hour: '2-digit', minute: '2-digit' });
 const fmtDate = (ts) => new Date(ts).toLocaleDateString(LOC(), { month: 'short', day: 'numeric' }) + ' ' + fmtTime(ts);
@@ -111,7 +112,7 @@ function loadProf(u, force) {
   if (!u || isGroup(u) || isBot(u) || (PROF_TRY[u] && !force) || !S.token) return; PROF_TRY[u] = 1;
   api('/api/user/' + encodeURIComponent(u)).then((i) => { const n = { dn: i.dn || '', photo: i.photo || '' }, o = PROF[u]; PROF[u] = n; if (!o || o.dn !== n.dn || o.photo !== n.photo) { renderContacts(); renderCalls(); if (S.cur) { $('#peerName').textContent = titleOf(S.cur); paintAv($('#peerAv'), S.cur); } paintAv($('#meAv'), S.me); } }).catch(() => {});
 }
-const titleOf = (k) => { if (isBot(k)) return '🤖 ربات'; if (isGroup(k)) return (findC(k) || {}).title || 'گروه'; loadProf(k); return (PROF[k] && PROF[k].dn) || k; };
+const titleOf = (k) => { if (isNotes(k)) return '📝 یادداشت‌های من'; if (isBot(k)) return '🤖 ربات'; if (isGroup(k)) return (findC(k) || {}).title || 'گروه'; loadProf(k); return (PROF[k] && PROF[k].dn) || k; };
 const recipients = (k) => (isBot(k) ? [] : isGroup(k) ? ((findC(k) || {}).members || []).filter((m) => m !== S.me) : [k]);
 
 function renderContacts() {
@@ -175,6 +176,7 @@ async function saveBlob(blob, name) {
 function mediaEl(m) {
   const f = m.f, g = f.kind === 'file' ? mediaKind(f.name, f.mime) : { kind: f.kind === 'sticker' ? 'image' : f.kind, mime: f.mime };
   const k = g.kind, box = document.createElement('div'); box.className = 'media ' + (k === 'file' ? 'file' : k) + (f.kind === 'sticker' ? ' sticker' : '');
+  if (f.vo && k === 'image') return XT2.voEl(m, loadFile, openViewer);
   const ph = document.createElement('div'); ph.className = 'ph'; box.append(ph);
   const icon = { image: '🖼️', voice: '🎤', audio: '🎵', video: '🎬', file: '📎' }[k];
   const fail = () => { ph.textContent = '⚠️ فایل در دسترس نیست (منقضی شده یا حذف شده)'; ph.onclick = null; };
@@ -300,10 +302,10 @@ async function openChat(name) {
   const g = isGroup(name), c = findC(name);
   $('#empty').hidden = true; $('#room').hidden = false; $('#peerName').textContent = titleOf(name); paintAv($('#peerAv'), name, g); syncSend();
   $('#btnVerify').hidden = g || isBot(name); $('#keyWarn').hidden = true; clearReply(); updStat(); refreshPresence();
-  $('#sendForm').hidden = !!(c && (c.left || (c.channel && c.admin !== S.me)));
+  $('#sendForm').hidden = !!(c && (c.left || (c.channel && c.admin !== S.me))); XT2.enterRoom(name);
   await loadChat(name); renderMsgs();
   if (c) { c.unread = 0; await saveContacts(); }
-  XT.roomUi(name); XT2.roomUi(name); XT2.enterRoom(name);
+  XT.roomUi(name); XT2.roomUi(name);
   if (!g && !isBot(name)) { try { const p = await getPeer(name); $('#keyWarn').hidden = !p.changed; } catch (e) { toast(e.message); } }
   markRead(name);
 }
@@ -332,7 +334,7 @@ async function sendMessage(key, body, opts = {}) {
 async function sendCtl(to, body) {
   try { const p = await getPeer(to); if (p.changed) return; wsSend({ type: 'msg', to, id: uid(), ctl: true, ...(await encryptFor(p, body)) }); } catch {}
 }
-const sendText = async (text) => { if (XT2.isEditing()) return XT2.commitEdit(text); if (!S.cur || !text.trim()) return null; if (isBot(S.cur)) return XT.botAsk(text.trim()); const lp = await XT2.previewFor(text); return sendMessage(S.cur, { t: text, ...(lp ? { lp } : {}) }); };
+const sendText = async (text) => { if (XT2.isEditing()) return XT2.commitEdit(text); if (!S.cur || !text.trim()) return null; if (isNotes(S.cur)) return XT2.noteAdd(text.trim()); if (isBot(S.cur)) return XT.botAsk(text.trim()); const lp = await XT2.previewFor(text); const k0 = S.cur, id0 = await sendMessage(k0, { t: text, ...(lp ? { lp } : {}) }); XT2.maybeAI(k0, text); return id0; };
 async function sendFile(file, opts = {}) {
   const key = opts.key || S.cur; if (!key) return;
   const c = findC(key); if (c && c.left) return toast('از این گروه خارج شده‌اید');
@@ -350,7 +352,7 @@ async function sendFile(file, opts = {}) {
     const body = new Uint8Array(12 + ct.length); body.set(iv); body.set(ct, 12);
     const r = await fetch('/api/blob?to=' + encodeURIComponent(to.join(',')), { method: 'POST', headers: { Authorization: 'Bearer ' + S.token, 'Content-Type': 'application/octet-stream' }, body });
     const j = await r.json().catch(() => ({})); if (!r.ok) return toast(j.error || 'ارسال فایل ناموفق بود');
-    await sendMessage(key, { t: '', f: { fid: j.id, key: toB64(raw), name, mime, size: blob.size, kind, dur: opts.dur || 0, ...(opts.rd ? { rd: 1 } : {}) }, ...(opts.fw ? { fw: opts.fw } : {}) }, { blob, noReply: !!opts.fw });
+    await sendMessage(key, { t: '', f: { fid: j.id, key: toB64(raw), name, mime, size: blob.size, kind, dur: opts.dur || 0, ...(opts.rd ? { rd: 1 } : {}), ...(opts.vo ? { vo: 1 } : {}) }, ...(opts.fw ? { fw: opts.fw } : {}) }, { blob, noReply: !!opts.fw });
   } catch (e) { toast('ارسال فایل ناموفق بود: ' + (e.message || '')); }
 }
 
@@ -620,7 +622,7 @@ async function onMsg(d) {
   const m = { id: String(body.id || logical(d.id)).slice(0, 64), me: false, t: String(body.t || ''), ts: Math.round(d.ts * 1000) || Date.now(), from: d.from };
   if (body.r && typeof body.r === 'object') m.r = { id: String(body.r.id || '').slice(0, 64), who: String(body.r.who || '').slice(0, 30), t: String(body.r.t || '').slice(0, 100) };
   const f = body.f;
-  if (f && typeof f === 'object') m.f = { fid: String(f.fid || ''), key: String(f.key || ''), name: String(f.name || 'file').slice(0, 120), mime: String(f.mime || ''), size: +f.size || 0, kind: ['image', 'voice', 'file', 'audio', 'video', 'sticker'].includes(f.kind) ? f.kind : 'file', dur: +f.dur || 0, rd: f.kind === 'video' && !!f.rd };
+  if (f && typeof f === 'object') m.f = { fid: String(f.fid || ''), key: String(f.key || ''), name: String(f.name || 'file').slice(0, 120), mime: String(f.mime || ''), size: +f.size || 0, kind: ['image', 'voice', 'file', 'audio', 'video', 'sticker'].includes(f.kind) ? f.kind : 'file', dur: +f.dur || 0, rd: f.kind === 'video' && !!f.rd, vo: f.kind === 'image' && !!f.vo };
   if (body.gm && body.gm.type && XT.validGame(body.gm.type)) m.gm = { type: String(body.gm.type), s: XT.initGame(body.gm.type) };
   if (body.loc && typeof body.loc === 'object') m.loc = XT.cleanLoc(body.loc);
   if (!XT2.inFields(body, m, key, d)) { wsSend({ type: 'ack', id: d.id }); return; }
@@ -628,7 +630,7 @@ async function onMsg(d) {
   wsSend({ type: 'ack', id: d.id });
   if (!fresh) return;
   if (m.f && ['image', 'voice', 'sticker'].includes(m.f.kind)) loadFile(m).catch(() => {});
-  if (document.visibilityState !== 'visible') notify(titleOf(key), { body: m.mn ? 'شما را منشن کرد 🔒' : 'پیام جدید 🔒', tag: 'msg-' + key });
+  if (document.visibilityState !== 'visible' && !XT2.isMuted(key)) notify(titleOf(key), { body: m.mn ? 'شما را منشن کرد 🔒' : 'پیام جدید 🔒', tag: 'msg-' + key });
   else if (S.cur === key) markRead(key);
 }
 
@@ -653,7 +655,7 @@ function presText(key, short) {
   return 'آخرین بازدید: نامشخص';
 }
 function statusText(key) {
-  if (isBot(key)) return 'آب‌وهوا و نتیجهٔ فوتبال';
+  if (isNotes(key)) return 'فقط روی همین دستگاه می‌ماند'; if (isBot(key)) return 'آب‌وهوا و نتیجهٔ فوتبال';
   if (isGroup(key)) { const c = findC(key); return c ? c.members.join('، ') : ''; }
   return presText(key, true);
 }
@@ -917,7 +919,7 @@ async function gHandle(d, s) {
     if (!c || !c.members.includes(u) || !members.includes(S.me)) return;
     if (g || call || pendingInv) return sendG(u, { k: 'gbye', id: s.id, why: 'busy' }, '');
     pendingInv = { id: String(s.id), g: String(s.g), members, video: !!s.video, from: u, title: c.title };
-    paintAv($('#inAvatar'), c.title, true); $('#inName').textContent = 'گروه «' + c.title + '»'; $('#inKind').textContent = u + ' شما را به تماس ' + (s.video ? 'تصویری' : 'صوتی') + ' گروهی دعوت کرد'; $('#incoming').hidden = false; ring(true);
+    paintAv($('#inAvatar'), c.title, true); $('#inName').textContent = 'گروه «' + c.title + '»'; $('#inKind').textContent = u + ' شما را به تماس ' + (s.video ? 'تصویری' : 'صوتی') + ' گروهی دعوت کرد'; $('#incoming').hidden = false; ring(true, '', d.from);
     if (S.upg && S.upg.peer === u && Date.now() - S.upg.ts < 20000) { S.upg = null; joinGroupCall(); return; }
     const inv = pendingInv; setTimeout(() => { if (pendingInv === inv) { pendingInv = null; $('#incoming').hidden = true; ring(false); } }, 46000);
     if (window.__wantAnswer && Date.now() - window.__wantAnswer < 60000) { window.__wantAnswer = 0; joinGroupCall(); return; }
@@ -1075,20 +1077,20 @@ const MELODIES = [
   { id: 'waltz', name: 'والس', w: 'sine', n: [[659, 0], [784, 0.3], [784, 0.6], [880, 0.9], [659, 1.2], [523, 1.5], [659, 1.8]], d: 0.25 },
   { id: 'alarm', name: 'هشدار', w: 'sawtooth', n: [[700, 0], [900, 0.25], [700, 0.5], [900, 0.75], [700, 1.0], [900, 1.25]], d: 0.2, g: 0.35 },
 ];
-const melody = () => { let id = ''; try { id = localStorage.getItem('rt'); } catch {} return MELODIES.find((m) => m.id === id) || MELODIES[0]; };
+const melody = (peer) => { let id = ''; const pc = peer && findC(peer); if (pc && pc.rt) id = pc.rt; else try { id = localStorage.getItem('rt'); } catch {} return MELODIES.find((m) => m.id === id) || MELODIES[0]; };
 const backVol = () => { try { const v = parseFloat(localStorage.getItem('bv')); return v >= 0 && v <= 1 ? v : 0.7; } catch { return 0.7; } };
 const ringVol = () => { try { const v = parseFloat(localStorage.getItem('rv')); return v >= 0 && v <= 1 ? v : 0.7; } catch { return 0.7; } };
 function ringTone(ctx, f, t0, d, v, w) { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = w || 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(v, t0 + 0.03); g.gain.setValueAtTime(v, t0 + d - 0.06); g.gain.linearRampToValueAtTime(0, t0 + d); o.connect(g); g.connect(ctx.destination); o.start(t0); o.stop(t0 + d + 0.02); }
 /* mode: 'ring' = زنگ تماس ورودی (ملودی)، 'back' = بوق انتظار تماس‌گیرنده */
-function ring(on, mode) {
+function ring(on, mode, peer) {
   clearInterval(ringTimer); ringTimer = null;
   if (!on) { if (navigator.vibrate) navigator.vibrate(0); if (window.AndroidApp) try { AndroidApp.stopRing(); } catch {} if (ringCtx) { try { ringCtx.close(); } catch {} ringCtx = null; } return; }
   const play = () => {
     try {
       ringCtx = ringCtx || new AudioContext(); if (ringCtx.state === 'suspended') ringCtx.resume().catch(() => {});
-      const c = ringCtx, t = c.currentTime + 0.05, v = 0.5 * (mode === 'back' ? backVol() : ringVol()); if (v <= 0) return;
+      if (mode !== 'back' && peer && XT2.isMuted(peer)) return; const c = ringCtx, t = c.currentTime + 0.05, v = 0.5 * (mode === 'back' ? backVol() : ringVol()); if (v <= 0) return;
       if (mode === 'back') { ringTone(c, 425, t, 1.0, v * 0.7); ringTone(c, 480, t, 1.0, v * 0.5); }
-      else { const M = melody(); M.n.forEach(([f, o]) => ringTone(c, f, t + o, M.d, v * (M.g || 1), M.w)); if (navigator.vibrate) navigator.vibrate([300, 150, 300]); }
+      else { const M = melody(peer); M.n.forEach(([f, o]) => ringTone(c, f, t + o, M.d, v * (M.g || 1), M.w)); if (navigator.vibrate) navigator.vibrate([300, 150, 300]); }
     } catch {}
   };
   play(); ringTimer = setInterval(play, mode === 'back' ? 4000 : 3000);
@@ -1345,7 +1347,7 @@ $('#sendForm').onsubmit = async (e) => { e.preventDefault(); const v = $('#msgIn
 $('#msgIn').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && window.innerWidth > 760) { e.preventDefault(); $('#sendForm').requestSubmit(); } };
 $('#msgIn').oninput = (e) => { sendTyping(); syncSend(); e.target.style.height = "44px"; e.target.style.height = Math.max(44, Math.min(120, e.target.scrollHeight)) + 'px'; };
 $('#btnAttach').onclick = () => XT.attach();
-$('#fileIn').onchange = async (e) => { const fs = [...e.target.files]; e.target.value = ''; for (const f of fs) await sendFile(f); };
+$('#fileIn').onchange = async (e) => { const fs = [...e.target.files]; e.target.value = ''; const vo = window.__vo; window.__vo = false; for (const f of fs) await sendFile(f, vo ? { vo: 1 } : {}); };
 $('#btnMic').onclick = startRec; $('#recCancel').onclick = () => stopRec(true); $('#recSend').onclick = () => stopRec(false);
 $('#meAv').onclick = openProfile; $('#peerAv').onclick = $('#room .title').onclick = () => S.cur && openContactProfile(S.cur);
 $('#cpClose').onclick = closeProf; $('#cprof').onclick = (e) => { if (e.target.id === 'cprof') closeProf(); };
@@ -1443,7 +1445,8 @@ async function aiAsk() {
   AI.hist.push({ role: 'user', content: q }); aiBubble('user', q);
   const w = aiBubble('assistant', ''); w.firstChild.className = 'aidots'; w.firstChild.innerHTML = '<span></span><span></span><span></span>'; w.lastChild.hidden = true;
   try {
-    const r = await api('/api/ai', { messages: AI.hist.slice(-20) });
+    const msgs = AI.hist.slice(-20).map((x) => ({ ...x })); if (XT2.tutorOn() && msgs.length) msgs[0].content = XT2.TUTOR + msgs[0].content;
+    const r = await api('/api/ai', { messages: msgs });
     AI.hist.push({ role: 'assistant', content: r.reply }); w.remove(); aiBubble('assistant', r.reply); aiSave();
   } catch (e) {
     w.remove(); AI.hist.pop(); aiBubble('err', e.message || 'خطا'); inp.value = q;

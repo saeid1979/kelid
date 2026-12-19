@@ -374,6 +374,10 @@ const XT2 = (() => {
     const mine = !c.channel || c.admin === S.me;
     items.unshift(
       { label: '🔎 جستجو در این گفتگو', fn: openSearch },
+      { label: isMuted(key) ? '🔔 روشن کردن صدای این گفتگو' : '🔕 بی‌صدا کردن این گفتگو', fn: () => (isMuted(key) ? (async () => { c.mute = 0; await saveContacts(); toast('صدا روشن شد'); })() : muteMenu(key)) },
+      ...(isGroup(key) ? [] : [{ label: '🎵 زنگ مخصوص این مخاطب' + (c.rt ? ': ' + (MELODIES.find((m) => m.id === c.rt) || {}).name : ''), fn: () => ringMenu(key) }]),
+      { label: '⏰ ارسال زمان‌بندی‌شده', fn: () => schedSend(key) },
+      { label: '🧠 خلاصهٔ گفتگو با هوش مصنوعی', fn: () => summarize(key) },
       { label: c.pinned ? '📌 برداشتن سنجاق گفتگو' : '📌 سنجاق گفتگو (بالای فهرست)', fn: () => togglePinChat(key) },
       { label: c.arch ? '📦 خروج از بایگانی' : '📦 بایگانی گفتگو', fn: () => toggleArch(key) },
       { label: '⏱️ پیام‌های ناپدیدشونده: ' + ttlLabel(c.ttl || 0), fn: () => {
@@ -400,14 +404,14 @@ const XT2 = (() => {
       byEl('#modal', () => $('#modalClose').click()), byEl('#fxPanel', () => $('#fxClose').click()),
       byEl('#rsBar', () => closeSearch()), byEl('#sheet', () => { $('#sheet').hidden = true; }), byEl('#ask', () => $('#askNo').click()),
     ];
-    const stack = []; let skip = 0, raf = 0; window.__nav = () => [stack.map((l) => l.id), skip];
+    const stack = []; let skip = 0, raf = 0, tm = 0; window.__nav = () => [stack.map((l) => l.id), skip];
     const sync = () => {
       raf = 0;
       if (skip > 0) return;
       for (const l of L) {
         const o = l.open(), i = stack.indexOf(l);
         if (o && i < 0) { stack.push(l); history.pushState({ n: stack.length }, ''); }
-        else if (!o && i >= 0) { stack.splice(i, 1); skip++; history.back(); setTimeout(() => { if (skip > 0) { skip = 0; kick(); } }, 800); break; }
+        else if (!o && i >= 0) { stack.splice(i, 1); skip++; history.back(); clearTimeout(tm); tm = setTimeout(() => { if (skip > 0) { skip = 0; kick(); } }, 1500); break; }
       }
     };
     const kick = () => { if (!raf) raf = requestAnimationFrame(sync); };
@@ -418,9 +422,101 @@ const XT2 = (() => {
     new MutationObserver(kick).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['hidden', 'class'] });
     new MutationObserver(kick).observe(document.body, { childList: true });
     window.addEventListener('popstate', () => {
-      if (skip > 0) { skip--; kick(); return; }
+      if (skip > 0) { skip--; clearTimeout(tm); kick(); return; }
       const l = stack.pop(); if (l) { try { l.close(); } catch {} kick(); }
     });
+  }
+
+
+  /* ---------- بی‌صدا، زنگ اختصاصی، زمان‌بندی، یادداشت، خلاصه، یک‌بار دیدن، @ai، مدرس ---------- */
+  const isMuted = (k) => { const c = findC(k); return !!c && (c.mute || 0) > Date.now(); };
+  function muteMenu(key) {
+    openSheet('بی‌صدا کردن', [['۱ ساعت', 3600e3], ['۸ ساعت', 8 * 3600e3], ['۱ هفته', 7 * 86400e3], ['همیشه', 3e15]].map(([l, ms]) => ({ label: '🔕 ' + l, fn: async () => { findC(key).mute = Date.now() + ms; await saveContacts(); toast('بی‌صدا شد: ' + l); } })));
+  }
+  function ringMenu(key) {
+    const c = findC(key), cur = c.rt || '';
+    openSheet('زنگ این مخاطب', [{ id: '', name: 'پیش‌فرض (طبق تنظیمات)' }, ...MELODIES].map((m) => ({ label: (cur === m.id ? '✓ ' : '🎵 ') + m.name, fn: async () => { if (m.id) c.rt = m.id; else delete c.rt; await saveContacts(); if (m.id) { ring(true, '', key); setTimeout(() => ring(false), 2600); } toast('ذخیره شد'); } })));
+  }
+  /* زمان‌بندی: {id, key, t, at, kind:'send'|'remind'} */
+  let sched = [];
+  const fmtAt = (at) => new Date(at).toLocaleString(LOC(), { weekday: 'short', hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' });
+  async function loadSched() { sched = (await kvGet('sched')) || []; }
+  const saveSched = () => kvSet('sched', sched);
+  function pickWhen(cb) {
+    const at = (h, add) => { const d = new Date(); if (add) d.setDate(d.getDate() + add); d.setHours(h, 0, 0, 0); if (d.getTime() < Date.now() + 60e3) d.setDate(d.getDate() + 1); return d.getTime(); };
+    const tomorrow8 = () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(8, 0, 0, 0); return d.getTime(); };
+    openSheet('چه زمانی؟', [['۱۰ دقیقه دیگر', () => Date.now() + 600e3], ['۱ ساعت دیگر', () => Date.now() + 3600e3], ['۳ ساعت دیگر', () => Date.now() + 3 * 3600e3], ['امشب ساعت ۲۰', () => at(20)], ['فردا ساعت ۸ صبح', tomorrow8]].map(([l, f]) => ({ label: '⏰ ' + l, fn: () => cb(f()) })));
+  }
+  async function schedSend(key) {
+    let t = $('#msgIn').value.trim();
+    if (!t) { t = ((await ask('متن پیام زمان‌بندی‌شده', { input: true, placeholder: 'پیام' })) || '').trim(); if (!t) return; }
+    pickWhen(async (at) => { sched.push({ id: uid(), key, t, at, kind: 'send' }); await saveSched(); $('#msgIn').value = ''; toast('ارسال می‌شود: ' + fmtAt(at) + ' (اپ باید باز یا در پس‌زمینه باشد)'); });
+  }
+  async function remind() {
+    const t = ((await ask('یادآور', { input: true, placeholder: 'چه چیزی یادت بیندازم؟' })) || '').trim(); if (!t) return;
+    pickWhen(async (at) => { sched.push({ id: uid(), key: '', t, at, kind: 'remind' }); await saveSched(); toast('یادآور تنظیم شد: ' + fmtAt(at)); });
+  }
+  function schedList() {
+    const items = [{ label: '⏰ یادآور جدید', fn: remind }];
+    sched.slice().sort((a, b) => a.at - b.at).forEach((s0) => items.push({ label: (s0.kind === 'send' ? '✉️ ' + titleOf(s0.key) + ': ' : '⏰ ') + s0.t.slice(0, 30) + ' — ' + fmtAt(s0.at) + '  ✖ لغو', fn: async () => { sched = sched.filter((x) => x !== s0); await saveSched(); toast('لغو شد'); } }));
+    openSheet('زمان‌بندی‌ها و یادآورها', items);
+  }
+  async function tick() {
+    const now = Date.now(), due = sched.filter((x) => x.at <= now); if (!due.length || !S.token) return;
+    sched = sched.filter((x) => x.at > now); await saveSched();
+    for (const x of due) {
+      if (x.kind === 'remind') { toast('⏰ ' + x.t); notify('⏰ ' + x.t, { body: '', tag: 'rem-' + x.id }); ring(true); setTimeout(() => ring(false), 2800); }
+      else { const id = await sendMessage(x.key, { t: x.t }); if (!id) { x.at = now + 120e3; sched.push(x); await saveSched(); } }
+    }
+  }
+  /* یادداشت‌های من (فقط روی همین دستگاه) */
+  async function openNotes() {
+    let c = findC('b:notes');
+    if (!c) { c = { name: 'b:notes', bot: true, title: '📝 یادداشت‌های من', last: '', ts: Date.now() - 2, unread: 0 }; S.contacts.push(c); await saveContacts(); }
+    document.body.classList.add('inroom'); openChat('b:notes');
+  }
+  const noteAdd = async (t) => { await pushMsg('b:notes', { id: uid(), me: true, t, ts: Date.now(), st: 1 }); return 1; };
+  /* خلاصهٔ گفتگو */
+  async function summarize(key) {
+    if (!(await aiConsent())) return;
+    const arr = (await loadChat(key)).filter((m) => m.t && !m.sys).slice(-80); if (arr.length < 3) return toast('پیام کافی نیست');
+    toast('در حال خلاصه‌سازی…');
+    try {
+      const lines = arr.map((m) => (m.me ? 'Me' : (m.from || titleOf(key))) + ': ' + m.t.slice(0, 300)).join('\n').slice(0, 9000);
+      const t = await aiText('Summarize this chat conversation in Persian as 4-7 short bullet points (start each with "•"). Mention decisions, questions and anything I must do. Output only the summary.\n\n' + lines);
+      if (!t) return toast('خلاصه‌ای نیامد'); ask('🧠 خلاصهٔ گفتگو', { msg: t, ok: 'باشه' });
+    } catch (e) { toast('خلاصه‌سازی ناموفق بود: ' + (e.message || '')); }
+  }
+  /* @ai در هر گفتگو */
+  async function maybeAI(key, text) {
+    const m = /^@ai\s+([\s\S]{2,1500})$/i.exec(text.trim()); if (!m || isBot(key)) return;
+    if (!(await aiConsent())) return; toast('هوش مصنوعی در حال پاسخ…');
+    try { const r = await aiText('Answer briefly (at most 6 lines), in the same language as the question.\n\n' + m[1]); if (r) await sendMessage(key, { t: '🤖 ' + r.slice(0, 1500) }, { noReply: true }); } catch (e) { toast('پاسخ AI ناموفق بود'); }
+  }
+  /* عکس یک‌بار دیدن */
+  function voEl(m, loadFile, openViewer) {
+    const box = el('div', 'media file'), ph = el('div', 'ph'); box.append(ph); ph.style.cursor = 'pointer';
+    if (m.me) { ph.textContent = '🔒 عکس یک‌بار دیدن — ارسال شد'; ph.style.cursor = ''; return box; }
+    if (m.f.voDone) { ph.textContent = '🔥 دیده شد'; ph.style.cursor = ''; return box; }
+    ph.textContent = '🔒 عکس یک‌بار دیدن — لمس کن';
+    ph.onclick = async () => {
+      ph.onclick = null; ph.textContent = 'در حال بارگیری…';
+      try {
+        const b = await loadFile(m), url = URL.createObjectURL(b); openViewer(url, b, 'x.jpg'); $('#viewSave').hidden = true;
+        const iv = setInterval(async () => { if (!$('#viewer').hidden) return; clearInterval(iv); $('#viewSave').hidden = false; URL.revokeObjectURL(url); m.f.voDone = 1; await kvDel('blob:' + m.id); refresh(S.cur, m); }, 400);
+      } catch { ph.textContent = '⚠️ فایل در دسترس نیست'; }
+    };
+    return box;
+  }
+  /* مدرس اسپانیایی در تب هوش مصنوعی */
+  const TUTOR = 'You are a friendly Spanish tutor for a Persian-speaking beginner (A1-A2). Reply in simple Spanish, and put a short Persian translation on the next line. If the user writes Spanish, first correct any mistakes briefly in Persian, then continue the conversation with one short question. Keep answers short.\n\nUser: ';
+  const tutorOn = () => ls('tut') === '1';
+  function initTutor() {
+    const clr = $('#aiClear'); if (!clr || $('#aiTut')) return;
+    const b = el('button', 'icon', '🎓'); b.id = 'aiTut'; b.type = 'button'; b.title = 'مدرس اسپانیایی';
+    const paint = () => { b.style.opacity = tutorOn() ? '1' : '.45'; };
+    b.onclick = () => { ls('tut', tutorOn() ? '0' : '1'); paint(); toast(tutorOn() ? 'مدرس اسپانیایی روشن شد؛ به اسپانیایی (یا فارسی) بنویس' : 'مدرس اسپانیایی خاموش شد'); };
+    clr.before(b); paint();
   }
 
   /* ---------- بلندی صدای طرف مقابل در تماس ---------- */
@@ -441,7 +537,7 @@ const XT2 = (() => {
   let inited = false;
   function init() {
     if (inited) return; inited = true;
-    initNav(); initVol();
+    initNav(); initVol(); initTutor(); loadSched().then(() => { tick(); setInterval(tick, 15000); });
     $('#msgIn').addEventListener('input', onInput); applyWall();
     if (!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) || /Android|iPhone|iPad/i.test(navigator.userAgent)) { const b = $('#cShare'); if (b) b.hidden = true; }
     else $('#cShare').onclick = shareScreen;
@@ -449,7 +545,7 @@ const XT2 = (() => {
   }
   const lpToggle = () => { ls('lp', lpOn() ? '0' : '1'); toast(lpOn() ? 'پیش‌نمایش لینک روشن شد (لینک برای خواندن عنوان به سرور می‌رود)' : 'پیش‌نمایش لینک خاموش شد'); };
 
-  return { init, inFields, outFields, richText, decorate, extras, metaMarks, onCtl, menuItems, roomItems, roomUi, newPoll, recVideo, createChannel, showStarred, wallMenu, lpOn, lpToggle, previewFor,
+  return { isMuted, noteAdd, openNotes, schedList, maybeAI, voEl, tutorOn, TUTOR, init, inFields, outFields, richText, decorate, extras, metaMarks, onCtl, menuItems, roomItems, roomUi, newPoll, recVideo, createChannel, showStarred, wallMenu, lpOn, lpToggle, previewFor,
     isEditing, commitEdit, cancelEdit, leaveRoom, enterRoom, clearDraft, decorateList, stopShare };
 })();
 window.XT2 = XT2;

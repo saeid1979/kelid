@@ -359,3 +359,4 @@ html[dir=ltr] .msg .who{text-align:left}
 html[dir=ltr] .quote b{text-align:left}
 html[dir=ltr] .flip{transform:none}
 html[dir=ltr] #btnBack .i, html[dir=ltr] #aiBack .i{transform:scaleX(-1)}
+#askMsg{max-height:52dvh;overflow:auto}
