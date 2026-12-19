@@ -188,11 +188,18 @@ public class KelidActivity extends Activity {
         File f = KelidService.logFile(this);
         if (!f.exists()) return "(هنوز گزارشی نیست)";
         try (RandomAccessFile r = new RandomAccessFile(f, "r")) {
-            long start = Math.max(0, r.length() - 3000);
+            long start = Math.max(0, r.length() - 60000);
             r.seek(start);
             byte[] b = new byte[(int) (r.length() - start)];
             r.readFully(b);
-            return new String(b, StandardCharsets.UTF_8);
+            // the tunnel's start-up checks fill the log: hide them, keep everything else (chat, push, errors)
+            StringBuilder sb = new StringBuilder();
+            for (String line : new String(b, StandardCharsets.UTF_8).split("\n")) {
+                if (line.contains("[tunnel]") && !line.contains(" ERR ") && !line.contains(" WRN ") && !line.contains("exited") && !line.contains("starting")) continue;
+                sb.append(line).append('\n');
+            }
+            String out = sb.toString();
+            return out.length() > 3500 ? out.substring(out.length() - 3500) : out;
         } catch (Throwable t) {
             return "(خواندن گزارش ممکن نشد)";
         }
