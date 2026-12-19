@@ -35,6 +35,8 @@ INVITE_IS_RANDOM = not os.environ.get("INVITE_CODE")
 SESSION_DAYS = 90
 MAX_PAYLOAD = 20000  # chars of base64 ciphertext per message/signal
 MAX_BODY = 200_000
+MAX_BLOB = 24 * 1024 * 1024  # encrypted attachment (photo/voice/file), bytes
+BLOB_DAYS = 14
 USERNAME_RE = re.compile(r"^[a-z0-9_]{3,20}$")
 GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
@@ -44,6 +46,7 @@ TURN_URLS = [u for u in os.environ.get("TURN_URLS", "").split(",") if u]
 TURN_USER = os.environ.get("TURN_USER", "")
 TURN_CRED = os.environ.get("TURN_CRED", "")
 
+BLOB_DIR = Path(os.environ.get("BLOB_DIR", str(Path(DB_PATH).with_name("blobs"))))
 VAPID_FILE = os.environ.get("VAPID_FILE", str(Path(DB_PATH).with_name("vapid_private.hex")))
 VAPID_SUB = os.environ.get("VAPID_SUB", "mailto:admin@casadekebab.com")
 VAPID_PRIV = 0
@@ -73,6 +76,8 @@ CREATE INDEX IF NOT EXISTS pending_to ON pending(to_user, ts);
 CREATE TABLE IF NOT EXISTS push(
   endpoint TEXT PRIMARY KEY, username TEXT, sub TEXT, created REAL);
 CREATE INDEX IF NOT EXISTS push_user ON push(username);
+CREATE TABLE IF NOT EXISTS blobs(
+  id TEXT PRIMARY KEY, owner TEXT, recipients TEXT, size INTEGER, ts REAL);
 """
     )
     db.commit()
@@ -371,6 +376,52 @@ async def h_assetlinks(req):
     return response(200, f.read_bytes(), "application/json")
 
 
+
+async def h_blob_put(req):
+    u = user_from_token(req.bearer())
+    if not u:
+        return err("unauthorized", 401)
+    if not req.body or len(req.body) > MAX_BLOB:
+        return err("حجم فایل نامعتبر است (حداکثر ۲۴ مگابایت)", 413)
+    to = [x for x in (req.query.get("to", [""])[0]).lower().split(",") if USERNAME_RE.match(x)][:50]
+    if not to:
+        return err("گیرنده نامعتبر")
+    bid = secrets.token_urlsafe(16)
+    BLOB_DIR.mkdir(parents=True, exist_ok=True)
+    (BLOB_DIR / bid).write_bytes(req.body)
+    db.execute("INSERT INTO blobs VALUES(?,?,?,?,?)", (bid, u, ",".join(to), len(req.body), time.time()))
+    db.commit()
+    return jresp({"id": bid})
+
+
+async def h_blob_get(req):
+    u = user_from_token(req.bearer())
+    if not u:
+        return err("unauthorized", 401)
+    bid = req.path[len("/api/blob/"):]
+    row = db.execute("SELECT owner, recipients FROM blobs WHERE id=?", (bid,)).fetchone() if re.fullmatch(r"[A-Za-z0-9_-]{10,40}", bid) else None
+    f = BLOB_DIR / bid
+    if not row or (u != row[0] and u not in row[1].split(",")) or not f.is_file():
+        return err("فایل پیدا نشد یا منقضی شده", 404)
+    return response(200, f.read_bytes(), "application/octet-stream", {"Cache-Control": "no-store"})
+
+
+def record_missed(callee, caller):
+    """A call that was never answered: keep a record for the callee (shown in their call history)."""
+    mid = "m-" + secrets.token_hex(6)
+    ts = time.time()
+    db.execute("INSERT INTO pending VALUES(?,?,?,?,?)", (mid, callee, caller, json.dumps({"missed": 1}), ts))
+    db.commit()
+    asyncio.ensure_future(send_to(callee, {"type": "missed", "id": mid, "from": caller, "ts": ts}))
+
+
+def expire_offer(callee, offer_ts):
+    h = held.get(callee)
+    if h and h["ts"] == offer_ts:
+        held.pop(callee, None)
+        record_missed(callee, h["from"])
+
+
 ROUTES = {
     ("POST", "/api/register"): h_register,
     ("POST", "/api/login"): h_login,
@@ -380,6 +431,7 @@ ROUTES = {
     ("POST", "/api/push/subscribe"): h_push_subscribe,
     ("POST", "/api/push/unsubscribe"): h_push_unsubscribe,
     ("POST", "/api/push/test"): h_push_test,
+    ("POST", "/api/blob"): h_blob_put,
     ("GET", "/.well-known/assetlinks.json"): h_assetlinks,
 }
 
@@ -502,7 +554,11 @@ async def ws_session(reader, writer, req):
         await ws.send_json({"type": "ready"})
         rows = db.execute("SELECT id, from_user, payload, ts FROM pending WHERE to_user=? ORDER BY ts", (user,)).fetchall()
         for i, frm, payload, ts in rows:
-            await ws.send_json({"type": "msg", "id": i, "from": frm, "ts": ts, **json.loads(payload)})
+            pj = json.loads(payload)
+            if pj.get("missed"):
+                await ws.send_json({"type": "missed", "id": i, "from": frm, "ts": ts})
+            else:
+                await ws.send_json({"type": "msg", "id": i, "from": frm, "ts": ts, **pj})
         h = held.get(user)
         if h and time.time() - h["ts"] < CALL_TTL:  # caller is still ringing
             await ws.send_json({"type": "signal", "kind": "offer", "from": h["from"], "iv": h["iv"], "ct": h["ct"]})
@@ -532,12 +588,15 @@ async def ws_session(reader, writer, req):
                 mid = str(d.get("id", ""))[:64]
                 if not mid:
                     continue
+                ctl = bool(d.get("ctl"))  # control messages (read receipts, deletes, group info) never ring or push
+                extra = {"ctl": True} if ctl else {}
                 db.execute("INSERT OR IGNORE INTO pending VALUES(?,?,?,?,?)",
-                           (mid, to, user, json.dumps({"ct": ct, "iv": iv}), time.time()))
+                           (mid, to, user, json.dumps({"ct": ct, "iv": iv, **extra}), time.time()))
                 db.commit()
                 await ws.send_json({"type": "sent", "id": mid})
-                if not await send_to(to, {"type": "msg", "id": mid, "from": user, "ts": time.time(), "ct": ct, "iv": iv}):
-                    asyncio.create_task(push_user(to, {"t": "msg", "from": user}, ttl=86400))
+                if not await send_to(to, {"type": "msg", "id": mid, "from": user, "ts": time.time(), "ct": ct, "iv": iv, **extra}):
+                    if not ctl:
+                        asyncio.create_task(push_user(to, {"t": "msg", "from": user}, ttl=86400))
             elif t == "ack":
                 mid = str(d.get("id", ""))
                 row = db.execute("SELECT from_user FROM pending WHERE id=? AND to_user=?", (mid, user)).fetchone()
@@ -548,6 +607,9 @@ async def ws_session(reader, writer, req):
             elif t == "signal":
                 kind = d.get("kind")
                 delivered = await send_to(to, {"type": "signal", "kind": kind if kind in ("offer", "answer", "cand", "bye") else "", "from": user, "ct": ct, "iv": iv})
+                if kind == "bye" and held.get(to, {}).get("from") == user:
+                    held.pop(to, None)           # caller gave up before the callee answered
+                    record_missed(to, user)
                 if kind in ("answer", "bye"):  # callee replied / either side hung up: stop holding the offer
                     for callee in (user, to):
                         if held.get(callee, {}).get("from") in (user, to):
@@ -555,6 +617,7 @@ async def ws_session(reader, writer, req):
                 elif kind == "offer":
                     # keep the offer for CALL_TTL seconds and wake the callee's phone
                     held[to] = {"from": user, "iv": iv, "ct": ct, "ts": time.time(), "cands": []}
+                    asyncio.get_running_loop().call_later(CALL_TTL + 3, expire_offer, to, held[to]["ts"])
                     if has_push(to):
                         asyncio.create_task(push_user(to, {"t": "call", "from": user}, ttl=CALL_TTL, urgent=True))
                         if not delivered:
@@ -600,10 +663,15 @@ async def read_request(reader, writer):
         k, _, v = l.decode("latin-1").partition(":")
         headers[k.strip().lower()] = v.strip()
     n = int(headers.get("content-length", "0") or 0)
-    if n > MAX_BODY:
-        raise HttpError(413, "body too large")
-    body = await asyncio.wait_for(reader.readexactly(n), 30) if n else b""
     u = urlsplit(target)
+    big = method.upper() == "POST" and u.path == "/api/blob"
+    if big:
+        h = headers.get("authorization", "")
+        if not user_from_token(h[7:] if h.startswith("Bearer ") else None):
+            raise HttpError(401, "unauthorized")
+    if n > (MAX_BLOB if big else MAX_BODY):
+        raise HttpError(413, "body too large")
+    body = await asyncio.wait_for(reader.readexactly(n), 180 if big else 30) if n else b""
     peer = writer.get_extra_info("peername")
     ip = headers.get("cf-connecting-ip") or (peer[0] if peer else "?")
     return Request(method.upper(), u.path, parse_qs(u.query), headers, body, ip)
@@ -615,7 +683,7 @@ async def handle(reader, writer):
             try:
                 req = await read_request(reader, writer)
             except HttpError as e:
-                writer.write(response(e.status, e.msg))
+                writer.write(response(e.status, e.msg, extra={"Connection": "close"}))
                 await writer.drain()
                 return
             if req is None:
@@ -628,6 +696,8 @@ async def handle(reader, writer):
                     out = response(200, "ok")
                 elif req.path.startswith("/api/user/") and req.method == "GET":
                     out = await h_user(req)
+                elif req.path.startswith("/api/blob/") and req.method == "GET":
+                    out = await h_blob_get(req)
                 elif (req.method, req.path) in ROUTES:
                     out = await ROUTES[(req.method, req.path)](req)
                 elif req.method == "GET" and not req.path.startswith("/api"):
@@ -659,6 +729,12 @@ async def cleanup_loop():
         for k in [k for k, h in held.items() if time.time() - h["ts"] > CALL_TTL]:
             held.pop(k, None)
         db.execute("DELETE FROM pending WHERE ts<?", (time.time() - 30 * 86400,))  # undelivered > 30 days
+        for (bid,) in db.execute("SELECT id FROM blobs WHERE ts<?", (time.time() - BLOB_DAYS * 86400,)).fetchall():
+            try:
+                (BLOB_DIR / bid).unlink()
+            except OSError:
+                pass
+            db.execute("DELETE FROM blobs WHERE id=?", (bid,))
         db.commit()
 
 

@@ -58,6 +58,36 @@ async def main():
         await wb.send_json({"type": "signal", "to": "ali", "kind": "bye", "iv": "Yg==", "ct": "Ynll"}); await asyncio.sleep(0.2)
         assert "sara" not in server.held
         assert server.db.execute("SELECT count(*) FROM pending").fetchone()[0] == 0
+        # --- attachments: encrypted blob upload/download with access control
+        HA = {"Authorization": "Bearer " + a["token"]}
+        payload = os.urandom(300_000)
+        assert (await s.post(base + "/api/blob?to=sara", data=b"x")).status == 401
+        r = await s.post(base + "/api/blob?to=sara", data=payload, headers=HA); assert r.status == 200; bid = (await r.json())["id"]
+        r = await s.get(base + "/api/blob/" + bid, headers=H); assert r.status == 200 and await r.read() == payload
+        r = await s.get(base + "/api/blob/" + bid, headers=HA); assert r.status == 200
+        st, cc = await post("/api/register", {"username": "eve", "password": "password3", "invite": "abc123", "pubkey": KEY})
+        r = await s.get(base + "/api/blob/" + bid, headers={"Authorization": "Bearer " + cc["token"]}); assert r.status == 404
+        r = await s.get(base + "/api/blob/../x", headers=H); assert r.status == 404
+        assert (await s.post(base + "/api/blob?to=sara", data=b"", headers=HA)).status == 413
+        assert (await wa.receive_json())["type"] == "signal"  # sara's earlier bye
+        # --- control messages are delivered but never pushed; missed calls are recorded
+        await wa.send_json({"type": "msg", "to": "sara", "id": "c1", "iv": "aXY=", "ct": "Y3Q=", "ctl": True}); assert (await wa.receive_json())["type"] == "sent"
+        m = await wb.receive_json(); assert m["type"] == "msg" and m.get("ctl") is True, m
+        await wb.send_json({"type": "ack", "id": "c1"}); assert (await wa.receive_json())["type"] == "delivered"
+        await wa.send_json({"type": "signal", "to": "sara", "kind": "offer", "iv": "b2Y=", "ct": "b2ZmZXI="})
+        o = await wb.receive_json(); assert o["type"] == "signal" and o["kind"] == "offer"
+        await wa.send_json({"type": "signal", "to": "sara", "kind": "bye", "iv": "Yg==", "ct": "Ynll"})
+        b1 = await wb.receive_json(); mi = await wb.receive_json()
+        kinds = {b1["type"], mi["type"]}; assert kinds == {"signal", "missed"}, kinds
+        miss = b1 if b1["type"] == "missed" else mi; assert miss["from"] == "ali"
+        await wb.send_json({"type": "ack", "id": miss["id"]}); await asyncio.sleep(0.2)
+        # missed call while the callee is offline is replayed after reconnecting
+        await wb.close(); await asyncio.sleep(0.2)
+        server.record_missed("sara", "ali"); await asyncio.sleep(0.1)
+        wb = await s.ws_connect(base + "/ws"); await wb.send_json({"type": "auth", "token": b["token"]})
+        assert (await wb.receive_json())["type"] == "ready"
+        m = await wb.receive_json(); assert m["type"] == "missed" and m["from"] == "ali", m
+        await wb.send_json({"type": "ack", "id": m["id"]}); await asyncio.sleep(0.2)
         bad = await s.ws_connect(base + "/ws"); await bad.send_json({"type": "auth", "token": "nope"}); assert (await bad.receive_json())["type"] == "auth_failed"
         # heartbeat ping from client side is answered
         await wa.ping(); await asyncio.sleep(0.2); assert not wa.closed

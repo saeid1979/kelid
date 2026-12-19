@@ -8,7 +8,7 @@
 <link rel="icon" href="/icon-192.png">
 <link rel="apple-touch-icon" href="/icon-192.png">
 <title>پیام‌رسان خصوصی</title>
-<link rel="stylesheet" href="/style.css?v=9">
+<link rel="stylesheet" href="/style.css?v=10">
 </head>
 <body>
 
@@ -35,8 +35,11 @@
     </header>
     <button id="btnNotif" hidden style="margin:10px 10px 0;background:#f5c518;color:#000;font-weight:700">🔔 فعال‌سازی اعلان تماس و پیام</button>
     <button id="btnTest" style="margin:10px 10px 0;background:#2a3942">🧪 آزمایش اعلان</button>
+    <div class="stabs"><button id="tabChats" class="on">💬 گفتگوها</button><button id="tabCalls">📞 تماس‌ها</button></div>
     <form id="addForm"><input id="addName" placeholder="افزودن مخاطب با نام کاربری…" autocapitalize="none"><button>+</button></form>
+    <button id="btnGroup" style="margin:0 10px 8px;background:#2a3942">👥 ساخت گروه جدید</button>
     <ul id="contacts"></ul>
+    <ul id="callsList" hidden></ul>
   </aside>
 
   <main id="chat">
@@ -48,10 +51,13 @@
         <button id="btnVerify" class="icon" title="تأیید امنیتی">🛡️</button>
         <button id="btnVoice" class="icon" title="تماس صوتی">📞</button>
         <button id="btnVideo" class="icon" title="تماس تصویری">🎥</button>
+        <button id="btnMore" class="icon" title="بیشتر">⋮</button>
       </header>
       <div id="keyWarn" hidden>⚠️ کلید امنیتی این مخاطب تغییر کرده است (شاید دستگاه جدید). با او تأیید کنید و سپس <button id="btnAccept">پذیرفتن کلید جدید</button></div>
       <div id="msgs"></div>
-      <form id="sendForm"><textarea id="msgIn" rows="1" placeholder="پیام…"></textarea><button class="primary">ارسال</button></form>
+      <form id="sendForm"><button type="button" id="btnAttach" class="icon" title="عکس / فایل">📎</button><textarea id="msgIn" rows="1" placeholder="پیام…"></textarea><button type="button" id="btnMic" class="icon" title="پیام صوتی">🎤</button><button class="primary">ارسال</button></form>
+      <div id="recBar" hidden><button type="button" id="recCancel" class="danger">✖</button><span>🔴 در حال ضبط… <b id="recTime">0:00</b></span><button type="button" id="recSend" class="primary">ارسال</button></div>
+      <input type="file" id="fileIn" hidden multiple>
     </section>
   </main>
 </div>
@@ -80,7 +86,11 @@
   <button id="modalClose" class="primary">بستن</button>
 </div></div>
 
+<div id="sheet" hidden><div class="box"><h3 id="sheetTitle"></h3><div id="sheetBtns"></div></div></div>
+<div id="ask" hidden><div class="box"><h3 id="askTitle"></h3><p id="askMsg" style="white-space:pre-line"></p><input id="askIn" hidden><div class="row"><button type="button" id="askNo">انصراف</button><button type="button" id="askYes" class="primary">تأیید</button></div></div></div>
+<div id="viewer" hidden><img id="viewImg" alt=""><div class="row"><button id="viewSave" class="primary">💾 ذخیره</button><button id="viewClose">بستن</button></div></div>
+
 <div id="toast" hidden></div>
-<script src="/app.js?v=9"></script>
+<script src="/app.js?v=10"></script>
 </body>
 </html>
