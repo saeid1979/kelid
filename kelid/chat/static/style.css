@@ -184,6 +184,9 @@ li.none{color:var(--dim);justify-content:center;cursor:default!important;padding
 #call.swap #localV{inset:0;top:0;inset-inline-start:0;width:100%;height:100%;border:0;border-radius:0;z-index:0;box-shadow:none}
 #call.swap #remoteV{object-fit:cover;transform:none}
 #call.video{cursor:default}
+#localV,#remoteV{touch-action:none}
+#call:not(.video) #cSwap,#call:not(.video) #cSize{display:none}
+#callBtns{gap:12px}#callBtns button{width:52px;height:52px}
 /* تماس گروهی: دوبار کلیک = بزرگ‌نمایی */
 #gGrid.hasspot .gt:not(.spot){display:none}
 #gGrid.hasspot{grid-template-columns:1fr}

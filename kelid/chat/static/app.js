@@ -942,17 +942,61 @@ function endGroupCall(msg, notify = true, silent = false) {
 
 /* ---------- تماس صوتی/تصویری (WebRTC) ---------- */
 let call = null, ringTimer = null, ringCtx = null, wake = null, tickTimer = null;
-function swapVideos() { $('#call').classList.toggle('swap'); }
+/* تصویر کوچک تماس: کشیدن به هر نقطه (چسبیدن به نزدیک‌ترین گوشه)، لمس = جابجایی با تصویر بزرگ */
+const pip = { cx: document.dir === 'rtl' || getComputedStyle(document.documentElement).direction === 'rtl' ? 1 : 0, cy: 0, size: 1 };
+function pipSmall() { return $('#call').classList.contains('swap') ? $('#remoteV') : $('#localV'); }
+function placePip() {
+  const c = $('#call'), sm = pipSmall(), big = sm === $('#localV') ? $('#remoteV') : $('#localV');
+  for (const k of ['left', 'right', 'top', 'bottom', 'width', 'height']) big.style[k] = '';
+  if (!c.classList.contains('video')) return;
+  const w = Math.round(104 * pip.size), h = Math.round(148 * pip.size), m = 14;
+  const topOff = 'calc(' + m + 'px + env(safe-area-inset-top))', botOff = 'calc(' + (m + 100) + 'px + env(safe-area-inset-bottom))';
+  sm.style.width = w + 'px'; sm.style.height = h + 'px';
+  sm.style.left = pip.cx ? 'auto' : m + 'px'; sm.style.right = pip.cx ? m + 'px' : 'auto';
+  sm.style.top = pip.cy ? 'auto' : topOff; sm.style.bottom = pip.cy ? botOff : 'auto';
+}
+function swapVideos() { $('#call').classList.toggle('swap'); placePip(); }
 {
+  const call$ = $('#call');
+  new MutationObserver(placePip).observe(call$, { attributes: true, attributeFilter: ['class'] });
+  window.addEventListener('resize', placePip);
+  let drag = null;
+  const down = (e) => {
+    if (!call$.classList.contains('video') || e.currentTarget !== pipSmall()) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    drag = { el: e.currentTarget, x0: e.clientX, y0: e.clientY, ox: r.left, oy: r.top, w: r.width, h: r.height, moved: false, id: e.pointerId };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const move = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
+    if (!drag.moved && Math.hypot(dx, dy) < 8) return;
+    drag.moved = true; drag.el.style.transition = 'none';
+    const x = Math.max(0, Math.min(innerWidth - drag.w, drag.ox + dx)), y = Math.max(0, Math.min(innerHeight - drag.h, drag.oy + dy));
+    drag.el.style.left = x + 'px'; drag.el.style.top = y + 'px'; drag.el.style.right = 'auto'; drag.el.style.bottom = 'auto';
+  };
+  const up = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const d = drag; drag = null; d.el.style.transition = '';
+    if (!d.moved) return; // لمس ساده: کلیک خودش جابجایی را انجام می‌دهد
+    d.el.dataset.noclick = '1'; setTimeout(() => delete d.el.dataset.noclick, 60);
+    const r = d.el.getBoundingClientRect();
+    pip.cx = r.left + r.width / 2 > innerWidth / 2 ? 1 : 0; pip.cy = r.top + r.height / 2 > innerHeight / 2 ? 1 : 0;
+    placePip();
+  };
+  for (const v of [$('#remoteV'), $('#localV')]) { v.style.touchAction = 'none'; v.addEventListener('pointerdown', down); v.addEventListener('pointermove', move); v.addEventListener('pointerup', up); v.addEventListener('pointercancel', up); }
   let last = 0;
   const onTap = (isSmall) => (e) => {
-    if (!$('#call').classList.contains('video')) return;
+    if (e.currentTarget.dataset.noclick) return;
+    if (!call$.classList.contains('video')) return;
     const now = Date.now(), small = isSmall();
     if (small || now - last < 350) { e.preventDefault(); last = 0; swapVideos(); } else last = now;
   };
-  const sw = () => $('#call').classList.contains('swap');
+  const sw = () => call$.classList.contains('swap');
   $('#remoteV').addEventListener('click', onTap(() => sw()));
   $('#localV').addEventListener('click', onTap(() => !sw()));
+  $('#cSwap').onclick = () => swapVideos();
+  $('#cSize').onclick = () => { pip.size = pip.size >= 1.9 ? 0.8 : pip.size + 0.55; placePip(); };
 }
 function fxCtx() {
   if (g && g.video && g.stream && g.self) return { stream: g.stream, pcs: () => (g ? Object.values(g.pcs).map((e) => e.pc) : []), preview: g.self.v };
