@@ -472,3 +472,4 @@ body.selmode #msgs .msg{cursor:pointer}.msg.sel{outline:2px solid var(--acc);out
 .callBan{position:absolute;top:calc(88px + env(safe-area-inset-top));inset-inline:16px;z-index:3;text-align:center;font-size:13px;padding:8px 12px;border-radius:12px;background:#000000a0;color:#fff}
 .aui input[type=range]{direction:ltr}.aui .amid b{text-align:start}
 .media .mname{padding:0 4px}.media .mbar button{border-radius:99px}
+#call.novid #remoteV{visibility:hidden}#call.novid #callInfo{display:flex!important}

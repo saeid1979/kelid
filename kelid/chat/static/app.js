@@ -1215,7 +1215,7 @@ const QUAL = () => QP[qLevel()];
 const dnOn = () => { try { return localStorage.getItem('dn') !== '0'; } catch { return true; } };
 function tuneSdp(sdp) {
   const m = sdp.match(/a=rtpmap:(\d+) opus\/48000\/2/); if (!m) return sdp;
-  const pt = m[1], want = { minptime: '10', useinbandfec: '1', usedtx: '0', stereo: '0', 'sprop-stereo': '0', maxaveragebitrate: String(QUAL().abr), maxplaybackrate: '48000', cbr: '0' };
+  const pt = m[1], want = { minptime: '10', useinbandfec: '1', usedtx: '1', stereo: '0', 'sprop-stereo': '0', maxaveragebitrate: String(QUAL().abr), maxplaybackrate: '48000', cbr: '0' };
   const re = new RegExp('a=fmtp:' + pt + ' ([^\\r\\n]*)');
   const join = (o) => Object.entries(o).map(([k, v]) => (v === undefined ? k : k + '=' + v)).join(';');
   if (re.test(sdp)) return sdp.replace(re, (_, p) => { const o = {}; p.split(';').forEach((kv) => { const [k, v] = kv.split('='); if (k) o[k] = v; }); return 'a=fmtp:' + pt + ' ' + join({ ...o, ...want }); });
@@ -1229,6 +1229,7 @@ function prefCodecs(pc) {
     const mobile = /Android|iPhone|iPad/i.test(navigator.userAgent), order = mobile ? ['video/h264', 'video/vp8', 'video/vp9', 'video/av1'] : ['video/vp9', 'video/vp8', 'video/h264', 'video/av1'];
     const rank = (c) => { const m = c.mimeType.toLowerCase(); let i = order.indexOf(m); if (i < 0) i = 9; if (m === 'video/h264' && c.sdpFmtpLine && !/profile-level-id=42/.test(c.sdpFmtpLine)) i += 0.5; return i; };
     const codecs = [...caps.codecs].sort((a, b) => rank(a) - rank(b));
+    try { const ac = RTCRtpSender.getCapabilities('audio'); if (ac) { const red = ac.codecs.filter((c) => /audio\/red/i.test(c.mimeType)), rest = ac.codecs.filter((c) => !/audio\/red/i.test(c.mimeType)); if (red.length) pc.getTransceivers().forEach((t) => { if (t.sender && t.sender.track && t.sender.track.kind === 'audio' && t.setCodecPreferences) t.setCodecPreferences([...red, ...rest]); }); } } catch {}
     pc.getTransceivers().forEach((t) => { if (t.sender && t.sender.track && t.sender.track.kind === 'video' && t.setCodecPreferences) t.setCodecPreferences(codecs); });
   } catch {}
 }
@@ -1405,6 +1406,7 @@ async function onSignal(d) {
   }
   if (!call || call.id !== s.id || call.peer !== d.from) return;
   if (s.k === 'ringing') { if (call.role === 'caller' && !call.t0 && call.ph !== 'connecting') { call.ph = 'ringing'; call.ack = true; callStatus(); } return; }
+  if (s.k === 'vpause') { try { XT4.peerVideo(!!s.on); } catch {} return; }
   if (s.k === 'rreq') { if (call.role === 'caller') restartCall(); return; }
   if (s.k === 'roffer' && call.pc) { await call.pc.setRemoteDescription(s.sdp); await mkAnswer(call.pc); await sendSignal(d.from, { k: 'ranswer', id: call.id, sdp: call.pc.localDescription.toJSON() }); return; }
   if (s.k === 'ranswer' && call.pc) { await call.pc.setRemoteDescription(s.sdp).catch(() => {}); return; }
@@ -1415,7 +1417,7 @@ async function onSignal(d) {
 }
 function endCall(msg, notify = true, noAnswer = false, why) {
   const c = call; if (!c) return;
-  if (c.role === 'caller' && !c.t0 && !c.sent && !isGroup(c.peer)) queueCallNote(c.peer, c.video); if (window.FX) FX.stop(); $('#fxPanel').hidden = true; try { XT3.onCallEnd(c); XT4.reset(); } catch {} call = null;
+  if (c.role === 'caller' && !c.t0 && !c.sent && !isGroup(c.peer)) queueCallNote(c.peer, c.video); if (window.FX) FX.stop(); $('#fxPanel').hidden = true; try { XT3.onCallEnd(c); XT4.reset(c); } catch {} call = null;
   if (notify) sendSignal(c.peer, { k: 'bye', id: c.id, why: why || (c.role === 'callee' && !c.t0 && !c.pc ? 'reject' : 'end') }).catch(() => {});
   ring(false); clearInterval(tickTimer); if (wake) wake.release().catch(() => {}); wake = null;
   try { c.pc && c.pc.close(); } catch {}

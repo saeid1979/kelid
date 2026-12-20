@@ -12,6 +12,17 @@ const XT4 = (() => {
   const say = (txt, cls) => { ui(); if (!sig) return; sig.hidden = !txt; sig.textContent = txt || ''; sig.className = 'callSig ' + (cls || ''); };
   const ban = (txt) => { ui(); if (!banner) return; banner.hidden = !txt; banner.textContent = txt || ''; };
 
+  async function tuneAudio(pc, lvl) {
+    const br = { good: 0, mid: 24000, bad: 12000 }[lvl];
+    for (const s of pc.getSenders()) {
+      if (!s.track || s.track.kind !== 'audio') continue;
+      try { const p = s.getParameters(); if (!p.encodings || !p.encodings.length) p.encodings = [{}]; p.encodings[0].maxBitrate = br || QUAL().abr; await s.setParameters(p); } catch {}
+    }
+    const jb = { good: 0, mid: 150, bad: 350 }[lvl];
+    for (const r of pc.getReceivers()) { if (r.track && r.track.kind === 'audio' && 'jitterBufferTarget' in r) { try { r.jitterBufferTarget = jb || null; } catch {} } }
+  }
+  const vpause = (on) => { try { if (call) sendSignal(call.peer, { k: 'vpause', id: call.id, on: !!on }).catch(() => {}); } catch {} };
+  function peerVideo(on) { const c = document.getElementById('call'); if (c) c.classList.toggle('novid', !!on); }
   async function limitVideo(pc, mode) {
     for (const s of pc.getSenders()) {
       if (!s.track || s.track.kind !== 'video') continue;
@@ -35,13 +46,13 @@ const XT4 = (() => {
     const lvl = loss > 0.12 || rtt > 0.9 ? 'bad' : loss > 0.04 || rtt > 0.45 ? 'mid' : 'good';
     if (lvl === 'bad') { n.bad++; n.mid++; n.good = 0; } else if (lvl === 'mid') { n.mid++; n.bad = 0; n.good = 0; } else { n.good++; n.bad = 0; n.mid = 0; }
     const shown = n.bad >= 1 ? 'bad' : n.mid >= 2 ? 'mid' : n.good >= 1 ? 'good' : n.lvl;
-    if (shown !== n.lvl || sig === null || sig.hidden) { n.lvl = shown; say(shown === 'good' ? '🟢 اتصال خوب' : shown === 'mid' ? '🟡 اتصال متوسط' : '🔴 اتصال ضعیف', shown); }
+    if (shown !== n.lvl || sig === null || sig.hidden) { n.lvl = shown; tuneAudio(c.pc, shown); say(shown === 'good' ? '🟢 اتصال خوب' : shown === 'mid' ? '🟡 اتصال متوسط' : '🔴 اتصال ضعیف', shown); }
     if (c.video && !c.manualOff) {
       if (n.mid >= 2 && !n.lim) { n.lim = true; limitVideo(c.pc, 'mid'); }
-      if (n.bad >= 2 && !n.auto && videoTrack() && videoTrack().enabled) { n.auto = true; setVideo(false); ban('📶 شبکه ضعیف است؛ ویدیو موقتاً متوقف شد تا صدا قطع نشود'); }
+      if (n.bad >= 2 && !n.auto && videoTrack() && videoTrack().enabled) { n.auto = true; setVideo(false); vpause(true); ban('📶 شبکه ضعیف است؛ ویدیو موقتاً متوقف شد تا صدا قطع نشود'); }
       if (n.good >= 4) {
         if (n.lim) { n.lim = false; limitVideo(c.pc, 'ok'); tuneSenders(c.pc); }
-        if (n.auto) { n.auto = false; setVideo(true); ban(''); toast('شبکه بهتر شد؛ ویدیو دوباره روشن شد'); }
+        if (n.auto) { n.auto = false; setVideo(true); vpause(false); ban(''); toast('شبکه بهتر شد؛ ویدیو دوباره روشن شد'); }
       }
     }
     if (c.reconn && c.pc && c.pc.connectionState === 'connected') c.reconn = 0;
@@ -50,7 +61,7 @@ const XT4 = (() => {
   function audioOnly() {
     if (!call || !call.video) return toast('این گزینه برای تماس تصویری است');
     call.manualOff = !call.manualOff; const n = call.nq; if (n) { n.auto = false; }
-    setVideo(!call.manualOff); ban(call.manualOff ? '🎧 حالت فقط صدا؛ برای برگشت دوباره همین دکمه را بزن' : '');
+    setVideo(!call.manualOff); vpause(call.manualOff); ban(call.manualOff ? '🎧 حالت فقط صدا؛ برای برگشت دوباره همین دکمه را بزن' : '');
     const b = document.getElementById('cAudio'); if (b) b.className = call.manualOff ? 'off' : '';
   }
   function cycleBoost() {
@@ -66,8 +77,27 @@ const XT4 = (() => {
       const b = document.getElementById('cBoost'); if (b) b.className = g > 1 ? 'off' : '';
     } catch { boost.i = 0; toast('تقویت صدا در این دستگاه ممکن نشد'); }
   }
-  function reset() { boost.i = 0; try { boost.src && boost.src.disconnect(); boost.ctx && boost.ctx.close(); } catch {} boost = { i: 0, ctx: null, src: null, gain: null }; say(''); ban(''); const rv = document.getElementById('remoteV'); if (rv) rv.muted = false; ['cAudio', 'cBoost'].forEach((i) => { const b = document.getElementById(i); if (b) b.className = ''; }); }
+  /* قطع کامل: حرف‌های من ضبط می‌شود و بعد از وصل‌شدن (یا پایان تماس) به‌صورت پیام صوتی برای طرف مقابل می‌رود */
+  let out = null;
+  function outStart(c) {
+    if (out || !window.MediaRecorder) return; const t = c.stream && c.stream.getAudioTracks()[0]; if (!t) return;
+    const mt = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm'].find((m) => MediaRecorder.isTypeSupported(m)) || '';
+    try { const st = new MediaStream([t.clone()]); const mr = new MediaRecorder(st, mt ? { mimeType: mt } : {}); out = { mr, st, chunks: [], t0: Date.now(), peer: c.peer, mt: mr.mimeType || mt }; mr.ondataavailable = (e) => e.data && e.data.size && out && out.chunks.push(e.data); mr.start(1000); } catch { out = null; }
+  }
+  function outStop(send) {
+    const o = out; if (!o) return; out = null;
+    o.mr.onstop = () => { o.st.getTracks().forEach((t) => t.stop()); const dur = Math.round((Date.now() - o.t0) / 1000); if (!send || dur < 3 || !o.chunks.length) return;
+      const type = (o.mt || 'audio/webm').split(';')[0]; try { sendFile(new File([new Blob(o.chunks, { type })], 'voice-' + Date.now() + (type.includes('mp4') ? '.m4a' : '.webm'), { type }), { kind: 'voice', dur, key: o.peer }); toast('🎙️ حرف‌هایت هنگام قطع اینترنت ضبط شد و به‌صورت پیام صوتی فرستاده شد'); } catch {} };
+    try { o.mr.stop(); } catch { o.st.getTracks().forEach((t) => t.stop()); }
+  }
+  setInterval(() => {
+    const c = call; if (!c || !c.t0 || !c.pc) { if (out) outStop(false); return; }
+    const down = navigator.onLine === false || (c.pc.connectionState && c.pc.connectionState !== 'connected');
+    if (down) { c.downAt = c.downAt || Date.now(); if (Date.now() - c.downAt > 4000) outStart(c); } else { c.downAt = 0; if (out) outStop(true); }
+  }, 1000);
+  function reset(c0) {
+    if (out) outStop(true); try { peerVideo(false); } catch {} boost.i = 0; try { boost.src && boost.src.disconnect(); boost.ctx && boost.ctx.close(); } catch {} boost = { i: 0, ctx: null, src: null, gain: null }; say(''); ban(''); const rv = document.getElementById('remoteV'); if (rv) rv.muted = false; ['cAudio', 'cBoost'].forEach((i) => { const b = document.getElementById(i); if (b) b.className = ''; }); }
   document.addEventListener('click', (e) => { const t = e.target.closest && e.target.closest('button'); if (!t) return; if (t.id === 'cAudio') audioOnly(); else if (t.id === 'cBoost') cycleBoost(); });
-  return { onStats, reset, _dbg: () => call && call.nq };
+  return { onStats, reset, peerVideo, _dbg: () => call && call.nq };
 })();
 window.XT4 = XT4;
