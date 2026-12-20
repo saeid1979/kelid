@@ -175,7 +175,7 @@ const XT3M = (() => {
     if (!mu || mu.peer !== from) return;
     if (a === 'rej') { toast('رد شد'); musicEnd(false); } else if (a === 'busy') { toast('او مشغول است'); musicEnd(false); }
     else if (a === 'end') { toast('پخش مشترک تمام شد'); const p = pg; musicEnd(false); void p; closePage(); }
-    else if (a === 'acc' || a === 'ready') { if (!mu.joined && a === 'ready') { const arr = await loadChat(from); const m = arr.find((x) => x.id === mu.mid); if (m) musicOpen(m); } }
+    else if (a === 'acc' || a === 'ready') { if (!mu.joined && a === 'ready') { if (window.acceptedAlert) acceptedAlert(titleOf(from), 'موسیقی با هم'); const arr = await loadChat(from); const m = arr.find((x) => x.id === mu.mid); if (m) musicOpen(m); } }
     else if (a === 'st' && mu.apply) mu.apply(b);
   }
 

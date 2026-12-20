@@ -556,11 +556,19 @@ const XT2 = (() => {
     const p = document.getElementById('pnl_tv'); if (p) { const b = p.querySelector('.wtBar'); if (b) b.remove(); const f = p.querySelector('.wtFloat'); if (f) f.remove(); if (!p.hidden) XT.closePanels(); }
     toast('تماشای مشترک تمام شد');
   }
+  function accepted(name, what) {
+    const msg = '✅ ' + name + ' ' + what + ' را پذیرفت';
+    toast(msg);
+    try { navigator.vibrate && navigator.vibrate([120, 80, 120]); } catch {}
+    try { const ac = new (window.AudioContext || window.webkitAudioContext)(); [660, 880].forEach((f, i) => { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = f; g.gain.value = 0.15; o.connect(g); g.connect(ac.destination); o.start(ac.currentTime + i * 0.16); o.stop(ac.currentTime + i * 0.16 + 0.14); }); setTimeout(() => ac.close(), 800); } catch {}
+    if (document.visibilityState !== 'visible') notify('✅ پذیرفته شد', { body: msg, tag: 'accepted' });
+  }
+  window.acceptedAlert = accepted;
   function wtInvite(key) {
     if (isGroup(key) || isBot(key)) return toast('تماشا با هم فقط در گفتگوی دو نفره ممکن است');
     if (wt) return toast('یک تماشای مشترک باز است');
-    wt = { peer: key, joined: false, host: true }; sendCtl(key, { k: 'wt', a: 'inv' }); toast('دعوت فرستاده شد؛ منتظر پیوستن ' + titleOf(key));
-    wtOpen();
+    wt = { peer: key, joined: false, host: true }; sendCtl(key, { k: 'wt', a: 'inv' }); toast('⏳ دعوت فرستاده شد؛ منتظر پذیرفتن ' + titleOf(key) + ' می‌مانم…');
+    setTimeout(() => { if (wt && wt.host && !wt.joined && wt.peer === key) { toast('پاسخی نیامد؛ دعوت لغو شد'); wt = null; } }, 60000);
   }
   function wtOnCtl(d, b) {
     const from = d.from, a = String(b.a || '');
@@ -575,7 +583,7 @@ const XT2 = (() => {
       return;
     }
     if (!wt || wt.peer !== from) return;
-    if (a === 'acc') { wt.joined = true; toast(titleOf(from) + ' پیوست'); if (wt.ch) sendCtl(from, { k: 'wt', a: 'ch', ch: wt.ch }); else tvSend({ act: 'get' }); }
+    if (a === 'acc') { wt.joined = true; accepted(titleOf(from), 'تماشا با هم'); if (wt.host) wtOpen(); if (wt.ch) sendCtl(from, { k: 'wt', a: 'ch', ch: wt.ch }); else tvSend({ act: 'get' }); }
     else if (a === 'rej' || a === 'busy') { toast(a === 'rej' ? 'دعوت رد شد' : titleOf(from) + ' مشغول است'); wtEnd(false); }
     else if (a === 'end') wtEnd(false);
     else if (a === 'ch') { const c = cleanCh(b.ch); if (c && wt.joined) { wt.ch = c; tvSend({ act: 'play', ch: c }); wtFloat('📺 ' + c.name); } }
