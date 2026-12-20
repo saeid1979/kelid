@@ -36,6 +36,10 @@ HELP = (
     "• /follow بارسلونا — وقتی بازی این تیم تمام شد نتیجه را بفرست\n"
     "• /unfollow بارسلونا — قطع دنبال‌کردن\n"
     "• /subs — فهرست اشتراک‌هایم\n"
+    "• /prayer مشهد — اوقات شرعی امروز (یا /prayer daily مشهد برای اذان هر روز)\n"
+    "• /rate — نرخ ارز و ارز دیجیتال؛ /rate 100 EUR USD برای تبدیل\n"
+    "• /split 120 4 — تقسیم هزینه؛ /split 120 علی زهرا مریم برای چند نفر مشخص\n"
+    "• /remind add 08:00 قرص ویتامین — یادآور هر روز؛ /remind list و /remind del 1\n"
     "نام شهر و تیم را می‌توانید فارسی یا انگلیسی بنویسید."
 )
 
@@ -174,11 +178,132 @@ def _split_cmd(text):
     return parts[0].lower().split("@")[0], (parts[1].strip() if len(parts) > 1 else "")
 
 
-def handle_sync(db, user, text):
+# ------------------------------------------------------------------ اوقات شرعی
+PRAYER_NAMES = [("Fajr", "اذان صبح"), ("Sunrise", "طلوع آفتاب"), ("Dhuhr", "اذان ظهر"), ("Sunset", "غروب"), ("Maghrib", "اذان مغرب"), ("Midnight", "نیمه‌شب شرعی")]
+
+
+def prayer_times(loc):
+    d = _get("https://api.aladhan.com/v1/timings?latitude=%s&longitude=%s&method=7" % (loc["lat"], loc["lon"]))
+    t = (d.get("data") or {}).get("timings") or {}
+    return [(fa, str(t[k]).split(" ")[0]) for k, fa in PRAYER_NAMES if k in t]
+
+
+def fmt_prayer(loc, rows):
+    return "🕌 اوقات شرعی %s (روش مؤسسه ژئوفیزیک تهران)\n" % loc["name"] + "\n".join("• %s: %s" % (n, v) for n, v in rows) + "\nساعت‌ها به وقت محلی شهر است."
+
+
+# ------------------------------------------------------------------ ارز
+FIAT = [("EUR", "یورو"), ("GBP", "پوند"), ("TRY", "لیر ترکیه"), ("AED", "درهم امارات"), ("CAD", "دلار کانادا"), ("IRR", "ریال (نرخ رسمی)")]
+
+
+def rates_text():
+    d = _get("https://open.er-api.com/v6/latest/USD")
+    r = d.get("rates") or {}
+    lines = ["💱 نرخ‌ها (۱ دلار آمریکا)"]
+    for c, fa in FIAT:
+        if c in r:
+            lines.append("• %s: %s" % (fa, ("%.0f" % r[c]) if r[c] > 1000 else ("%.3f" % r[c])))
+    try:
+        cg = _get("https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,tether&vs_currencies=usd")
+        lines.append("₿ بیت‌کوین: %s$ · اتریوم: %s$" % (format(round(cg["bitcoin"]["usd"]), ","), format(round(cg["ethereum"]["usd"]), ",")))
+    except Exception:
+        pass
+    lines.append("ℹ️ نرخ بازار آزاد ایران (دلار و طلا) در این منبع‌ها نیست.")
+    return "\n".join(lines)
+
+
+def convert_text(amount, a, b):
+    d = _get("https://open.er-api.com/v6/latest/" + a)
+    r = d.get("rates") or {}
+    if b not in r:
+        return "ارز «%s» را نمی‌شناسم. مثل USD یا EUR بنویسید." % b
+    return "💱 %s %s = %s %s" % (format(amount, ",.2f").rstrip("0").rstrip("."), a, format(amount * r[b], ",.2f").rstrip("0").rstrip("."), b)
+
+
+# ------------------------------------------------------------------ تقسیم هزینه
+def split_text(arg):
+    toks = arg.replace("،", " ").split()
+    if not toks:
+        return "مثال: /split 120 4  یا  /split 120 علی زهرا مریم"
+    try:
+        total = float(toks[0].replace(",", "").translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹", "0123456789")))
+    except ValueError:
+        return "مبلغ را عدد بنویسید؛ مثل: /split 120 4"
+    rest = toks[1:]
+    if len(rest) == 1 and rest[0].isdigit():
+        n = int(rest[0])
+        names = ["نفر %d" % (i + 1) for i in range(n)]
+    else:
+        names = rest
+        n = len(names)
+    if n < 2 or n > 50 or total <= 0:
+        return "تعداد نفرات (۲ تا ۵۰) و مبلغ مثبت لازم است."
+    each = total / n
+    f = lambda v: format(v, ",.2f").rstrip("0").rstrip(".")
+    return "🧾 جمع %s ÷ %d نفر = هر نفر %s" % (f(total), n, f(each)) + ("\n" + "\n".join("• %s: %s" % (x, f(each)) for x in names) if rest and not rest[0].isdigit() else "")
+
+
+# ------------------------------------------------------------------ یادآور روزانه
+def remind_cmd(db, user, arg, tz):
+    parts = arg.split(None, 2)
+    sub = parts[0].lower() if parts else "list"
+    rows = db.execute("SELECT arg,extra FROM bot_sub WHERE user=? AND kind='rem' ORDER BY rowid", (user,)).fetchall()
+    if sub in ("list", "فهرست"):
+        return "⏰ یادآورهای روزانه:\n" + "\n".join("%d) %s — %s" % (i + 1, a.split("|", 1)[0], a.split("|", 1)[1]) for i, (a, x) in enumerate(rows)) if rows else "یادآوری ندارید. مثال: /remind add 08:00 قرص ویتامین"
+    if sub in ("del", "حذف") and len(parts) > 1 and parts[1].isdigit() and 1 <= int(parts[1]) <= len(rows):
+        db.execute("DELETE FROM bot_sub WHERE user=? AND kind='rem' AND arg=?", (user, rows[int(parts[1]) - 1][0]))
+        db.commit()
+        return "یادآور حذف شد."
+    if sub in ("add", "افزودن") and len(parts) > 2:
+        m = re.match(r"^(\d{1,2}):(\d{2})$", parts[1])
+        if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59:
+            return "ساعت را مثل 08:00 بنویسید."
+        if len(rows) >= 10:
+            return "حداکثر ۱۰ یادآور."
+        text = parts[2].strip()[:80].replace("|", " ")
+        key = "%02d:%02d|%s" % (int(m.group(1)), int(m.group(2)), text)
+        try:
+            ZoneInfo(tz)
+        except Exception:
+            tz = "UTC"
+        db.execute("INSERT OR REPLACE INTO bot_sub(user,kind,arg,extra,last) VALUES(?,?,?,?,'')", (user, "rem", key, tz))
+        db.commit()
+        return "✅ هر روز ساعت %02d:%02d یادآوری می‌کنم: %s" % (int(m.group(1)), int(m.group(2)), text)
+    return "مثال: /remind add 08:00 قرص ویتامین — یا /remind list — یا /remind del 1"
+
+
+def handle_sync(db, user, text, tz="UTC"):
     """دستور کاربر را اجرا می‌کند (blocking؛ با to_thread صدا بزنید)."""
     cmd, arg = _split_cmd(text)
     if cmd in ("", "start", "help", "کمک"):
         return HELP
+    if cmd in ("prayer", "azan", "اذان", "نماز"):
+        m = re.match(r"^daily\s+(.+)$", arg, re.I)
+        if arg.lower() in ("stop", "off"):
+            db.execute("DELETE FROM bot_sub WHERE user=? AND kind='pr'", (user,))
+            db.commit()
+            return "اذان روزانه قطع شد."
+        city = m.group(1).strip() if m else arg
+        if not city:
+            return "نام شهر را بنویسید؛ مثلاً: /prayer مشهد"
+        loc = geocode(city)
+        if not loc:
+            return "شهری با این نام پیدا نشد."
+        if m:
+            db.execute("DELETE FROM bot_sub WHERE user=? AND kind='pr'", (user,))
+            db.execute("INSERT INTO bot_sub(user,kind,arg,extra) VALUES(?,?,?,?)", (user, "pr", "06:00", json.dumps(loc)))
+            db.commit()
+            return "✅ هر روز ساعت ۶ صبح (به وقت %s) اوقات شرعی را می‌فرستم." % loc["name"]
+        return fmt_prayer(loc, prayer_times(loc))
+    if cmd in ("rate", "arz", "ارز", "نرخ"):
+        m = re.match(r"^([\d.,]+)\s+([A-Za-z]{3})\s+([A-Za-z]{3})$", arg.translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹", "0123456789")).strip())
+        if m:
+            return convert_text(float(m.group(1).replace(",", "")), m.group(2).upper(), m.group(3).upper())
+        return rates_text()
+    if cmd in ("split", "تقسیم"):
+        return split_text(arg)
+    if cmd in ("remind", "یادآور"):
+        return remind_cmd(db, user, arg, tz)
     if cmd in ("weather", "hava", "هوا"):
         m = re.match(r"^daily\s+(\d{1,2}):(\d{2})\s+(.+)$", arg, re.I)
         if arg.lower() in ("stop", "off"):
@@ -219,7 +344,7 @@ def handle_sync(db, user, text):
             return "اشتراکی ندارید."
         out = []
         for k, a, x in rows:
-            out.append("🌤️ هوای روزانه %s — %s" % (a, (json.loads(x) or {}).get("name", "")) if k == "wx" else "⚽ نتیجهٔ %s" % x)
+            out.append("🌤️ هوای روزانه %s — %s" % (a, (json.loads(x) or {}).get("name", "")) if k == "wx" else "🕌 اذان روزانه — %s" % (json.loads(x) or {}).get("name", "") if k == "pr" else "⏰ %s — %s" % tuple(a.split("|", 1)) if k == "rem" else "⚽ نتیجهٔ %s" % x)
         return "\n".join(out)
     return "این دستور را نمی‌شناسم. /help را بزنید."
 
@@ -248,6 +373,33 @@ async def scheduler(db, deliver):
                         await deliver(user, "☀️ گزارش صبح\n" + txt)
                     except Exception as e:
                         print(f"[bot] weather error {type(e).__name__}: {e}", flush=True)
+            for user, key, tz, last in db.execute("SELECT user,arg,extra,last FROM bot_sub WHERE kind='rem'").fetchall():
+                try:
+                    local = now.astimezone(ZoneInfo(tz or "UTC"))
+                except Exception:
+                    local = now
+                hhmm, text = key.split("|", 1)
+                day = local.strftime("%Y-%m-%d")
+                mins = local.hour * 60 + local.minute - (int(hhmm[:2]) * 60 + int(hhmm[3:]))
+                if 0 <= mins < 120 and last != day:
+                    db.execute("UPDATE bot_sub SET last=? WHERE user=? AND kind='rem' AND arg=?", (day, user, key))
+                    db.commit()
+                    await deliver(user, "⏰ یادآوری: " + text)
+            for user, hhmm, extra, last in db.execute("SELECT user,arg,extra,last FROM bot_sub WHERE kind='pr'").fetchall():
+                loc = json.loads(extra)
+                try:
+                    local = now.astimezone(ZoneInfo(loc.get("tz") or "UTC"))
+                except Exception:
+                    local = now
+                day = local.strftime("%Y-%m-%d")
+                mins = local.hour * 60 + local.minute - (int(hhmm[:2]) * 60 + int(hhmm[3:]))
+                if 0 <= mins < 120 and last != day:
+                    db.execute("UPDATE bot_sub SET last=? WHERE user=? AND kind='pr'", (day, user))
+                    db.commit()
+                    try:
+                        await deliver(user, await asyncio.to_thread(lambda: fmt_prayer(loc, prayer_times(loc))))
+                    except Exception as e:
+                        print(f"[bot] prayer error {type(e).__name__}: {e}", flush=True)
             if tick % 5 == 0:
                 subs = db.execute("SELECT user,arg,extra FROM bot_sub WHERE kind='team'").fetchall()
                 if subs:

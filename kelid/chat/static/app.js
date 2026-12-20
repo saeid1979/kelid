@@ -342,7 +342,7 @@ async function sendFile(file, opts = {}) {
   let kind = opts.kind;
   if (!kind) { const g = mediaKind(name, mime); kind = g.kind; if (g.kind !== 'file') { mime = g.mime; if (!file.type) blob = new Blob([file], { type: mime }); } }
   if (kind === 'image' && mime !== 'image/gif' && mime !== 'image/svg+xml') { try { blob = await shrinkImage(file); mime = 'image/jpeg'; name = name.replace(/\.[^.]+$/, '') + '.jpg'; } catch { if (!opts.kind) kind = 'file'; } }
-  if (blob.size > 20 * 1048576) return toast('حداکثر حجم فایل ۲۰ مگابایت است');
+  if (blob.size > 40 * 1048576) return toast("حداکثر حجم فایل ۴۰ مگابایت است");
   const to = recipients(key); if (!to.length) return;
   toast('در حال ارسال…');
   try {
@@ -384,7 +384,7 @@ async function onControl(d, b) {
     const key = b.g ? 'g:' + b.g : d.from, c = findC(key);
     if (b.g && !(c && c.members.includes(d.from))) return;
     await setRx(key, String(b.id || ''), d.from, String(b.e || '').slice(0, 8));
-  } else if (b.k === 'edit' || b.k === 'vote' || b.k === 'pin' || b.k === 'ttl' || b.k === 'wt') { await XT2.onCtl(d, b);
+  } else if (b.k === 'edit' || b.k === 'vote' || b.k === 'pin' || b.k === 'ttl' || b.k === 'wt' || b.k === 'wb') { await XT2.onCtl(d, b);
   } else if (b.k === 'gmv' || b.k === 'loc') { await XT.onCtl(d, b);
   } else if (b.k === 'gleave') {
     const gk = 'g:' + String(b.gid || ''), c = findC(gk);
@@ -577,7 +577,7 @@ $('#btnTest').onclick = async () => {
 
 /* ---------- WebSocket ---------- */
 function setConn(ok) { const e = document.querySelector('.me small'); if (e) e.textContent = '🔒 رمزنگاری سرتاسری · ' + (ok ? '🟢 متصل' : '🔴 قطع'); }
-function wsSend(o) { if (S.ws && S.ws.readyState === 1) { S.ws.send(JSON.stringify(o)); return true; } if (o.type === 'msg') S.outbox.push(o); return false; }
+function wsSend(o) { if (S.ws && S.ws.readyState === 1) { S.ws.send(JSON.stringify(o)); return true; } if (o.type === 'msg') { S.outbox.push(o); kvSet('outbox', S.outbox.slice(-200)).catch(() => {}); } return false; }
 function connect() {
   if (!S.token) return;
   const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
@@ -588,7 +588,7 @@ function connect() {
 }
 async function onWs(d) {
   switch (d.type) {
-    case 'ready': setConn(true); S.wsTry = 0; { const q = S.outbox.splice(0); q.forEach((o) => wsSend(o)); } if (S.cur) updStat(); wsSend({ type: 'prefs', hide: S.hide }); refreshPresence(); break;
+    case 'ready': setConn(true); S.wsTry = 0; { const q = S.outbox.splice(0); kvSet('outbox', []).catch(() => {}); q.forEach((o) => wsSend(o)); } if (S.cur) updStat(); wsSend({ type: 'prefs', hide: S.hide }); refreshPresence(); break;
     case 'auth_failed': logout(true); break;
     case 'sent': setStatus(d.id, 1); break;
     case 'delivered': setStatus(d.id, 2); break;
@@ -815,11 +815,24 @@ async function openContactProfile(key) {
 }
 function closeProf() { $('#cprof').hidden = true; cpKey = null; }
 setInterval(() => { updStat(); renderProf(); }, 30000);
+const fmtUp = (s) => { const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60); return (d ? d + ' روز ' : '') + (h ? h + ' ساعت ' : '') + m + ' دقیقه'; };
+async function serverStatus() {
+  let j; try { j = await api('/api/status'); } catch (e) { return toast(e.message || 'خطا'); }
+  const L = [
+    '⏱️ روشن‌بودن سرور: ' + fmtUp(j.uptime), '👥 کاربران: ' + j.users + ' — آنلاین الان: ' + j.online + (j.online_names.length ? ' (' + j.online_names.join('، ') + ')' : ''),
+    '✉️ پیام‌های ردوبدل‌شده (از آخرین روشن‌شدن): ' + j.msgs, '📬 پیام‌های تحویل‌نشده در صف: ' + j.pending, '🔔 اشتراک اعلان‌ها: ' + j.push_subs,
+    '📎 فایل‌های ذخیره‌شده: ' + j.blobs + ' (' + j.blobs_mb + ' مگابایت، نگهداری ' + j.blob_days + ' روز؛ سقف هر فایل ' + j.blob_limit_mb + ' مگابایت)',
+    '🗄️ پایگاه داده: ' + (j.db_mb == null ? '؟' : j.db_mb + ' مگابایت'), '💾 فضای خالی: ' + (j.disk_free_mb == null ? '؟' : Math.round(j.disk_free_mb / 1024 * 10) / 10 + ' از ' + Math.round(j.disk_total_mb / 1024 * 10) / 10 + ' گیگابایت'),
+    '🧠 حافظهٔ سرور: ' + (j.rss_mb == null ? '؟' : j.rss_mb + ' مگابایت') + ' — Python ' + j.py,
+    '🤖 هوش مصنوعی: ' + (j.ai.configured ? 'کلید دارد' + (j.ai.model ? ' (مدل ' + j.ai.model + ')' : '') : 'کلید تنظیم نشده'), '📞 سرور TURN: ' + (j.turn ? 'تنظیم شده' : 'ندارد (فقط STUN)'),
+  ];
+  await ask('📊 وضعیت سرور', { msg: L.join('\n'), ok: 'تازه‌سازی' }).then((r) => { if (r) serverStatus(); });
+}
 function settingsMenu(cat) {
   if (typeof cat !== 'string') cat = '';
-  const th = curTheme(), nextTheme = { auto: 'dark', dark: 'light', light: 'auto' }[th];
+  const th = curTheme(), nextTheme = { auto: 'dark', dark: 'amoled', amoled: 'light', light: 'auto' }[th] || 'auto';
   const items = [
-    { label: 'پوسته: ' + { auto: 'خودکار (طبق گوشی)', dark: 'شب', light: 'روز' }[th] + ' — تغییر به ' + { auto: 'خودکار', dark: 'شب', light: 'روز' }[nextTheme], fn: () => applyTheme(nextTheme) },
+    { label: 'پوسته: ' + THEME_NAMES[th] + ' — تغییر به ' + THEME_NAMES[nextTheme], fn: () => applyTheme(nextTheme) },
     { label: 'پروفایل من (عکس و نام نمایشی)', fn: openProfile },
     { label: 'کیفیت تماس: ' + QUAL().label + ' — تغییر', fn: () => { const n = { hd: 'max', max: 'eco', eco: 'hd' }[qLevel()]; try { localStorage.setItem('q', n); } catch {} toast('کیفیت تماس بعدی: ' + QP[n].label); } },
     { label: 'حذف نویز هوشمند صدا (هوش مصنوعی): ' + (dnOn() ? 'روشن' : 'خاموش'), fn: () => { try { localStorage.setItem('dn', dnOn() ? '0' : '1'); } catch {} toast('حذف نویز ' + (dnOn() ? 'روشن شد' : 'خاموش شد') + '؛ از تماس بعدی'); } },
@@ -835,7 +848,9 @@ function settingsMenu(cat) {
     { label: '🎵 ملودی زنگ: ' + melody().name, fn: () => openSheet('ملودی زنگ تماس', MELODIES.map((m) => ({ label: (m.id === melody().id ? '✓ ' : '🎵 ') + m.name, fn: () => { try { localStorage.setItem('rt', m.id); } catch {} ring(true); setTimeout(() => ring(false), m.n[m.n.length - 1][1] * 1000 + 800); toast('ملودی: ' + m.name); } }))) },
     { label: '📞 بلندی بوق انتظار (تماس‌گیرنده): ' + Math.round(backVol() * 100) + '٪', fn: () => openSheet('بلندی بوق انتظار', [0, 0.1, 0.25, 0.5, 0.75, 1].map((v) => ({ label: (Math.abs(backVol() - v) < 0.01 ? '✓ ' : '📞 ') + (v ? Math.round(v * 100) + '٪' : 'بی‌صدا'), fn: () => { try { localStorage.setItem('bv', String(v)); } catch {} ring(true, 'back'); setTimeout(() => ring(false), 1500); } }))) },
   ];
-  const sets = { look: [0, 1, 8, 10], call: [2, 3, 13, 11, 14], backup: [4, 5, 6, 7], priv: [12, 9] }, titles = { look: '🎨 ظاهر و پروفایل', call: '📞 تماس', backup: '☁️ پشتیبان‌گیری', priv: '🔒 حریم خصوصی', app: '🔄 برنامه' };
+  const iAcc = items.push({ label: '🎨 رنگ برنامه: ' + ACCENTS[curAccent()][0], fn: () => openSheet('رنگ برنامه', Object.entries(ACCENTS).map(([id, v]) => ({ label: (id === curAccent() ? '✓ ' : '🎨 ') + v[0], fn: () => applyAccent(id) }))) }) - 1;
+  const iSt = S.admin ? items.push({ label: '📊 وضعیت سرور', fn: serverStatus }) - 1 : -1;
+  const sets = { look: [0, iAcc, 1, 8, 10, ...(iSt >= 0 ? [iSt] : [])], call: [2, 3, 13, 11, 14], backup: [4, 5, 6, 7], priv: [12, 9] }, titles = { look: '🎨 ظاهر و پروفایل', call: '📞 تماس', backup: '☁️ پشتیبان‌گیری', priv: '🔒 حریم خصوصی', app: '🔄 برنامه' };
   const upd = window.AndroidApp && AndroidApp.checkUpdate ? [{ label: '🔄 بررسی نسخه جدید برنامه', fn: () => AndroidApp.checkUpdate() }] : [];
   if (cat) return openSheet(titles[cat].replace(/^\S+\s/, ''), cat === 'app' ? upd : sets[cat].map((i) => items[i]));
   openSheet('تنظیمات', Object.keys(titles).filter((k) => k !== 'app' || upd.length).map((k) => ({ label: titles[k], fn: () => settingsMenu(k) })));
@@ -1323,9 +1338,11 @@ $('#authForm').onsubmit = async (e) => {
 };
 async function startApp() {
   await ensureKeys(); S.contacts = (await kvGet('contacts')) || []; S.calls = (await kvGet('calls')) || []; S.hide = !!(await kvGet('hidePres'));
+  try { const q = await kvGet('outbox'); if (Array.isArray(q) && q.length) S.outbox.push(...q.filter((o) => o && o.type === 'msg')); } catch {}
   $('#auth').hidden = true; $('#app').hidden = false; $('#meName').textContent = S.me; loadProf(S.me, true); paintAv($('#meAv'), S.me); renderContacts(); connect(); XT.ensureBot(); XT2.init();
   if (window.AndroidApp) try { AndroidApp.setSession(S.token, S.me); } catch {}
   setupPush();
+  api('/api/me').then((r) => { S.admin = !!(r && r.admin); }).catch(() => {});
 }
 async function logout(expired) {
   if (window.AndroidApp) try { AndroidApp.clearSession(); } catch {}
@@ -1391,12 +1408,28 @@ let toastT; function toast(t) { const e = $('#toast'); e.textContent = t; e.hidd
 /* ---------- پوسته (شب / روز / خودکار) ---------- */
 function applyTheme(t) {
   const root = document.documentElement;
-  if (t === 'dark' || t === 'light') { root.dataset.theme = t; try { localStorage.setItem('theme', t); } catch {} }
+  if (t === 'dark' || t === 'light' || t === 'amoled') { root.dataset.theme = t; try { localStorage.setItem('theme', t); } catch {} }
   else { delete root.dataset.theme; try { localStorage.removeItem('theme'); } catch {} }
-  const bg = getComputedStyle(root).getPropertyValue('--bg').trim(), light = t === 'light' || (t !== 'dark' && matchMedia('(prefers-color-scheme: light)').matches);
+  const bg = getComputedStyle(root).getPropertyValue('--bg').trim(), light = t === 'light' || (t !== 'dark' && t !== 'amoled' && matchMedia('(prefers-color-scheme: light)').matches);
   const mt = document.querySelector('meta[name=theme-color]'); if (mt) mt.content = bg;
   if (window.AndroidApp && AndroidApp.setBars) try { AndroidApp.setBars(bg, !light); } catch {}
 }
+const ACCENTS = {
+  teal: ['فیروزه‌ای', null],
+  blue: ['آبی', { '--acc': '#4da3ff', '--acc-ink': '#04182c', '--me': '#1f6fd1', '--me2': '#1a5cb0', '--tick': '#a9d0ff', '--me-txt': '#ffffff' }],
+  purple: ['بنفش', { '--acc': '#a98bff', '--acc-ink': '#1a0f3a', '--me': '#6b49d6', '--me2': '#5a3bb8', '--tick': '#d6c9ff', '--me-txt': '#ffffff' }],
+  pink: ['صورتی', { '--acc': '#ff7eb6', '--acc-ink': '#3a0a1f', '--me': '#c2306f', '--me2': '#a8285f', '--tick': '#ffc4dd', '--me-txt': '#ffffff' }],
+  orange: ['نارنجی', { '--acc': '#ffa04d', '--acc-ink': '#2e1700', '--me': '#c2641a', '--me2': '#a85414', '--tick': '#ffd2a3', '--me-txt': '#ffffff' }],
+  green: ['سبز', { '--acc': '#5fd47a', '--acc-ink': '#06230f', '--me': '#2a8a43', '--me2': '#237539', '--tick': '#b4efc3', '--me-txt': '#ffffff' }],
+};
+const curAccent = () => { try { const v = localStorage.getItem('acc'); return ACCENTS[v] ? v : 'teal'; } catch { return 'teal'; } };
+function applyAccent(id) {
+  const root = document.documentElement, all = Object.values(ACCENTS).filter((x) => x[1]).flatMap((x) => Object.keys(x[1]));
+  [...new Set(all)].forEach((k) => root.style.removeProperty(k));
+  const def = (ACCENTS[id] || ACCENTS.teal)[1]; if (def) Object.entries(def).forEach(([k, v]) => root.style.setProperty(k, v));
+  try { if (id === 'teal') localStorage.removeItem('acc'); else localStorage.setItem('acc', id); } catch {}
+}
+const THEME_NAMES = { auto: 'خودکار (طبق گوشی)', dark: 'شب', amoled: 'شب مطلق (AMOLED)', light: 'روز' };
 const curTheme = () => { try { return localStorage.getItem('theme') || 'auto'; } catch { return 'auto'; } };
 try { matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if (curTheme() === 'auto') applyTheme('auto'); }); } catch {}
 
@@ -1458,7 +1491,7 @@ $('#aiForm').onsubmit = (e) => { e.preventDefault(); aiAsk(); };
 $('#aiIn').addEventListener('input', (e) => { e.target.style.height = 'auto'; e.target.style.height = Math.min(140, e.target.scrollHeight) + 'px'; });
 $('#aiIn').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !/Android|iPhone|iPad/i.test(navigator.userAgent)) { e.preventDefault(); aiAsk(); } });
 
-applyTheme(curTheme());
+applyTheme(curTheme()); applyAccent(curAccent());
 (async () => {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
   if (!window.crypto || !crypto.subtle) { $('#authErr').textContent = 'این برنامه فقط روی HTTPS کار می‌کند'; return; }

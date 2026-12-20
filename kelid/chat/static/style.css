@@ -9,7 +9,7 @@
   --warn:#f2b84b;--red:#f0616d;--tick:#7ee0d4;--wall:#ffffff09;--shadow:0 12px 40px #0009;
   --r:16px;--ease:cubic-bezier(.2,.8,.2,1);color-scheme:dark
 }
-@media (prefers-color-scheme:light){:root:not([data-theme=dark]){
+@media (prefers-color-scheme:light){:root:not([data-theme=dark]):not([data-theme=amoled]){
   --bg:#eef2f5;--panel:#ffffff;--raise:#f3f6f8;--line:#dfe6ec;--txt:#12202b;--dim:#5d6f7f;
   --acc:#0c9a8a;--acc-ink:#ffffff;--me:#0e8c80;--me2:#0b7a70;--me-txt:#fff;--peer:#ffffff;
   --warn:#b7791f;--red:#d6404c;--tick:#b6f2ea;--wall:#0b1f2d0d;--shadow:0 12px 36px #1b2f4033;color-scheme:light}}
@@ -368,3 +368,29 @@ html[dir=ltr] #btnBack .i, html[dir=ltr] #aiBack .i{transform:scaleX(-1)}
 .wtFloat{position:absolute;inset-inline:0;bottom:90px;display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;z-index:5}
 .wtB{background:#000b;color:#fff;padding:6px 14px;border-radius:16px;font-size:15px;max-width:80%;animation:wtup 5s ease-out forwards}
 @keyframes wtup{0%{opacity:0;transform:translateY(14px)}8%{opacity:1;transform:none}85%{opacity:1}100%{opacity:0;transform:translateY(-30px)}}
+
+/* ---- پوسته‌ی شب مطلق (AMOLED) ---- */
+:root[data-theme=amoled]{--bg:#000;--panel:#07090c;--raise:#0e1216;--line:#1a2128;--peer:#0e1216;--wall:#ffffff06;color-scheme:dark}
+/* ---- شطرنج، اتللو، حافظه ---- */
+.chs{display:grid;grid-template-columns:repeat(8,1fr);width:min(280px,100%);direction:ltr;margin:6px auto;border-radius:8px;overflow:hidden;border:1px solid var(--line)}
+.chs .sq{aspect-ratio:1;border:0;padding:0;font-size:22px;line-height:1;display:grid;place-items:center;cursor:pointer;color:#111;position:relative}
+.chs .sq.l{background:#e9d8b4}.chs .sq.d{background:#b58863}
+.chs .sq.pw{color:#fff;text-shadow:0 0 2px #000,0 0 2px #000,0 1px 1px #000}.chs .sq.pb{color:#111;text-shadow:0 0 1px #fff8}
+.chs .sq.sel{outline:3px solid var(--acc);outline-offset:-3px}.chs .sq.lm{box-shadow:inset 0 0 0 100px #ffe06655}
+.chs .sq.tg::after{content:"";position:absolute;width:30%;height:30%;border-radius:50%;background:#1e88e5aa}
+.chs .sq:disabled{opacity:1}
+.rev{display:grid;grid-template-columns:repeat(8,1fr);width:min(280px,100%);direction:ltr;margin:6px auto;background:#1b6b3a;border-radius:8px;overflow:hidden;gap:1px}
+.rev .sq{aspect-ratio:1;border:0;background:#238a4b;padding:0;font-size:24px;line-height:1;display:grid;place-items:center;color:transparent;position:relative}
+.rev .sq.mine{color:#111}.rev .sq.theirs{color:#fff}.rev .sq.tg::after{content:"";width:28%;height:28%;border-radius:50%;background:#ffffff66;position:absolute}
+.rev .sq:disabled{opacity:1}
+.mem{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;width:min(260px,100%);margin:6px auto;direction:ltr}
+.mem .cd{aspect-ratio:1;border-radius:10px;border:1px solid var(--line);background:var(--raise);font-size:26px;display:grid;place-items:center;padding:0;color:var(--txt)}
+.mem .cd.op{background:var(--panel)}.mem .cd.mine{border-color:var(--acc)}.mem .cd.theirs{border-color:var(--warn)}.mem .cd:disabled{opacity:1}
+/* ---- تخته‌ی سفید ---- */
+.wbBox{position:fixed;inset:0;z-index:74;background:var(--bg);display:flex;flex-direction:column;align-items:center}
+.wbH{width:100%;display:flex;justify-content:space-between;align-items:center;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;background:var(--panel);border-bottom:1px solid var(--line)}
+.wbH button{background:none;border:0;color:var(--txt);font-size:20px;padding:4px 10px}
+.wbBox canvas{width:min(100vw,calc(100dvh - 150px));height:min(100vw,calc(100dvh - 150px));background:#fff;margin:auto 0;touch-action:none;cursor:crosshair}
+.wbT{display:flex;gap:8px;align-items:center;justify-content:center;padding:10px 12px calc(10px + env(safe-area-inset-bottom));flex-wrap:wrap;width:100%;background:var(--panel);border-top:1px solid var(--line)}
+.wbC{width:30px;height:30px;border-radius:50%;border:2px solid var(--line);padding:0}.wbC.on{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
+.wbB{background:var(--raise);border:1px solid var(--line);border-radius:10px;font-size:18px;padding:5px 10px;color:var(--txt)}

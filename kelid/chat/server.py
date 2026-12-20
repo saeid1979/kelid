@@ -17,6 +17,7 @@ import re
 import secrets
 import sqlite3
 import struct
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -37,7 +38,7 @@ INVITE_IS_RANDOM = not os.environ.get("INVITE_CODE")
 SESSION_DAYS = 90
 MAX_PAYLOAD = 20000  # chars of base64 ciphertext per message/signal
 MAX_BODY = 200_000
-MAX_BLOB = 24 * 1024 * 1024  # encrypted attachment (photo/voice/file), bytes
+MAX_BLOB = 48 * 1024 * 1024  # encrypted attachment (photo/voice/file), bytes
 BLOB_DAYS = 14
 USERNAME_RE = re.compile(r"^[a-z0-9_]{3,20}$")
 GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -66,6 +67,7 @@ VAPID_SUB = os.environ.get("VAPID_SUB", "mailto:admin@casadekebab.com")
 VAPID_PRIV = 0
 VAPID_PUBB = b""
 VAPID_PUB = ""
+STATS = {"start": time.time(), "msgs": 0, "signals": 0, "blobs_in": 0}
 CALL_TTL = 45  # seconds an unanswered offer is held for an offline callee
 
 db = None
@@ -281,9 +283,65 @@ async def h_login(req):
     return jresp({"token": new_session(username), "username": username})
 
 
+def admin_user():
+    """مدیر سرور: متغیر ADMIN_USER، وگرنه اولین کاربر ثبت‌نام‌شده."""
+    a = os.environ.get("ADMIN_USER", "").strip().lower()
+    if a:
+        return a
+    row = db.execute("SELECT username FROM users ORDER BY created ASC, rowid ASC LIMIT 1").fetchone()
+    return row[0] if row else ""
+
+
 async def h_me(req):
     u = user_from_token(req.bearer())
-    return jresp({"username": u}) if u else err("unauthorized", 401)
+    return jresp({"username": u, "admin": u == admin_user()}) if u else err("unauthorized", 401)
+
+
+def _rss_mb():
+    try:
+        with open("/proc/self/status") as f:
+            for ln in f:
+                if ln.startswith("VmRSS:"):
+                    return round(int(ln.split()[1]) / 1024)
+    except Exception:
+        pass
+    try:
+        import resource
+        return round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024)
+    except Exception:
+        return None
+
+
+async def h_status(req):
+    u = user_from_token(req.bearer())
+    if not u:
+        return err("unauthorized", 401)
+    if u != admin_user():
+        return err("فقط مدیر سرور", 403)
+    import shutil
+    now = time.time()
+    q1 = lambda sql, *a: db.execute(sql, a).fetchone()[0]
+    try:
+        disk = shutil.disk_usage(str(Path(DB_PATH).parent))
+        disk_free, disk_total = round(disk.free / 1e6), round(disk.total / 1e6)
+    except Exception:
+        disk_free = disk_total = None
+    try:
+        db_mb = round(sum(p.stat().st_size for p in Path(DB_PATH).parent.glob(Path(DB_PATH).name + "*")) / 1e6, 1)
+    except Exception:
+        db_mb = None
+    online = sorted(n for n, ws in conns.items() if ws)
+    return jresp({
+        "uptime": int(now - STATS["start"]), "py": sys.version.split()[0], "rss_mb": _rss_mb(),
+        "users": q1("SELECT COUNT(*) FROM users"), "online": len(online), "online_names": online[:30],
+        "sessions": q1("SELECT COUNT(*) FROM sessions WHERE created>?", now - SESSION_DAYS * 86400),
+        "pending": q1("SELECT COUNT(*) FROM pending"), "push_subs": q1("SELECT COUNT(*) FROM push"),
+        "blobs": q1("SELECT COUNT(*) FROM blobs"), "blobs_mb": round((q1("SELECT COALESCE(SUM(size),0) FROM blobs")) / 1e6, 1),
+        "db_mb": db_mb, "disk_free_mb": disk_free, "disk_total_mb": disk_total,
+        "msgs": STATS["msgs"], "blob_limit_mb": MAX_BLOB // 1048576,
+        "ai": {"configured": bool(AI_KEY), "model": _ai_good[0] or (AI_MODELS[0] if AI_MODELS else ""), "url": bool(AI_URL)},
+        "turn": bool(TURN_USER), "blob_days": BLOB_DAYS,
+    })
 
 
 async def h_user(req):
@@ -421,8 +479,9 @@ async def h_bot(req):
         return err("دستورها زیاد است؛ چند دقیقه صبر کنید", 429)
     q.append(now)
     text = str(req.json().get("text") or "")[:300]
+    tz = str(req.json().get("tz") or "UTC")[:40]
     try:
-        reply = await asyncio.to_thread(bots.handle_sync, db, u, text)
+        reply = await asyncio.to_thread(bots.handle_sync, db, u, text, tz)
     except Exception as e:
         print(f"[chat] bot error {type(e).__name__}: {e}", flush=True)
         reply = "الان نتوانستم به سرویس بیرونی وصل شوم؛ کمی بعد دوباره امتحان کنید."
@@ -726,6 +785,7 @@ ROUTES = {
     ("GET", "/api/ai/status"): h_ai_status,
     ("POST", "/api/ai/transcribe"): h_transcribe,
     ("POST", "/api/bot"): h_bot,
+    ("GET", "/api/status"): h_status,
     ("POST", "/api/preview"): h_preview,
     ("GET", "/api/ice"): h_ice,
     ("GET", "/api/push/key"): h_push_key,
@@ -915,6 +975,7 @@ async def ws_session(reader, writer, req):
                 mid = str(d.get("id", ""))[:64]
                 if not mid:
                     continue
+                STATS["msgs"] += 1
                 ctl = bool(d.get("ctl"))  # control messages (read receipts, deletes, group info) never ring or push
                 extra = {"ctl": True} if ctl else {}
                 db.execute("INSERT OR IGNORE INTO pending VALUES(?,?,?,?,?)",

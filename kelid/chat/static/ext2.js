@@ -129,6 +129,7 @@ const XT2 = (() => {
       idx = [...new Set(idx)]; if (!m.pl.mu) idx = idx.slice(0, 1);
       m.pl.v = m.pl.v || {}; if (idx.length) m.pl.v[d.from] = idx; else delete m.pl.v[d.from]; await refresh(key, m);
     } else if (b.k === 'wt') { wtOnCtl(d, b);
+    } else if (b.k === 'wb') { wbOnCtl(d, b);
     } else if (b.k === 'pin') {
       if (!c || (c.channel && d.from !== c.admin)) return;
       c.pin = b.on ? { id: String(b.id || '').slice(0, 64), t: String(b.t || '').slice(0, 80), by: d.from } : null; await saveContacts(); if (S.cur === key) renderPin();
@@ -378,7 +379,7 @@ const XT2 = (() => {
       { label: isMuted(key) ? '🔔 روشن کردن صدای این گفتگو' : '🔕 بی‌صدا کردن این گفتگو', fn: () => (isMuted(key) ? (async () => { c.mute = 0; await saveContacts(); toast('صدا روشن شد'); })() : muteMenu(key)) },
       ...(isGroup(key) ? [] : [{ label: '🎵 زنگ مخصوص این مخاطب' + (c.rt ? ': ' + (MELODIES.find((m) => m.id === c.rt) || {}).name : ''), fn: () => ringMenu(key) }]),
       { label: '⏰ ارسال زمان‌بندی‌شده', fn: () => schedSend(key) },
-      ...(isGroup(key) ? [] : [{ label: '📺 تماشا با هم (تلویزیون)', fn: () => wtInvite(key) }]),
+      ...(isGroup(key) ? [] : [{ label: '📺 تماشا با هم (تلویزیون)', fn: () => wtInvite(key) }, { label: '🖍️ تخته‌ی سفید مشترک', fn: () => wbInvite(key) }]),
       { label: '🧠 خلاصهٔ گفتگو با هوش مصنوعی', fn: () => summarize(key) },
       { label: c.pinned ? '📌 برداشتن سنجاق گفتگو' : '📌 سنجاق گفتگو (بالای فهرست)', fn: () => togglePinChat(key) },
       { label: c.arch ? '📦 خروج از بایگانی' : '📦 بایگانی گفتگو', fn: () => toggleArch(key) },
@@ -400,7 +401,7 @@ const XT2 = (() => {
     const byEl = (id, close) => ({ id, open: () => { const e = document.querySelector(id); return !!e && !e.hidden; }, close });
     const L = [
       { id: 'room', open: () => document.body.classList.contains('inroom') && !$('#room').hidden, close: () => $('#btnBack').click() },
-      byEl('#ai', () => $('#aiBack').click()), byEl('#stk', () => { $('#stk').hidden = true; }),
+      byEl('#ai', () => $('#aiBack').click()), byEl('#wbBox', () => wbEnd(true)), byEl('#stk', () => { $('#stk').hidden = true; }),
       { id: 'pnl', open: () => !!document.querySelector('.pnl:not([hidden])'), close: () => XT.closePanels() },
       byEl('#viewer', () => $('#viewClose').click()), byEl('#prof', () => $('#profNo').click()), byEl('#cprof', () => $('#cpClose').click()),
       byEl('#modal', () => $('#modalClose').click()), byEl('#fxPanel', () => $('#fxClose').click()),
@@ -599,6 +600,71 @@ const XT2 = (() => {
   function applyVol() {
     const v = Math.max(0, Math.min(1, parseFloat(ls('cv') || '1')));
     document.querySelectorAll('#remoteV, #gGrid video:not(.self)').forEach((e) => { try { if (e.volume !== v) e.volume = v; } catch {} });
+  }
+
+  /* ================= تخته‌ی سفید مشترک (گفتگوی دو نفره) ================= */
+  let wb = null; // {peer, joined, strokes:[], cv, cx, col, wd, box}
+  const WB_COLORS = ['#111111', '#e53935', '#1e88e5', '#43a047', '#fb8c00', '#8e24aa'];
+  function wbDraw(st) {
+    if (!wb || !wb.cx || !st.p.length) return; const cx = wb.cx; cx.strokeStyle = st.c; cx.lineWidth = st.w; cx.lineCap = 'round'; cx.lineJoin = 'round'; cx.beginPath();
+    cx.moveTo(st.p[0][0], st.p[0][1]); if (st.p.length === 1) cx.lineTo(st.p[0][0] + 0.1, st.p[0][1]); for (let i = 1; i < st.p.length; i++) cx.lineTo(st.p[i][0], st.p[i][1]); cx.stroke();
+  }
+  function wbRedraw() { if (!wb || !wb.cx) return; wb.cx.fillStyle = '#fff'; wb.cx.fillRect(0, 0, 1000, 1000); wb.strokes.forEach(wbDraw); }
+  const wbClean = (b) => { const p = (Array.isArray(b.p) ? b.p : []).slice(0, 400).map((q) => [Math.max(0, Math.min(1000, +q[0] || 0)), Math.max(0, Math.min(1000, +q[1] || 0))]); const c = WB_COLORS.concat(['#ffffff']).includes(b.c) ? b.c : '#111111'; return { p, c, w: Math.max(2, Math.min(60, +b.w || 6)) }; };
+  function wbMount() {
+    if (wb.box) return;
+    const box = el('div', 'wbBox'); box.id = 'wbBox';
+    const head = el('div', 'wbH'), ttl = el('b', '', '🖍️ ' + T('تخته‌ی سفید') + ' — ' + titleOf(wb.peer)), x = el('button', '', '✕'); x.type = 'button'; x.onclick = () => wbEnd(true); head.append(ttl, x);
+    const cv = el('canvas'); cv.width = 1000; cv.height = 1000; wb.cv = cv; wb.cx = cv.getContext('2d');
+    const bar = el('div', 'wbT');
+    WB_COLORS.forEach((c) => { const b = el('button', 'wbC'); b.style.background = c; b.type = 'button'; b.onclick = () => { wb.col = c; wb.er = false; bar.querySelectorAll('.on').forEach((e) => e.classList.remove('on')); b.classList.add('on'); }; if (c === wb.col) b.classList.add('on'); bar.append(b); });
+    const mkb = (t, f) => { const b = el('button', 'wbB', t); b.type = 'button'; b.onclick = f; bar.append(b); return b; };
+    mkb('✏️', () => { wb.wd = wb.wd >= 16 ? 4 : wb.wd + 6; toast('ضخامت قلم: ' + wb.wd); });
+    mkb('🧽', () => { wb.col = '#ffffff'; wb.er = true; bar.querySelectorAll('.on').forEach((e) => e.classList.remove('on')); });
+    mkb('🗑️', () => { wb.strokes = []; wbRedraw(); sendCtl(wb.peer, { k: 'wb', a: 'clr' }); });
+    box.append(head, cv, bar); document.body.append(box); wb.box = box; wbRedraw();
+    let cur = null, last = 0;
+    const pt = (e) => { const r = cv.getBoundingClientRect(); return [Math.round(((e.clientX - r.left) / r.width) * 1000), Math.round(((e.clientY - r.top) / r.height) * 1000)]; };
+    cv.style.touchAction = 'none';
+    cv.addEventListener('pointerdown', (e) => { e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch {} cur = { p: [pt(e)], c: wb.col, w: wb.er ? 30 : wb.wd }; wbDraw(cur); });
+    cv.addEventListener('pointermove', (e) => { if (!cur) return; const q = pt(e), l = cur.p[cur.p.length - 1]; if (Math.abs(q[0] - l[0]) + Math.abs(q[1] - l[1]) < 3) return; cur.p.push(q); wbRedraw(); wb.strokes.length; wbDraw(cur); last = Date.now(); void last; });
+    const up = () => {
+      if (!cur) return; const st = cur; cur = null; wb.strokes.push(st); if (wb.strokes.length > 300) wb.strokes.shift(); wbRedraw();
+      const step = Math.max(1, Math.ceil(st.p.length / 150)), p = st.p.filter((_, i) => i % step === 0 || i === st.p.length - 1);
+      if (wb.joined) sendCtl(wb.peer, { k: 'wb', a: 's', c: st.c, w: st.w, p });
+    };
+    cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  }
+  function wbEnd(notifyPeer) {
+    const w = wb; wb = null; if (!w) return;
+    if (notifyPeer) sendCtl(w.peer, { k: 'wb', a: 'end' });
+    if (w.box) w.box.remove(); toast('تخته‌ی سفید بسته شد');
+  }
+  function wbInvite(key) {
+    if (isGroup(key) || isBot(key)) return toast('تخته‌ی سفید فقط در گفتگوی دو نفره است');
+    if (wb) return toast('تخته‌ی سفید باز است');
+    wb = { peer: key, joined: false, strokes: [], col: WB_COLORS[0], wd: 6 }; sendCtl(key, { k: 'wb', a: 'inv' }); toast('دعوت فرستاده شد؛ منتظر پیوستن ' + titleOf(key)); wbMount();
+  }
+  async function wbSendAll() { const list = wb.strokes.slice(-80); for (const st of list) { if (!wb) return; sendCtl(wb.peer, { k: 'wb', a: 's', c: st.c, w: st.w, p: st.p.filter((_, i) => i % Math.max(1, Math.ceil(st.p.length / 150)) === 0) }); await new Promise((r) => setTimeout(r, 60)); } }
+  function wbOnCtl(d, b) {
+    const from = d.from, a = String(b.a || '');
+    if (a === 'inv') {
+      if (wb && wb.peer === from) { wb.joined = true; sendCtl(from, { k: 'wb', a: 'acc' }); return; }
+      if (wb || call || g) return sendCtl(from, { k: 'wb', a: 'busy' });
+      pushMsg(from, { id: uid(), me: false, sys: true, t: '🖍️ ' + titleOf(from) + ' تو را به تخته‌ی سفید دعوت کرد', ts: Date.now() });
+      if (document.visibilityState !== 'visible') notify(titleOf(from), { body: '🖍️ دعوت به تخته‌ی سفید', tag: 'wb' });
+      openSheet('🖍️ ' + titleOf(from) + ' تو را به تخته‌ی سفید دعوت کرد', [
+        { label: '✅ بپیوند', fn: () => { if (wb) return; wb = { peer: from, joined: true, strokes: [], col: WB_COLORS[0], wd: 6 }; sendCtl(from, { k: 'wb', a: 'acc' }); wbMount(); } },
+        { label: '❌ رد', fn: () => sendCtl(from, { k: 'wb', a: 'rej' }) },
+      ]);
+      return;
+    }
+    if (!wb || wb.peer !== from) return;
+    if (a === 'acc') { wb.joined = true; toast(titleOf(from) + ' پیوست'); wbSendAll(); }
+    else if (a === 'rej' || a === 'busy') { toast(a === 'rej' ? 'دعوت رد شد' : titleOf(from) + ' مشغول است'); wbEnd(false); }
+    else if (a === 'end') wbEnd(false);
+    else if (a === 'clr') { wb.strokes = []; wbRedraw(); }
+    else if (a === 's') { const st = wbClean(b); wb.strokes.push(st); if (wb.strokes.length > 300) wb.strokes.shift(); wbDraw(st); }
   }
   let inited = false;
   function init() {

@@ -25,7 +25,128 @@ const XT = (() => {
   const TTT = winLines(3, 3, 3), C4 = winLines(7, 6, 4);
   const lineWin = (b, lines) => { for (const l of lines) { const v = b[l[0]]; if (v && l.every((i) => b[i] === v)) return v; } return null; };
   const other = (by) => (by === 'h' ? 'g' : 'h');
+
+  /* ----- قواعد شطرنج (بدون قلعه رفتن، آنپاسان و تکرار؛ ترفیع پیاده همیشه وزیر) ----- */
+  const CHESS0 = 'rnbqkbnrpppppppp................................PPPPPPPPRNBQKBNR'.split('').map((x) => (x === '.' ? '' : x));
+  const CHESS_G = { p: '♟', n: '♞', b: '♝', r: '♜', q: '♛', k: '♚' };
+  const isWhite = (p) => p === p.toUpperCase();
+  const selMap = new Map();
+  function chessPseudo(b, f, atk) {
+    const p = b[f], white = isWhite(p), t = p.toLowerCase(), r = (f / 8) | 0, c = f % 8, out = [];
+    const on = (rr, cc) => rr >= 0 && rr < 8 && cc >= 0 && cc < 8;
+    const add = (rr, cc) => { if (!on(rr, cc)) return false; const q = b[rr * 8 + cc]; if (!q) { out.push(rr * 8 + cc); return true; } if (isWhite(q) !== white) out.push(rr * 8 + cc); return false; };
+    if (t === 'p') {
+      const d = white ? -1 : 1, st = white ? 6 : 1;
+      for (const dc of [-1, 1]) if (on(r + d, c + dc)) { const q = b[(r + d) * 8 + c + dc]; if (atk || (q && isWhite(q) !== white)) out.push((r + d) * 8 + c + dc); }
+      if (!atk && on(r + d, c) && !b[(r + d) * 8 + c]) { out.push((r + d) * 8 + c); if (r === st && !b[(r + 2 * d) * 8 + c]) out.push((r + 2 * d) * 8 + c); }
+    } else if (t === 'n') for (const [dr, dc] of [[1, 2], [2, 1], [-1, 2], [-2, 1], [1, -2], [2, -1], [-1, -2], [-2, -1]]) add(r + dr, c + dc);
+    else if (t === 'k') for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) { if (dr || dc) add(r + dr, c + dc); }
+    else {
+      const dirs = t === 'b' ? [[1, 1], [1, -1], [-1, 1], [-1, -1]] : t === 'r' ? [[1, 0], [-1, 0], [0, 1], [0, -1]] : [[1, 1], [1, -1], [-1, 1], [-1, -1], [1, 0], [-1, 0], [0, 1], [0, -1]];
+      for (const [dr, dc] of dirs) { let rr = r + dr, cc = c + dc; while (on(rr, cc)) { if (!add(rr, cc)) break; rr += dr; cc += dc; } }
+    }
+    return out;
+  }
+  function chessCheck(b, white) {
+    const k = b.indexOf(white ? 'K' : 'k'); if (k < 0) return false;
+    for (let i = 0; i < 64; i++) if (b[i] && isWhite(b[i]) !== white && chessPseudo(b, i, true).includes(k)) return true;
+    return false;
+  }
+  function chessLegal(b, f) {
+    const p = b[f]; if (!p) return [];
+    return chessPseudo(b, f, false).filter((t) => { const nb = b.slice(); nb[t] = nb[f]; nb[f] = ''; return !chessCheck(nb, isWhite(p)); });
+  }
+  /* ----- اتللو ----- */
+  function revFlips(b, i, by) {
+    if (b[i]) return []; const r = (i / 8) | 0, c = i % 8, o = by === 'h' ? 'g' : 'h', all = [];
+    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+      if (!dr && !dc) continue; const line = []; let rr = r + dr, cc = c + dc;
+      while (rr >= 0 && rr < 8 && cc >= 0 && cc < 8 && b[rr * 8 + cc] === o) { line.push(rr * 8 + cc); rr += dr; cc += dc; }
+      if (line.length && rr >= 0 && rr < 8 && cc >= 0 && cc < 8 && b[rr * 8 + cc] === by) all.push(...line);
+    }
+    return all;
+  }
+  const revMoves = (b, by) => { const o = []; for (let i = 0; i < 64; i++) if (!b[i] && revFlips(b, i, by).length) o.push(i); return o; };
   const GAMES = {
+
+    chess: {
+      name: 'شطرنج',
+      init: () => ({ b: CHESS0.slice(), turn: 'h', w: null, last: null }),
+      apply(s, by, mv) {
+        const f = +mv.f, t = +mv.t;
+        if (s.w || s.turn !== by || !(f >= 0 && f < 64 && t >= 0 && t < 64) || !s.b[f] || isWhite(s.b[f]) !== (by === 'h')) return false;
+        if (!chessLegal(s.b, f).includes(t)) return false;
+        let p = s.b[f]; const tr = (t / 8) | 0;
+        if ((p === 'P' && tr === 0) || (p === 'p' && tr === 7)) p = p === 'P' ? 'Q' : 'q';
+        s.b[t] = p; s.b[f] = ''; s.last = [f, t]; s.turn = other(by);
+        const white = s.turn === 'h';
+        let any = false; for (let i = 0; i < 64 && !any; i++) if (s.b[i] && isWhite(s.b[i]) === white && chessLegal(s.b, i).length) any = true;
+        if (!any) s.w = chessCheck(s.b, white) ? by : 'draw';
+        return true;
+      },
+      render({ s, box, st, me, say, mv, m }) {
+        const white = me === 'h', sel = selMap.get(m.id), mine = s.turn === me && !s.w;
+        const inChk = !s.w && chessCheck(s.b, s.turn === 'h');
+        st.textContent = say() || (mine ? 'نوبت شماست' + (inChk ? ' — کیش!' : '') : 'منتظر ' + titleOf(S.cur || '') + (inChk ? ' — کیش!' : ''));
+        const targets = sel != null && s.b[sel] ? chessLegal(s.b, sel) : [];
+        const grid = el('div', 'chs');
+        for (let k = 0; k < 64; k++) {
+          const i = white ? k : 63 - k, r = (i / 8) | 0, c = i % 8, p = s.b[i];
+          const b = el('button', 'sq ' + ((r + c) % 2 ? 'd' : 'l') + (sel === i ? ' sel' : '') + (targets.includes(i) ? ' tg' : '') + (s.last && s.last.includes(i) ? ' lm' : ''), p ? CHESS_G[p.toLowerCase()] : '');
+          if (p) b.classList.add(isWhite(p) ? 'pw' : 'pb');
+          b.type = 'button'; b.disabled = !mine;
+          b.onclick = (e) => {
+            e.stopPropagation();
+            if (sel != null && targets.includes(i)) { selMap.delete(m.id); mv({ f: sel, t: i }); return; }
+            if (p && isWhite(p) === white) selMap.set(m.id, i); else selMap.delete(m.id);
+            refreshMsg(S.cur, m);
+          };
+          grid.append(b);
+        }
+        box.append(grid);
+      },
+    },
+    rev: {
+      name: 'اتللو',
+      init: () => { const b = Array(64).fill(''); b[27] = 'g'; b[36] = 'g'; b[28] = 'h'; b[35] = 'h'; return { b, turn: 'h', w: null }; },
+      apply(s, by, mv) {
+        const i = +mv.i; if (s.w || s.turn !== by || !(i >= 0 && i < 64)) return false;
+        const fl = revFlips(s.b, i, by); if (!fl.length) return false;
+        s.b[i] = by; fl.forEach((k) => (s.b[k] = by));
+        const o = other(by);
+        if (revMoves(s.b, o).length) s.turn = o;
+        else if (!revMoves(s.b, by).length) { const h = s.b.filter((x) => x === 'h').length, g = s.b.filter((x) => x === 'g').length; s.w = h === g ? 'draw' : h > g ? 'h' : 'g'; }
+        return true;
+      },
+      render({ s, box, st, me, say, mv }) {
+        const h = s.b.filter((x) => x === 'h').length, g = s.b.filter((x) => x === 'g').length, mineN = me === 'h' ? h : g;
+        st.textContent = say() || (s.turn === me ? 'نوبت شماست' : 'منتظر ' + titleOf(S.cur || '')); st.textContent += '  ⚫ ' + faD(me === 'h' ? h : g) + ' · ⚪ ' + faD(me === 'h' ? g : h); void mineN;
+        const ok = s.turn === me && !s.w ? revMoves(s.b, me) : [];
+        const grid = el('div', 'rev');
+        s.b.forEach((v, i) => { const b = el('button', 'sq' + (ok.includes(i) ? ' tg' : ''), v ? '●' : ''); if (v) b.classList.add(v === me ? 'mine' : 'theirs'); b.type = 'button'; b.disabled = !ok.includes(i); b.onclick = (e) => { e.stopPropagation(); mv({ i }); }; grid.append(b); });
+        box.append(grid);
+      },
+    },
+    mem: {
+      name: 'بازی حافظه',
+      init: () => { const sy = ['🍎', '🚗', '🐱', '⚽', '🌙', '🎵', '🔑', '🍕'], c = sy.concat(sy); for (let i = c.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [c[i], c[j]] = [c[j], c[i]]; } return { c, m: Array(16).fill(''), f: [], turn: 'h', w: null, sc: { h: 0, g: 0 } }; },
+      apply(s, by, mv) {
+        const i = +mv.i; if (s.w || s.turn !== by || !(i >= 0 && i < 16) || s.m[i] || s.f.includes(i)) return false;
+        if (s.f.length >= 2) s.f = [];
+        s.f.push(i);
+        if (s.f.length === 2) {
+          if (s.c[s.f[0]] === s.c[s.f[1]]) { s.m[s.f[0]] = by; s.m[s.f[1]] = by; s.sc[by]++; s.f = []; if (s.m.every(Boolean)) s.w = s.sc.h === s.sc.g ? 'draw' : s.sc.h > s.sc.g ? 'h' : 'g'; }
+          else s.turn = other(by);
+        }
+        return true;
+      },
+      render({ s, box, st, me, say, mv }) {
+        st.textContent = say() || (s.turn === me ? 'نوبت شماست' : 'منتظر ' + titleOf(S.cur || '')); st.textContent += '  — ' + faD(s.sc[me]) + ' : ' + faD(s.sc[other(me)]);
+        const grid = el('div', 'mem');
+        s.c.forEach((v, i) => { const open = s.m[i] || s.f.includes(i), b = el('button', 'cd' + (open ? ' op' : '') + (s.m[i] ? (s.m[i] === me ? ' mine' : ' theirs') : ''), open ? v : '❓'); b.type = 'button'; b.disabled = !!open || !!s.w || s.turn !== me; b.onclick = (e) => { e.stopPropagation(); mv({ i }); }; grid.append(b); });
+        box.append(grid);
+      },
+    },
     ttt: {
       name: 'دوز', init: () => ({ b: Array(9).fill(''), turn: 'h', w: null }),
       apply(s, by, mv) {
@@ -61,7 +182,8 @@ const XT = (() => {
     const st = el('div', 'gmS'); box.append(st);
     const say = () => (s.w ? (s.w === 'draw' ? '🤝 مساوی شد' : s.w === me ? '🏆 شما بردید!' : '😅 ' + titleOf(peer) + ' برد') : null);
     const mv = (x) => playMove(m, x);
-    if (m.gm.type === 'ttt') {
+    if (g.render) g.render({ m, s, box, st, me, say, mv });
+    else if (m.gm.type === 'ttt') {
       st.textContent = say() || (s.turn === me ? 'نوبت شماست' : 'منتظر ' + titleOf(peer));
       const grid = el('div', 'ttt');
       s.b.forEach((v, i) => { const b = el('button', v === 'h' ? 'x' : v === 'g' ? 'o' : '', v === 'h' ? '✕' : v === 'g' ? '◯' : ''); b.type = 'button'; b.disabled = !!v || !!s.w || s.turn !== me; b.onclick = (e) => { e.stopPropagation(); mv({ i }); }; grid.append(b); });
@@ -184,7 +306,7 @@ const XT = (() => {
   async function botAsk(text) {
     pushMsg('b:bot', { id: uid(), me: true, t: text, ts: Date.now(), st: 1 });
     let reply;
-    try { reply = (await api('/api/bot', { text })).reply; } catch (e) { reply = '⚠️ ' + (e.message || 'خطا'); }
+    try { reply = (await api('/api/bot', { text, tz: (Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC') })).reply; } catch (e) { reply = '⚠️ ' + (e.message || 'خطا'); }
     pushMsg('b:bot', { id: uid(), me: false, from: 'ربات', t: String(reply || ''), ts: Date.now() });
   }
   function onBot(d) {
@@ -319,7 +441,7 @@ const XT = (() => {
       { label: '📊 نظرسنجی', fn: () => XT2.newPoll() },
       { label: '🎥 ویدیو پیام گرد', fn: () => XT2.recVideo() },
       { label: '🏷️ استیکرها', fn: openStk },
-      { label: '🎮 بازی دو نفره', fn: () => openSheet('بازی', [{ label: '❌ دوز', fn: () => startGame('ttt') }, { label: '🔴 چهار در ردیف', fn: () => startGame('c4') }, { label: '✊ سنگ، کاغذ، قیچی', fn: () => startGame('rps') }]) },
+      { label: '🎮 بازی دو نفره', fn: () => openSheet('بازی', [{ label: '❌ دوز', fn: () => startGame('ttt') }, { label: '🔴 چهار در ردیف', fn: () => startGame('c4') }, { label: '✊ سنگ، کاغذ، قیچی', fn: () => startGame('rps') }, { label: '♟️ شطرنج', fn: () => startGame('chess') }, { label: '⚫ اتللو', fn: () => startGame('rev') }, { label: '🧠 بازی حافظه', fn: () => startGame('mem') }]) },
       { label: '📍 موقعیت مکانی', fn: () => openSheet('موقعیت مکانی', [{ label: '📍 فقط موقعیت فعلی', fn: () => shareLoc(0) }, { label: '🔴 زنده — ۱۵ دقیقه', fn: () => shareLoc(15) }, { label: '🔴 زنده — ۱ ساعت', fn: () => shareLoc(60) }, { label: '🔴 زنده — ۸ ساعت', fn: () => shareLoc(480) }]) },
     ]);
   }
