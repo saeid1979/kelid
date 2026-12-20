@@ -376,6 +376,7 @@ const XT2 = (() => {
     const mine = !c.channel || c.admin === S.me;
     items.unshift(
       { label: '🔎 جستجو در این گفتگو', fn: openSearch },
+      ...(window.XT3 ? XT3.roomItems(key) : []),
       { label: isMuted(key) ? '🔔 روشن کردن صدای این گفتگو' : '🔕 بی‌صدا کردن این گفتگو', fn: () => (isMuted(key) ? (async () => { c.mute = 0; await saveContacts(); toast('صدا روشن شد'); })() : muteMenu(key)) },
       ...(isGroup(key) ? [] : [{ label: '🎵 زنگ مخصوص این مخاطب' + (c.rt ? ': ' + (MELODIES.find((m) => m.id === c.rt) || {}).name : ''), fn: () => ringMenu(key) }]),
       { label: '⏰ ارسال زمان‌بندی‌شده', fn: () => schedSend(key) },

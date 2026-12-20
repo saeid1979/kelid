@@ -385,6 +385,7 @@ async function onControl(d, b) {
     if (b.g && !(c && c.members.includes(d.from))) return;
     await setRx(key, String(b.id || ''), d.from, String(b.e || '').slice(0, 8));
   } else if (b.k === 'edit' || b.k === 'vote' || b.k === 'pin' || b.k === 'ttl' || b.k === 'wt' || b.k === 'wb') { await XT2.onCtl(d, b);
+  } else if (b.k === 'cs' || b.k === 'mu') { await XT3.onCtl(d, b);
   } else if (b.k === 'gmv' || b.k === 'loc') { await XT.onCtl(d, b);
   } else if (b.k === 'gleave') {
     const gk = 'g:' + String(b.gid || ''), c = findC(gk);
@@ -1366,7 +1367,7 @@ async function onSignal(d) {
 }
 function endCall(msg, notify = true, noAnswer = false, why) {
   const c = call; if (!c) return;
-  if (c.role === 'caller' && !c.t0 && !c.sent && !isGroup(c.peer)) queueCallNote(c.peer, c.video); if (window.FX) FX.stop(); $('#fxPanel').hidden = true; call = null;
+  if (c.role === 'caller' && !c.t0 && !c.sent && !isGroup(c.peer)) queueCallNote(c.peer, c.video); if (window.FX) FX.stop(); $('#fxPanel').hidden = true; try { XT3.onCallEnd(c); } catch {} call = null;
   if (notify) sendSignal(c.peer, { k: 'bye', id: c.id, why: why || (c.role === 'callee' && !c.t0 && !c.pc ? 'reject' : 'end') }).catch(() => {});
   ring(false); clearInterval(tickTimer); if (wake) wake.release().catch(() => {}); wake = null;
   try { c.pc && c.pc.close(); } catch {}
@@ -1384,6 +1385,7 @@ function endCall(msg, notify = true, noAnswer = false, why) {
   } else {
     const status = noAnswer ? 'noans' : msg === 'اتصال برقرار نشد' || msg === 'ارتباط قطع شد' ? 'failed' : 'cancel';
     log = `📵 ${kind} — ${noAnswer ? 'بی‌پاسخ' : status === 'cancel' ? 'لغو شد' : 'بدون اتصال'}`;
+    if (c.role === 'caller' && c.sent && (noAnswer || /در دسترس نیست/.test(msg || '')) && !isGroup(c.peer)) setTimeout(() => XT3.afterMissed(c.peer, c.video), 700);
     logCall({ peer: c.peer, dir, status, video: c.video, ts: Date.now() });
   }
   if (log) pushMsg(c.peer, { id: '', me: false, sys: true, t: log, ts: Date.now() });
