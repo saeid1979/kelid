@@ -932,6 +932,7 @@ async def ws_session(reader, writer, req):
         h = held.get(user)
         if h and time.time() - h["ts"] < CALL_TTL:  # caller is still ringing
             await ws.send_json({"type": "signal", "kind": "offer", "from": h["from"], "iv": h["iv"], "ct": h["ct"]})
+            await send_to(h["from"], {"type": "ringing", "to": user})  # گوشی مقصد بیدار شد و زنگ می‌خورد
             for c in h["cands"]:
                 await ws.send_json({"type": "signal", "kind": "cand", "from": h["from"], **c})
 
@@ -1007,10 +1008,12 @@ async def ws_session(reader, writer, req):
                     # keep the offer for CALL_TTL seconds and wake the callee's phone
                     held[to] = {"from": user, "iv": iv, "ct": ct, "ts": time.time(), "cands": []}
                     asyncio.get_running_loop().call_later(CALL_TTL + 3, expire_offer, to, held[to]["ts"])
+                    if delivered:
+                        await ws.send_json({"type": "ringing", "to": to})  # اپ مقصد آنلاین است و همین حالا زنگ می‌خورد
                     if has_push(to):
                         asyncio.create_task(push_user(to, {"t": "call", "from": user}, ttl=CALL_TTL, urgent=True))
                         if not delivered:
-                            await ws.send_json({"type": "ringing", "to": to})
+                            await ws.send_json({"type": "calling", "to": to})  # اعلان فرستاده شد؛ هنوز به گوشی نرسیده
                     elif not delivered:
                         held.pop(to, None)
                         print(f"[call] {user} -> {to}: callee offline and has no push subscription", flush=True)

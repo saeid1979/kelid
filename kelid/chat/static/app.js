@@ -576,7 +576,7 @@ $('#btnTest').onclick = async () => {
 };
 
 /* ---------- WebSocket ---------- */
-function setConn(ok) { const e = document.querySelector('.me small'); if (e) e.textContent = '🔒 رمزنگاری سرتاسری · ' + (ok ? '🟢 متصل' : '🔴 قطع'); }
+function setConn(ok) { setTimeout(() => { try { callStatus(); } catch {} }, 50); const e = document.querySelector('.me small'); if (e) e.textContent = '🔒 رمزنگاری سرتاسری · ' + (ok ? '🟢 متصل' : '🔴 قطع'); }
 function wsSend(o) { if (S.ws && S.ws.readyState === 1) { S.ws.send(JSON.stringify(o)); return true; } if (o.type === 'msg') { S.outbox.push(o); kvSet('outbox', S.outbox.slice(-200)).catch(() => {}); } return false; }
 function connect() {
   if (!S.token) return;
@@ -600,8 +600,9 @@ async function onWs(d) {
       break;
     }
     case 'no_such_user': toast('کاربر پیدا نشد'); break;
-    case 'ringing': if (call && call.peer === d.to) el.state.textContent = 'در حال زنگ زدن…'; break;
-    case 'unavailable': if (call && call.peer === d.to) endCall('کاربر آنلاین نیست', true); else if (g && g.members.includes(d.to)) toast(d.to + ' آنلاین نیست'); break;
+    case 'ringing': if (call && call.peer === d.to && call.role === 'caller') { call.ph = 'ringing'; callStatus(); } break;
+    case 'calling': if (call && call.peer === d.to && call.role === 'caller' && call.ph !== 'ringing') { call.ph = 'calling'; callStatus(); } break;
+    case 'unavailable': if (call && call.peer === d.to) endCall('در دسترس نیست؛ گوشی او خاموش است یا اینترنت ندارد', true); else if (g && g.members.includes(d.to)) toast(d.to + ' آنلاین نیست'); break;
     case 'msg': await onMsg(d); break;
     case 'bot': XT.onBot(d); break;
     case 'signal': await onSignal(d); break;
@@ -1241,9 +1242,20 @@ function showCall(video, state) {
 function onConnected() {
   if (call.t0) return; uiPoke($('#call'), () => call && call.t0 && call.video);
   call.t0 = Date.now(); ring(false); el.call.classList.add('connected'); el.call.classList.remove('calling');
-  tickTimer = setInterval(() => { const s = Math.floor((Date.now() - call.t0) / 1000); el.state.textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); }, 500);
+  tickTimer = setInterval(() => { const s = Math.floor((Date.now() - call.t0) / 1000); el.state.textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0') + (navigator.onLine === false ? ' · 📵 اینترنت قطع شد' : call.pc && call.pc.connectionState && call.pc.connectionState !== 'connected' ? ' · ⚠️ اتصال ضعیف' : ''); }, 500);
   if (navigator.wakeLock) navigator.wakeLock.request('screen').then((w) => (wake = w)).catch(() => {});
 }
+
+/* ---------- پیام وضعیت تماس (مثل واتساپ): برقراری تماس → زنگ می‌خورد → در حال اتصال؛ و حالت بدون اینترنت ---------- */
+const wsUp = () => !!(S.ws && S.ws.readyState === 1);
+const netUp = () => navigator.onLine !== false && wsUp();
+function callStatus() {
+  if (!call || call.t0 || call.role !== 'caller') return;
+  const ph = call.ph || 'calling';
+  el.state.textContent = !netUp() ? '📵 اینترنت ندارید؛ منتظر اتصال…' : ph === 'ringing' ? '🔔 زنگ می‌خورد…' : ph === 'connecting' ? 'در حال اتصال…' : 'در حال برقراری تماس…';
+}
+async function waitNet(ms) { const t = Date.now(); while (!netUp() && Date.now() - t < ms) { callStatus(); await new Promise((r) => setTimeout(r, 400)); if (!call) return false; } return netUp(); }
+window.addEventListener('offline', () => { callStatus(); }); window.addEventListener('online', () => { setTimeout(callStatus, 300); });
 async function startCall(video) {
   const peer = S.cur; if (!peer) return;
   if (call && !call.t0 && Date.now() - (call.born || 0) > 60000) { try { endCall('', false, true); } catch {} call = null; }
@@ -1254,8 +1266,9 @@ async function startCall(video) {
   if (p.changed) return toast('اول کلید جدید مخاطب را بپذیرید');
   call = { peer, id: uid(), video, role: 'caller', cand: [], born: Date.now() }; toast('در حال آماده‌سازی تماس…');
   try { call.stream = await getMedia(video); } catch (e) { console.warn(e); call = null; return toast('دسترسی به میکروفون/دوربین داده نشد'); }
-  showCall(video, 'در حال تماس…'); ring(true, 'back');
+  showCall(video, 'در حال برقراری تماس…'); call.ph = 'calling'; callStatus(); ring(true, 'back');
   try {
+    if (!netUp() && !(await waitNet(25000))) { try { endCall('اینترنت ندارید؛ تماس برقرار نشد', false, false); } catch {} return; }
     await makePC();
     await mkOffer(call.pc);
     await sendSignal(peer, { k: 'offer', id: call.id, video, sdp: call.pc.localDescription.toJSON() });
@@ -1291,7 +1304,7 @@ async function onSignal(d) {
   if (s.k === 'rreq') { if (call.role === 'caller') restartCall(); return; }
   if (s.k === 'roffer' && call.pc) { await call.pc.setRemoteDescription(s.sdp); await mkAnswer(call.pc); await sendSignal(d.from, { k: 'ranswer', id: call.id, sdp: call.pc.localDescription.toJSON() }); return; }
   if (s.k === 'ranswer' && call.pc) { await call.pc.setRemoteDescription(s.sdp).catch(() => {}); return; }
-  if (s.k === 'answer' && call.pc) await call.pc.setRemoteDescription(s.sdp);
+  if (s.k === 'answer' && call.pc) { call.ph = 'connecting'; callStatus(); await call.pc.setRemoteDescription(s.sdp); }
   else if (s.k === 'cand') { if (call.dbg) call.dbg.r++; if (call.pc && call.pc.remoteDescription) await call.pc.addIceCandidate(s.c).catch(() => {}); else call.cand.push(s.c); }
   else if (s.k === 'bye' && s.why === 'upgrade') { S.upg = { peer: d.from, ts: Date.now() }; endCall('تماس به تماس گروهی تبدیل می‌شود…', false); }
   else if (s.k === 'bye') endCall(s.why === 'busy' ? 'مخاطب در تماس دیگری است' : s.why === 'reject' ? 'تماس رد شد' : 'تماس پایان یافت', false);
