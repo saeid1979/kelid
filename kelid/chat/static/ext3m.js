@@ -26,6 +26,61 @@ const XT3M = (() => {
     });
   }
 
+
+  /* ---------- انتخاب چندپیامی (فوروارد، کپی، ستاره، حذف) ---------- */
+  const SEL = { on: false, ids: new Set() };
+  const selMsgs = async () => { const arr = await loadChat(S.cur); return arr.filter((x) => SEL.ids.has(x.id)); };
+  function selPaint() {
+    document.querySelectorAll('#msgs .msg').forEach((d) => d.classList.toggle('sel', SEL.on && SEL.ids.has(d.dataset.id)));
+    const n = SEL.ids.size, c = document.getElementById('selCnt'); if (c) c.textContent = n + ' انتخاب‌شده';
+    document.querySelectorAll('#selBar .sa').forEach((b) => { b.disabled = !n; });
+    if (SEL.on && !n) selEnd();
+  }
+  function selBar() {
+    let b = document.getElementById('selBar'); if (b) return b;
+    b = el('div'); b.id = 'selBar';
+    const mk = (t, title, fn, cls) => { const x = el('button', cls || 'sa', t); x.type = 'button'; x.title = title; x.onclick = fn; return x; };
+    const cnt = el('b'); cnt.id = 'selCnt';
+    b.append(mk('✕', 'لغو', () => selEnd(), 'sx'), cnt, mk('📋', 'کپی', selCopy), mk('⭐', 'ستاره', selStar), mk('↪️', 'فوروارد', selForward), mk('🗑️', 'حذف', selDelete));
+    document.getElementById('room').append(b); return b;
+  }
+  function selStart(m) { SEL.on = true; SEL.ids = new Set(m && m.id ? [m.id] : []); document.body.classList.add('selmode'); selBar(); selPaint(); }
+  function selEnd() { SEL.on = false; SEL.ids.clear(); document.body.classList.remove('selmode'); selPaint(); }
+  function selToggle(id) { if (!id) return; SEL.ids.has(id) ? SEL.ids.delete(id) : SEL.ids.add(id); selPaint(); }
+  async function selCopy() {
+    const l = (await selMsgs()).filter((x) => x.t); if (!l.length) return toast('پیام متنی انتخاب نشده');
+    const txt = l.length === 1 ? l[0].t : l.map((x) => '[' + new Date(x.ts).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) + '] ' + (x.me ? S.me : x.from || titleOf(S.cur)) + ': ' + x.t).join('\n');
+    try { await navigator.clipboard.writeText(txt); toast('کپی شد (' + l.length + ' پیام)'); selEnd(); } catch { toast('کپی ممکن نشد'); }
+  }
+  async function selStar() {
+    const l = await selMsgs(), all = l.every((x) => x.star);
+    for (const x of l) if (!!x.star === all) await XT2.toggleStar(x);
+    selEnd();
+  }
+  async function selForward() {
+    const l = (await selMsgs()).filter((x) => x.t || x.f); if (!l.length) return toast('این نوع پیام فوروارد نمی‌شود');
+    const list = S.contacts.filter((c) => !isBot(c.name) && !c.left && (!c.channel || c.admin === S.me)).sort((a, b) => b.ts - a.ts).slice(0, 40);
+    const keep = l.slice().sort((a, b) => a.ts - b.ts); selEnd();
+    pick('↪️ فوروارد ' + keep.length + ' پیام به…', list, async (keys) => { for (const k of keys) for (const x of keep) await XT2.doForward(x, k); toast('فوروارد شد'); });
+  }
+  async function selDelete() {
+    const l = await selMsgs(), key = S.cur, ids = l.map((x) => x.id), mine = l.every((x) => x.me);
+    const items = [{ label: '🗑️ حذف برای من', fn: async () => { await removeMsgs(key, ids); selEnd(); } }];
+    if (mine) items.push({ label: '🗑️ حذف برای همه', danger: true, fn: async () => {
+      if (!(await ask('حذف برای همه', { msg: ids.length + ' پیام از دستگاه گیرنده‌ها هم پاک می‌شود.', ok: 'حذف' }))) return;
+      await removeMsgs(key, ids); recipients(key).forEach((r) => sendCtl(r, { k: 'del', ids, ...(isGroup(key) ? { g: key.slice(2) } : {}) })); selEnd(); } });
+    openSheet('حذف ' + ids.length + ' پیام', items);
+  }
+  document.addEventListener('click', (e) => {
+    if (!SEL.on) return; const d = e.target.closest && e.target.closest('#msgs .msg'); if (!d) return;
+    e.preventDefault(); e.stopImmediatePropagation(); selToggle(d.dataset.id);
+  }, true);
+  window.addEventListener('load', () => {
+    const orig = window.msgMenu; if (typeof orig === 'function') window.msgMenu = (m) => (SEL.on ? selToggle(m.id) : orig(m));
+    const box = document.getElementById('msgs'); if (box) new MutationObserver(() => { if (SEL.on) selPaint(); }).observe(box, { childList: true });
+    const bk = document.getElementById('btnBack'); if (bk) bk.addEventListener('click', () => { if (SEL.on) selEnd(); }, true);
+  });
+
   /* ---------- لیست و هزینهٔ مشترک ---------- */
   const slKey = (k) => 'sl:' + k;
   async function slLoad(k) { return (await kvGet(slKey(k))) || { items: [] }; }
@@ -138,6 +193,7 @@ const XT3M = (() => {
     catch (e) { toast('ثبت نشد: ' + (e.message || '')); }
   }
   function msgItems(m, items) {
+    if (m.id && !SEL.on) items.unshift({ label: '☑️ انتخاب (چند پیام)', fn: () => selStart(m) });
     if (m.t && !m.sys && m.t.length > 1) items.push({ label: '⏰ یادآوری این پیام' + (guessTime(m.t) ? ' (' + guessTime(m.t) + ')' : ''), fn: () => remindFrom(m) });
     if (m.f && m.f.kind === 'audio' && S.cur && !isGroup(S.cur) && !isBot(S.cur)) items.push({ label: '🎶 پخش همین موسیقی با هم', fn: () => musicStart(S.cur, m) });
   }
@@ -197,6 +253,6 @@ const XT3M = (() => {
       ...(isGroup(key) ? [] : [{ label: '🛒 لیست و هزینهٔ مشترک', fn: () => openList(key) }]),
     ];
   }
-  return { pick, roomItems, msgItems, onCtl, closePage, openList, scanFlow, _t: { scanPage, pdfBuild, remindFrom, musicStart } };
+  return { selEnd, isSel: () => SEL.on, pick, roomItems, msgItems, onCtl, closePage, openList, scanFlow, _t: { scanPage, pdfBuild, remindFrom, musicStart } };
 })();
 window.XT3M = XT3M;

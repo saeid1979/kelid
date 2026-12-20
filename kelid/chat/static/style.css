@@ -460,3 +460,8 @@ body.pip #localV{display:none!important}
 #vidView[hidden]{display:none}#vidView video{width:100%;height:100%;object-fit:contain}
 #vidView .vx,#vidView .vsv{position:absolute;top:calc(env(safe-area-inset-top,0px) + 10px);z-index:2;width:42px;height:42px;border-radius:50%;border:0;background:#000a;color:#fff;font-size:18px}
 #vidView .vx{inset-inline-start:12px}#vidView .vsv{inset-inline-end:12px}
+
+#selBar{position:absolute;inset:0 0 auto 0;height:56px;z-index:8;display:none;align-items:center;gap:6px;padding:0 10px;background:var(--acc);color:var(--acc-ink);box-shadow:0 4px 16px #0004}
+body.selmode #selBar{display:flex}#selBar b{flex:1;font-size:15px}#selBar button{border:0;background:transparent;color:inherit;font-size:20px;padding:8px 10px;border-radius:10px}#selBar button:disabled{opacity:.4}#selBar button:active{background:#0002}
+body.selmode #msgs .msg{cursor:pointer}.msg.sel{outline:2px solid var(--acc);outline-offset:2px;box-shadow:0 0 0 6px color-mix(in srgb,var(--acc) 25%,transparent)}
+#room{position:relative}

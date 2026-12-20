@@ -402,7 +402,7 @@ const XT2 = (() => {
     const byEl = (id, close) => ({ id, open: () => { const e = document.querySelector(id); return !!e && !e.hidden; }, close });
     const L = [
       { id: 'room', open: () => document.body.classList.contains('inroom') && !$('#room').hidden, close: () => $('#btnBack').click() },
-      byEl('#ai', () => $('#aiBack').click()), byEl('#wbBox', () => wbEnd(true)), byEl('#xpg', () => XT3M.closePage()), byEl('#vidView', () => closeVid()), byEl('#stk', () => { $('#stk').hidden = true; }),
+      byEl('#ai', () => $('#aiBack').click()), byEl('#wbBox', () => wbEnd(true)), byEl('#xpg', () => XT3M.closePage()), byEl('#vidView', () => closeVid()), { id: 'sel', open: () => document.body.classList.contains('selmode'), close: () => XT3M.selEnd() }, byEl('#stk', () => { $('#stk').hidden = true; }),
       { id: 'pnl', open: () => !!document.querySelector('.pnl:not([hidden])'), close: () => XT.closePanels() },
       byEl('#viewer', () => $('#viewClose').click()), byEl('#prof', () => $('#profNo').click()), byEl('#cprof', () => $('#cpClose').click()),
       byEl('#modal', () => $('#modalClose').click()), byEl('#fxPanel', () => $('#fxClose').click()),
@@ -691,7 +691,7 @@ const XT2 = (() => {
     return [{ label: c.pinned ? '📌 برداشتن سنجاق' : '📌 سنجاق به بالای فهرست', fn: async () => { await togglePinChat(key); renderContacts(); } },
       { label: c.arch ? '📦 درآوردن از بایگانی' : '📦 بایگانی', fn: async () => { await toggleArch(key); renderContacts(); } }];
   }
-  return { forward, rowItems, isMuted, noteAdd, openNotes, schedList, maybeAI, voEl, tutorOn, TUTOR, init, inFields, outFields, richText, decorate, extras, metaMarks, onCtl, menuItems, roomItems, roomUi, newPoll, recVideo, createChannel, showStarred, wallMenu, lpOn, lpToggle, previewFor,
+  return { forward, doForward, toggleStar, rowItems, isMuted, noteAdd, openNotes, schedList, maybeAI, voEl, tutorOn, TUTOR, init, inFields, outFields, richText, decorate, extras, metaMarks, onCtl, menuItems, roomItems, roomUi, newPoll, recVideo, createChannel, showStarred, wallMenu, lpOn, lpToggle, previewFor,
     isEditing, commitEdit, cancelEdit, leaveRoom, enterRoom, clearDraft, decorateList, stopShare };
 })();
 window.XT2 = XT2;
