@@ -360,3 +360,11 @@ html[dir=ltr] .quote b{text-align:left}
 html[dir=ltr] .flip{transform:none}
 html[dir=ltr] #btnBack .i, html[dir=ltr] #aiBack .i{transform:scaleX(-1)}
 #askMsg{max-height:52dvh;overflow:auto}
+.wtBar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 10px;background:#0f6b5c;color:#fff;font-size:13px}
+.wtBar .wtL{font-weight:600;margin-inline-end:auto}.wtBar .wtR{display:flex;gap:2px}
+.wtBar button{border:0;background:#ffffff26;color:#fff;border-radius:10px;padding:4px 8px;font:inherit;font-size:15px}
+.wtBar input{flex:1;min-width:110px;border:0;border-radius:10px;padding:6px 10px;background:#ffffff2e;color:#fff;font:inherit;font-size:13px}.wtBar input::placeholder{color:#fffb}
+.wtBar .wtEnd{background:#b3261e;font-size:13px}
+.wtFloat{position:absolute;inset-inline:0;bottom:90px;display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;z-index:5}
+.wtB{background:#000b;color:#fff;padding:6px 14px;border-radius:16px;font-size:15px;max-width:80%;animation:wtup 5s ease-out forwards}
+@keyframes wtup{0%{opacity:0;transform:translateY(14px)}8%{opacity:1;transform:none}85%{opacity:1}100%{opacity:0;transform:translateY(-30px)}}

@@ -384,7 +384,7 @@ async function onControl(d, b) {
     const key = b.g ? 'g:' + b.g : d.from, c = findC(key);
     if (b.g && !(c && c.members.includes(d.from))) return;
     await setRx(key, String(b.id || ''), d.from, String(b.e || '').slice(0, 8));
-  } else if (b.k === 'edit' || b.k === 'vote' || b.k === 'pin' || b.k === 'ttl') { await XT2.onCtl(d, b);
+  } else if (b.k === 'edit' || b.k === 'vote' || b.k === 'pin' || b.k === 'ttl' || b.k === 'wt') { await XT2.onCtl(d, b);
   } else if (b.k === 'gmv' || b.k === 'loc') { await XT.onCtl(d, b);
   } else if (b.k === 'gleave') {
     const gk = 'g:' + String(b.gid || ''), c = findC(gk);

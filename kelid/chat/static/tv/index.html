@@ -1838,6 +1838,24 @@ buildSources();
   if(!TV&&ls('globe',true)&&!sessionStorage.getItem('globeSeen')){sessionStorage.setItem('globeSeen','1');openG()}
 })();
 if(!APP&&'serviceWorker' in navigator&&location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script><script>
+/* پل «تماشا با هم»: فقط وقتی داخل پیام‌رسان (iframe) باز است */
+(function(){
+  if(window.parent===window)return;
+  const brief=c=>c?{name:String(c.name||'').slice(0,80),url:String(c.url||'').slice(0,600),ref:String(c.ref||'').slice(0,300),ua:String(c.ua||'').slice(0,200)}:null;
+  let last=null;
+  setInterval(()=>{if(typeof cur==='undefined'||cur===last)return;last=cur;if(cur&&cur.url)parent.postMessage({wt:1,ev:'cur',ch:brief(cur)},'*')},800);
+  addEventListener('message',e=>{
+    if(e.source!==parent)return;const d=e.data;if(!d||d.wt!==1)return;
+    if(d.act==='get'){if(typeof cur!=='undefined'&&cur&&cur.url)parent.postMessage({wt:1,ev:'cur',ch:brief(cur)},'*');return}
+    if(d.act==='play'&&d.ch&&d.ch.url){
+      /* فقط کانالی که در فهرست خودت هست پخش می‌شود (لینک دلخواه دوست روی گوشی تو باز نمی‌شود) */
+      const L=allChannels(),c=L.find(x=>x.url===d.ch.url)||L.find(x=>x.name===d.ch.name);
+      if(!c){parent.postMessage({wt:1,ev:'missing',name:String(d.ch.name||'')},'*');return}
+      play(c);last=cur;
+    }
+  });
+})();
 </script>
 </body>
 </html>

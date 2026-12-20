@@ -43,8 +43,13 @@ USERNAME_RE = re.compile(r"^[a-z0-9_]{3,20}$")
 GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 AI_KEY = os.environ.get("AI_API_KEY", "").strip()
-AI_URL = os.environ.get("AI_BASE_URL", "").strip() or "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
-AI_MODEL = os.environ.get("AI_MODEL", "").strip() or "gemini-2.5-flash"
+AI_URL = os.environ.get("AI_BASE_URL", "").strip() or "https://generativelanguage.googleapis.com/v1beta/openai"
+if not AI_URL.rstrip("/").endswith("/chat/completions"):  # تنظیم «کلید» فقط آدرس پایه را نگه می‌دارد
+    AI_URL = AI_URL.rstrip("/") + "/chat/completions"
+AI_MODEL = os.environ.get("AI_MODEL", "").strip()
+# بدون AI_MODEL، به‌ترتیب مدل‌های جدید گوگل را امتحان می‌کنیم؛ اولین مدلی که جواب بدهد یادآوری می‌شود
+AI_MODELS = list(dict.fromkeys(([AI_MODEL] if AI_MODEL else []) + ["gemini-flash-latest", "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash-lite"]))
+_ai_good = [None]
 AI_SYSTEM = ("You are a helpful, honest and knowledgeable AI assistant inside a private messenger. "
              "Reply in the same language the user writes in (Persian by default). Be clear and reasonably concise; "
              "use short paragraphs, lists and code blocks when they help. If you are unsure, say so.")
@@ -292,12 +297,56 @@ async def h_user(req):
     return jresp({"username": name, "pubkey": row[0], "dn": (p[0] or "") if p else "", "photo": (p[1] or "") if p else "", "since": (p[2] or 0) if p else 0})
 
 
+class AIError(Exception):
+    def __init__(self, code, msg):
+        super().__init__(msg)
+        self.code, self.msg = code, msg
+
+
+def _llm(make_body, timeout):
+    """OpenAI-compatible chat call with retry on busy errors and fallback across models."""
+    good = _ai_good[0]
+    order = ([good] if good in AI_MODELS else []) + [m for m in AI_MODELS if m != good]
+    last = AIError(0, "به سرویس هوش مصنوعی وصل نشد")
+    for model in order:
+        for attempt in (0, 1):
+            try:
+                r = urllib.request.Request(AI_URL, data=make_body(model), headers={"Content-Type": "application/json", "Authorization": "Bearer " + AI_KEY})
+                with urllib.request.urlopen(r, timeout=timeout) as resp:
+                    d = json.loads(resp.read().decode("utf-8"))
+                text = ((d["choices"][0]["message"].get("content")) or "").strip()
+                _ai_good[0] = model
+                return text
+            except urllib.error.HTTPError as e:
+                try:
+                    detail = e.read()[:300].decode("utf-8", "replace")
+                except Exception:
+                    detail = ""
+                print(f"[chat] AI {model} HTTP {e.code}: {detail}", flush=True)
+                if e.code == 429:
+                    last = AIError(429, "سرویس هوش مصنوعی پر است؛ کمی بعد دوباره بپرسید")
+                elif e.code in (401, 403) or "API key" in detail:
+                    last = AIError(e.code, "کلید API هوش مصنوعی نامعتبر یا بدون دسترسی است (%d)" % e.code)
+                elif e.code >= 500:
+                    last = AIError(e.code, "سرویس هوش مصنوعی گوگل موقتاً در دسترس نیست (%d)؛ چند لحظه بعد دوباره بپرس" % e.code)
+                else:
+                    last = AIError(e.code, "خطا از سرویس هوش مصنوعی (%d)" % e.code)
+                if e.code in (429, 500, 502, 503, 504) and attempt == 0:
+                    time.sleep(2)
+                    continue
+                break
+            except (urllib.error.URLError, TimeoutError, OSError, ValueError, KeyError, IndexError) as e:
+                print(f"[chat] AI {model} {type(e).__name__}: {e}", flush=True)
+                last = AIError(0, "به سرویس هوش مصنوعی وصل نشد")
+                if attempt == 0 and not isinstance(e, (ValueError, KeyError, IndexError)):
+                    time.sleep(1)
+                    continue
+                break
+    raise last
+
+
 def _ai_call(msgs):
-    body = json.dumps({"model": AI_MODEL, "messages": [{"role": "system", "content": AI_SYSTEM}] + msgs}).encode()
-    r = urllib.request.Request(AI_URL, data=body, headers={"Content-Type": "application/json", "Authorization": "Bearer " + AI_KEY})
-    with urllib.request.urlopen(r, timeout=90) as resp:
-        d = json.loads(resp.read().decode("utf-8"))
-    return (d["choices"][0]["message"]["content"] or "").strip()
+    return _llm(lambda model: json.dumps({"model": model, "messages": [{"role": "system", "content": AI_SYSTEM}] + msgs}).encode(), 90)
 
 
 async def h_ai_status(req):
@@ -333,9 +382,8 @@ async def h_ai(req):
         return err("درخواست نامعتبر", 400)
     try:
         reply = await asyncio.to_thread(_ai_call, msgs)
-    except urllib.error.HTTPError as e:
-        print(f"[chat] AI HTTP {e.code}", flush=True)
-        return err("سرویس هوش مصنوعی پر است؛ کمی بعد دوباره بپرسید" if e.code == 429 else "خطا از سرویس هوش مصنوعی (%d)" % e.code, 502)
+    except AIError as e:
+        return err(e.msg, 429 if e.code == 429 else 502)
     except Exception as e:
         print(f"[chat] AI error {type(e).__name__}: {e}", flush=True)
         return err("به سرویس هوش مصنوعی وصل نشد", 502)
@@ -390,13 +438,11 @@ async def bot_deliver(user, text):
 
 
 def _stt_call(wav_b64):
-    body = json.dumps({"model": AI_MODEL, "messages": [{"role": "user", "content": [
-        {"type": "text", "text": "Transcribe this audio exactly in its original language (Persian, Spanish, English, Turkish ...). Output only the transcript text, no commentary. If there is no speech, output an empty string."},
-        {"type": "input_audio", "input_audio": {"data": wav_b64, "format": "wav"}}]}]}).encode()
-    r = urllib.request.Request(AI_URL, data=body, headers={"Content-Type": "application/json", "Authorization": "Bearer " + AI_KEY})
-    with urllib.request.urlopen(r, timeout=120) as resp:
-        d = json.loads(resp.read().decode("utf-8"))
-    return (d["choices"][0]["message"]["content"] or "").strip()
+    def body(model):
+        return json.dumps({"model": model, "messages": [{"role": "user", "content": [
+            {"type": "text", "text": "Transcribe this audio exactly in its original language (Persian, Spanish, English, Turkish ...). Output only the transcript text, no commentary. If there is no speech, output an empty string."},
+            {"type": "input_audio", "input_audio": {"data": wav_b64, "format": "wav"}}]}]}).encode()
+    return _llm(body, 120)
 
 
 async def h_transcribe(req):
@@ -417,9 +463,8 @@ async def h_transcribe(req):
         return err("فایل صوتی نامعتبر است", 400)
     try:
         text = await asyncio.to_thread(_stt_call, base64.b64encode(raw).decode())
-    except urllib.error.HTTPError as e:
-        print(f"[chat] STT HTTP {e.code}", flush=True)
-        return err("سرویس هوش مصنوعی پر است؛ کمی بعد دوباره امتحان کنید" if e.code == 429 else "خطا از سرویس تبدیل صوت (%d)" % e.code, 502)
+    except AIError as e:
+        return err(e.msg, 429 if e.code == 429 else 502)
     except Exception as e:
         print(f"[chat] STT error {type(e).__name__}: {e}", flush=True)
         return err("به سرویس هوش مصنوعی وصل نشد", 502)

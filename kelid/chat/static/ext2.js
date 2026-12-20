@@ -128,6 +128,7 @@ const XT2 = (() => {
       let idx = (Array.isArray(b.i) ? b.i : []).map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n < m.pl.o.length);
       idx = [...new Set(idx)]; if (!m.pl.mu) idx = idx.slice(0, 1);
       m.pl.v = m.pl.v || {}; if (idx.length) m.pl.v[d.from] = idx; else delete m.pl.v[d.from]; await refresh(key, m);
+    } else if (b.k === 'wt') { wtOnCtl(d, b);
     } else if (b.k === 'pin') {
       if (!c || (c.channel && d.from !== c.admin)) return;
       c.pin = b.on ? { id: String(b.id || '').slice(0, 64), t: String(b.t || '').slice(0, 80), by: d.from } : null; await saveContacts(); if (S.cur === key) renderPin();
@@ -377,6 +378,7 @@ const XT2 = (() => {
       { label: isMuted(key) ? '🔔 روشن کردن صدای این گفتگو' : '🔕 بی‌صدا کردن این گفتگو', fn: () => (isMuted(key) ? (async () => { c.mute = 0; await saveContacts(); toast('صدا روشن شد'); })() : muteMenu(key)) },
       ...(isGroup(key) ? [] : [{ label: '🎵 زنگ مخصوص این مخاطب' + (c.rt ? ': ' + (MELODIES.find((m) => m.id === c.rt) || {}).name : ''), fn: () => ringMenu(key) }]),
       { label: '⏰ ارسال زمان‌بندی‌شده', fn: () => schedSend(key) },
+      ...(isGroup(key) ? [] : [{ label: '📺 تماشا با هم (تلویزیون)', fn: () => wtInvite(key) }]),
       { label: '🧠 خلاصهٔ گفتگو با هوش مصنوعی', fn: () => summarize(key) },
       { label: c.pinned ? '📌 برداشتن سنجاق گفتگو' : '📌 سنجاق گفتگو (بالای فهرست)', fn: () => togglePinChat(key) },
       { label: c.arch ? '📦 خروج از بایگانی' : '📦 بایگانی گفتگو', fn: () => toggleArch(key) },
@@ -518,6 +520,70 @@ const XT2 = (() => {
     b.onclick = () => { ls('tut', tutorOn() ? '0' : '1'); paint(); toast(tutorOn() ? 'مدرس اسپانیایی روشن شد؛ به اسپانیایی (یا فارسی) بنویس' : 'مدرس اسپانیایی خاموش شد'); };
     clr.before(b); paint();
   }
+
+
+  /* ---------- تماشا با هم (تلویزیون همگام) ---------- */
+  let wt = null;                                   // { peer, joined, ch, bar }
+  const tvWin = () => { const f = document.querySelector('#pnl_tv iframe'); return f && f.contentWindow; };
+  const tvSend = (o) => { const w = tvWin(); if (w) w.postMessage({ wt: 1, ...o }, '*'); };
+  const cleanCh = (c) => (c && typeof c === 'object' && typeof c.url === 'string' && c.url ? { name: String(c.name || '').slice(0, 80), url: c.url.slice(0, 600), ref: String(c.ref || '').slice(0, 300), ua: String(c.ua || '').slice(0, 200) } : null);
+  function wtFloat(txt) {
+    const p = document.getElementById('pnl_tv'); if (!p) return;
+    let f = p.querySelector('.wtFloat'); if (!f) { f = el('div', 'wtFloat'); p.append(f); }
+    const b = el('div', 'wtB', txt); f.append(b); setTimeout(() => b.remove(), 5000);
+  }
+  function wtMount() {
+    const p = document.getElementById('pnl_tv'); if (!p || p.querySelector('.wtBar')) return;
+    const bar = el('div', 'wtBar'), lab = el('span', 'wtL', '👥 ' + T('تماشا با') + ' ' + titleOf(wt.peer));
+    const row = el('div', 'wtR');
+    ['👍', '😂', '😮', '❤️', '👏'].forEach((e0) => { const b = el('button', '', e0); b.type = 'button'; b.onclick = () => { if (wt && wt.joined) { sendCtl(wt.peer, { k: 'wt', a: 'say', t: e0 }); wtFloat('من: ' + e0); } else toast('هنوز نپیوسته'); }; row.append(b); });
+    const inp = el('input'); inp.placeholder = T('پیام کوتاه…'); inp.maxLength = 80;
+    inp.onkeydown = (ev) => { if (ev.key === 'Enter' && inp.value.trim() && wt && wt.joined) { const t = inp.value.trim(); sendCtl(wt.peer, { k: 'wt', a: 'say', t }); wtFloat('من: ' + t); inp.value = ''; } };
+    const end = el('button', 'wtEnd', '⏹ ' + T('پایان')); end.type = 'button'; end.onclick = () => wtEnd(true);
+    bar.append(lab, row, inp, end); p.querySelector('.tvH').after(bar);
+    wt.bar = bar;
+    new MutationObserver(() => { if (p.hidden && wt) wtEnd(true); }).observe(p, { attributes: true, attributeFilter: ['hidden'] });
+  }
+  function wtOpen() {
+    XT.openTV(); wtMount();
+    const f = document.querySelector('#pnl_tv iframe'); if (f && !f._wt) { f._wt = 1; f.addEventListener('load', () => { if (wt && wt.ch) tvSend({ act: 'play', ch: wt.ch }); }); }
+  }
+  function wtEnd(notifyPeer) {
+    const w = wt; wt = null; if (!w) return;
+    if (notifyPeer) sendCtl(w.peer, { k: 'wt', a: 'end' });
+    const p = document.getElementById('pnl_tv'); if (p) { const b = p.querySelector('.wtBar'); if (b) b.remove(); const f = p.querySelector('.wtFloat'); if (f) f.remove(); if (!p.hidden) XT.closePanels(); }
+    toast('تماشای مشترک تمام شد');
+  }
+  function wtInvite(key) {
+    if (isGroup(key) || isBot(key)) return toast('تماشا با هم فقط در گفتگوی دو نفره ممکن است');
+    if (wt) return toast('یک تماشای مشترک باز است');
+    wt = { peer: key, joined: false, host: true }; sendCtl(key, { k: 'wt', a: 'inv' }); toast('دعوت فرستاده شد؛ منتظر پیوستن ' + titleOf(key));
+    wtOpen();
+  }
+  function wtOnCtl(d, b) {
+    const from = d.from, a = String(b.a || '');
+    if (a === 'inv') {
+      if (wt || call || g) return sendCtl(from, { k: 'wt', a: 'busy' });
+      pushMsg(from, { id: uid(), me: false, sys: true, t: '📺 ' + titleOf(from) + ' تو را به تماشا با هم دعوت کرد', ts: Date.now() });
+      if (document.visibilityState !== 'visible') notify(titleOf(from), { body: '📺 دعوت به تماشا با هم', tag: 'wt' });
+      openSheet('📺 ' + titleOf(from) + ' تو را به تماشا با هم دعوت کرد', [
+        { label: '✅ بپیوند', fn: () => { if (wt) return; wt = { peer: from, joined: true }; sendCtl(from, { k: 'wt', a: 'acc' }); wtOpen(); } },
+        { label: '❌ رد', fn: () => sendCtl(from, { k: 'wt', a: 'rej' }) },
+      ]);
+      return;
+    }
+    if (!wt || wt.peer !== from) return;
+    if (a === 'acc') { wt.joined = true; toast(titleOf(from) + ' پیوست'); if (wt.ch) sendCtl(from, { k: 'wt', a: 'ch', ch: wt.ch }); else tvSend({ act: 'get' }); }
+    else if (a === 'rej' || a === 'busy') { toast(a === 'rej' ? 'دعوت رد شد' : titleOf(from) + ' مشغول است'); wtEnd(false); }
+    else if (a === 'end') wtEnd(false);
+    else if (a === 'ch') { const c = cleanCh(b.ch); if (c && wt.joined) { wt.ch = c; tvSend({ act: 'play', ch: c }); wtFloat('📺 ' + c.name); } }
+    else if (a === 'say') { const t = String(b.t || '').slice(0, 80); if (t) wtFloat(titleOf(from) + ': ' + t); }
+  }
+  window.addEventListener('message', (ev) => {
+    const w = tvWin(); if (!w || ev.source !== w || !ev.data || ev.data.wt !== 1 || !wt) return;
+    if (ev.data.ev === 'cur') { const c = cleanCh(ev.data.ch); if (!c) return; wt.ch = c; if (wt.joined) sendCtl(wt.peer, { k: 'wt', a: 'ch', ch: c }); }
+    else if (ev.data.ev === 'missing') toast('این کانال در فهرست تو نیست: ' + String(ev.data.name || '').slice(0, 40));
+  });
 
   /* ---------- بلندی صدای طرف مقابل در تماس ---------- */
   function initVol() {
