@@ -593,6 +593,7 @@ const esc=s=>s.replace(/[&<>"]/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&qu
     history.replaceState(null,'',location.pathname);}})();
 const APP=/JavidTvApp/.test(navigator.userAgent)||!!(window.parent&&window.parent!==window&&window.parent.AndroidApp&&window.parent.AndroidApp.tvProxy);
 const SELF=location.protocol==='http:'&&!/github\.io$/.test(location.hostname);
+if(APP&&!window.JavidAndroid)window.JavidAndroid={licenseRequired(){return false},licenseOk(){return true}}; /* داخل چت: پل بومی TV نیست؛ فقط پراکسی هست */
 const PROXY=APP?location.origin+'/p':(SELF?location.origin:(ls('proxy','')||'').replace(/\/+$/,''));
 const wrap=c=>PROXY?PROXY+'/?u='+encodeURIComponent(c.url)+(c.ref?'&r='+encodeURIComponent(c.ref):'')+(c.ua?'&ua='+encodeURIComponent(c.ua):''):c.url;
 function why(c,d){
