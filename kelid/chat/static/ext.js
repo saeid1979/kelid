@@ -267,6 +267,10 @@ const XT = (() => {
   };
   function openPanel(k) {
     const d = PANELS[k], id = 'pnl_' + k;
+    if (k === 'tv') try {   // تلویزیونِ داخل چت زبان گوشی (انگلیسی) را برنمی‌دارد؛ هم‌زبان با خود چت باز می‌شود
+      if (!localStorage.getItem('uiLang')) localStorage.setItem('uiLang', JSON.stringify(typeof EN !== 'undefined' && EN ? 'en' : 'fa'));
+      if (!localStorage.getItem('myChannels') && localStorage.getItem('seedIran1') && !localStorage.getItem('tvSeedFix')) { localStorage.removeItem('seedIran1'); localStorage.setItem('tvSeedFix', '1'); }
+    } catch {}
     let p = document.getElementById(id);
     if (!p) {
       p = el('div'); p.id = id; p.className = 'pnl';
