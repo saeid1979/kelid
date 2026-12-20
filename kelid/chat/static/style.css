@@ -399,3 +399,10 @@ html[dir=ltr] #btnBack .i, html[dir=ltr] #aiBack .i{transform:scaleX(-1)}
 .accH.open{color:var(--acc,#25a99a)}
 .accB{display:flex;flex-direction:column;gap:6px;padding:4px 0 4px 0;border-inline-start:3px solid var(--acc,#25a99a);margin-inline-start:6px;padding-inline-start:6px}
 .accB[hidden]{display:none}
+/* حالت تصویر در تصویر (وقتی دکمهٔ هوم زده می‌شود) */
+body.pip #call{inset:0!important;width:100vw!important;height:100vh!important}
+body.pip #call>*:not(#remoteV):not(#callInfo){display:none!important}
+body.pip #callInfo{transform:scale(.55);transform-origin:center}
+body.pip #callDbg,body.pip #callQ,body.pip #callState{display:none}
+body.pip #remoteV{object-fit:cover}
+body.pip #localV{display:none!important}

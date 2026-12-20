@@ -1308,6 +1308,7 @@ async function flushCallNotes() {
 }
 setInterval(() => { flushCallNotes().catch(() => {}); }, 4000);
 window.addEventListener('online', () => setTimeout(() => flushCallNotes().catch(() => {}), 2500));
+setInterval(() => { try { if (window.AndroidApp && AndroidApp.setInCall) { const v = !!call && $('#incoming').hidden; if (v !== window.__ic) { window.__ic = v; AndroidApp.setInCall(v); } } } catch {} }, 700);
 async function startCall(video) {
   const peer = S.cur; if (!peer) return;
   if (call && !call.t0 && Date.now() - (call.born || 0) > 60000) { try { endCall('', false, true); } catch {} call = null; }
