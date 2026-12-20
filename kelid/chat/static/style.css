@@ -465,3 +465,8 @@ body.pip #localV{display:none!important}
 body.selmode #selBar{display:flex}#selBar b{flex:1;font-size:15px}#selBar button{border:0;background:transparent;color:inherit;font-size:20px;padding:8px 10px;border-radius:10px}#selBar button:disabled{opacity:.4}#selBar button:active{background:#0002}
 body.selmode #msgs .msg{cursor:pointer}.msg.sel{outline:2px solid var(--acc);outline-offset:2px;box-shadow:0 0 0 6px color-mix(in srgb,var(--acc) 25%,transparent)}
 #room{position:relative}
+
+#callBtns #cAudio,#callBtns #cBoost,#callBtns #cSum,#callBtns #cShare{font-size:22px}
+.callSig{position:absolute;top:calc(56px + env(safe-area-inset-top));inset-inline:0;margin-inline:auto;width:max-content;max-width:86%;z-index:3;font-size:12px;padding:4px 12px;border-radius:999px;background:#00000050;color:#fff;backdrop-filter:blur(8px)}
+.callSig.mid{background:#a8741a99}.callSig.bad{background:#b3261eb0}.callSig[hidden],.callBan[hidden]{display:none}
+.callBan{position:absolute;top:calc(88px + env(safe-area-inset-top));inset-inline:16px;z-index:3;text-align:center;font-size:13px;padding:8px 12px;border-radius:12px;background:#000000a0;color:#fff}

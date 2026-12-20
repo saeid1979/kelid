@@ -1197,7 +1197,7 @@ async function restartCall(msg) {
   const c = call; if (!c || !c.pc || !c.t0) return;
   if (msg) toast(msg);
   if (c.role !== 'caller') return sendSignal(c.peer, { k: 'rreq', id: c.id }).catch(() => {});
-  if (c.restarting && Date.now() - c.restarting < 4000) return; c.restarting = Date.now();
+  if (c.restarting && Date.now() - c.restarting < 4000) return; c.restarting = c.reconn = Date.now();
   try { c.pc.restartIce(); const o = await c.pc.createOffer({ iceRestart: true }); o.sdp = tuneSdp(o.sdp); await c.pc.setLocalDescription(o); await sendSignal(c.peer, { k: 'roffer', id: c.id, sdp: c.pc.localDescription.toJSON() }); } catch (e) { console.warn('restart', e); }
 }
 window.addEventListener('online', () => { if (call && call.t0) setTimeout(() => restartCall(), 800); });
@@ -1299,12 +1299,13 @@ async function makePC() {
 }
 let statT = null;
 function startStats(pc) {
-  clearInterval(statT); let prev = null; const q = $('#callQ');
+  clearInterval(statT); let prev = null, pl = 0, pr = 0; const q = $('#callQ');
   statT = setInterval(async () => {
     if (!call || call.pc !== pc) { clearInterval(statT); q.hidden = true; return; }
     try {
       const rep = await pc.getStats(); let vin, rtt, rel = false, lost = 0, recv = 0; const now = Date.now();
       rep.forEach((r) => { if (r.type === 'inbound-rtp' && r.kind === 'video') vin = r; if (r.type === 'inbound-rtp') { lost += r.packetsLost || 0; recv += r.packetsReceived || 0; } if (r.type === 'candidate-pair' && (r.nominated || r.state === 'succeeded') && r.currentRoundTripTime !== undefined) rtt = r.currentRoundTripTime; if (r.type === 'local-candidate' && r.candidateType === 'relay') rel = true; });
+      const dl = lost - pl, dr = recv - pr; pl = lost; pr = recv; try { XT4.onStats({ rtt, lossRatio: dl + dr > 20 ? Math.max(0, dl) / (dl + dr) : 0 }); } catch {}
       const parts = [];
       if (vin && vin.frameWidth) { const kbps = prev ? Math.round(((vin.bytesReceived - prev.b) * 8) / (now - prev.t)) : 0; prev = { b: vin.bytesReceived, t: now }; parts.push(vin.frameHeight + 'p', Math.round(vin.framesPerSecond || 0) + ' fps', (kbps / 1000).toFixed(1) + ' Mbps'); }
       if (rtt !== undefined) parts.push('تأخیر ' + Math.round(rtt * 1000) + 'ms');
@@ -1318,12 +1319,12 @@ function showCall(video, state) {
   el.call.hidden = false; el.call.className = (video ? 'video' : 'audio') + ' calling'; el.name.textContent = call.peer; el.state.textContent = state;
   paintAv($('#callAvatar'), call.peer); el.name.textContent = titleOf(call.peer); { const [a, b] = hueOf(call.peer); el.call.style.setProperty('--a', a); el.call.style.setProperty('--b', b); }
   el.lv.srcObject = call.stream; el.lv.hidden = !video;
-  $('#cMute').className = ''; $('#cCam').className = ''; $('#cCam').hidden = !video;
+  $('#cMute').className = ''; $('#cCam').className = ''; $('#cCam').hidden = !video; $('#cAudio').hidden = !video;
 }
 function onConnected() {
   if (call.t0) return; uiPoke($('#call'), () => call && call.t0 && call.video);
   call.t0 = Date.now(); ring(false); el.call.classList.add('connected'); el.call.classList.remove('calling');
-  tickTimer = setInterval(() => { const s = Math.floor((Date.now() - call.t0) / 1000); el.state.textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0') + (navigator.onLine === false ? ' · 📵 اینترنت قطع شد' : call.pc && call.pc.connectionState && call.pc.connectionState !== 'connected' ? ' · ⚠️ اتصال ضعیف' : ''); }, 500);
+  tickTimer = setInterval(() => { const s = Math.floor((Date.now() - call.t0) / 1000); el.state.textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0') + (navigator.onLine === false ? ' · 📵 اینترنت قطع شد' : call.pc && call.pc.connectionState && call.pc.connectionState !== 'connected' ? (call.reconn ? ' · 🔄 اتصال دوباره…' : ' · ⚠️ اتصال ضعیف') : ''); }, 500);
   if (navigator.wakeLock) navigator.wakeLock.request('screen').then((w) => (wake = w)).catch(() => {});
 }
 
@@ -1413,7 +1414,7 @@ async function onSignal(d) {
 }
 function endCall(msg, notify = true, noAnswer = false, why) {
   const c = call; if (!c) return;
-  if (c.role === 'caller' && !c.t0 && !c.sent && !isGroup(c.peer)) queueCallNote(c.peer, c.video); if (window.FX) FX.stop(); $('#fxPanel').hidden = true; try { XT3.onCallEnd(c); } catch {} call = null;
+  if (c.role === 'caller' && !c.t0 && !c.sent && !isGroup(c.peer)) queueCallNote(c.peer, c.video); if (window.FX) FX.stop(); $('#fxPanel').hidden = true; try { XT3.onCallEnd(c); XT4.reset(); } catch {} call = null;
   if (notify) sendSignal(c.peer, { k: 'bye', id: c.id, why: why || (c.role === 'callee' && !c.t0 && !c.pc ? 'reject' : 'end') }).catch(() => {});
   ring(false); clearInterval(tickTimer); if (wake) wake.release().catch(() => {}); wake = null;
   try { c.pc && c.pc.close(); } catch {}
