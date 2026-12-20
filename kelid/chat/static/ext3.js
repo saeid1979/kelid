@@ -19,8 +19,11 @@ const XT3 = (() => {
     const tracks = c.stream ? c.stream.getAudioTracks() : []; if (!tracks.length) return;
     const stream = new MediaStream([tracks[0].clone()]);
     const mt = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm'].find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
-    CS.stream = stream; CS.mt = mt; CS.active = true; csSeg();
-    toast('📝 خلاصه‌ساز تماس روشن شد');
+    CS.stream = stream; CS.mt = mt; CS.active = false; const cs0 = CS;
+    window.aiGate(2 * 3600e3, 'خلاصه‌ساز تماس، صدای تو را قطعه‌قطعه برای تبدیل به متن و سپس متن را برای خلاصه‌سازی به هوش مصنوعی می‌فرستد.').then((ok) => {
+      if (CS !== cs0) return; if (!ok) { try { stream.getTracks().forEach((t) => t.stop()); } catch {} CS = null; return toast('خلاصه‌ساز تماس لغو شد'); }
+      CS.active = true; csSeg(); toast('📝 خلاصه‌ساز تماس روشن شد');
+    });
   }
   function csSeg() {
     if (!CS || !CS.active) return;

@@ -57,7 +57,19 @@ async function decryptFrom(peer, p) {
 }
 
 /* ---------- API ---------- */
+const relayOn = () => { try { return localStorage.getItem('relay') === '1'; } catch { return false; } };
+const icePol = (ice) => (relayOn() ? { iceTransportPolicy: 'relay' } : {});
+const aiWarnOn = () => { try { return localStorage.getItem('aiw') !== '0'; } catch { return true; } };
+let aiUntil = 0;
+/* هشدار قبل از هر استفاده از هوش مصنوعی: متن/صدا از رمزنگاری سرتاسری خارج می‌شود */
+async function aiGate(ttl = 60000, what = '') {
+  if (!aiWarnOn() || Date.now() < aiUntil) return true;
+  const ok = await ask('⚠️ ارسال به هوش مصنوعی', { msg: (what ? what + '\n\n' : '') + 'این قابلیت متن یا صدای مربوط را به سرویس هوش مصنوعی می‌فرستد و آن بخش دیگر رمزنگاری سرتاسری ندارد. ادامه می‌دهی؟', ok: 'ادامه' });
+  if (ok) aiUntil = Date.now() + ttl; return ok;
+}
+window.aiGate = aiGate;
 async function api(path, body) {
+  if (/^\/api\/ai(\/|$)/.test(path) && !/^\/api\/ai\/status/.test(path) && !(await aiGate())) throw new Error('لغو شد');
   const r = await fetch(path, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', ...(S.token ? { Authorization: 'Bearer ' + S.token } : {}) }, body: body ? JSON.stringify(body) : undefined });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(j.error || 'خطای ' + r.status), { status: r.status });
@@ -929,10 +941,12 @@ function settingsMenu(cat) {
     { label: S.hide ? '👁️ آخرین بازدید و «در حال تایپ»: خاموش (روشن کن)' : '👁️ آخرین بازدید و «در حال تایپ»: روشن (خاموش کن)', fn: async () => { S.hide = !S.hide; await kvSet('hidePres', S.hide); wsSend({ type: 'prefs', hide: S.hide }); refreshPresence(); toast(S.hide ? 'دیگر وضعیت شما دیده نمی‌شود (و وضعیت دیگران را هم نمی‌بینید)' : 'وضعیت آنلاین و تایپ روشن شد'); } },
     { label: '🎵 ملودی زنگ: ' + melody().name, fn: () => openSheet('ملودی زنگ تماس', MELODIES.map((m) => ({ label: (m.id === melody().id ? '✓ ' : '🎵 ') + m.name, fn: () => { try { localStorage.setItem('rt', m.id); } catch {} ring(true); setTimeout(() => ring(false), m.n[m.n.length - 1][1] * 1000 + 800); toast('ملودی: ' + m.name); } }))) },
     { label: '📞 بلندی بوق انتظار (تماس‌گیرنده): ' + Math.round(backVol() * 100) + '٪', fn: () => openSheet('بلندی بوق انتظار', [0, 0.1, 0.25, 0.5, 0.75, 1].map((v) => ({ label: (Math.abs(backVol() - v) < 0.01 ? '✓ ' : '📞 ') + (v ? Math.round(v * 100) + '٪' : 'بی‌صدا'), fn: () => { try { localStorage.setItem('bv', String(v)); } catch {} ring(true, 'back'); setTimeout(() => ring(false), 1500); } }))) },
+    { label: '🛡️ پنهان‌کردن IP (همیشه از رله): ' + (relayOn() ? 'روشن' : 'خاموش'), fn: () => { try { localStorage.setItem('relay', relayOn() ? '0' : '1'); } catch {} toast(relayOn() ? 'روشن شد: تماس بعدی از سرور رله می‌گذرد و IP تو دیده نمی‌شود (تأخیر کمی بیشتر)' : 'خاموش شد'); } },
+    { label: '⚠️ هشدار قبل از ارسال به هوش مصنوعی: ' + (aiWarnOn() ? 'روشن' : 'خاموش'), fn: () => { try { localStorage.setItem('aiw', aiWarnOn() ? '0' : '1'); } catch {} toast('هشدار ' + (aiWarnOn() ? 'روشن شد' : 'خاموش شد')); } },
   ];
   const iAcc = items.push({ label: '🎨 رنگ برنامه: ' + ACCENTS[curAccent()][0], fn: () => openSheet('رنگ برنامه', Object.entries(ACCENTS).map(([id, v]) => ({ label: (id === curAccent() ? '✓ ' : '🎨 ') + v[0], fn: () => applyAccent(id) }))) }) - 1;
   const iSt = S.admin ? items.push({ label: '📊 وضعیت سرور', fn: serverStatus }) - 1 : -1;
-  const sets = { look: [0, iAcc, 1, 8, 10, ...(iSt >= 0 ? [iSt] : [])], call: [2, 3, 13, 11, 14], backup: [4, 5, 6, 7], priv: [12, 9] }, titles = { look: '🎨 ظاهر و پروفایل', call: '📞 تماس', backup: '☁️ پشتیبان‌گیری', priv: '🔒 حریم خصوصی', app: '🔄 برنامه' };
+  const sets = { look: [0, iAcc, 1, 8, 10, ...(iSt >= 0 ? [iSt] : [])], call: [2, 3, 13, 11, 14, 15], backup: [4, 5, 6, 7], priv: [12, 9, 16] }, titles = { look: '🎨 ظاهر و پروفایل', call: '📞 تماس', backup: '☁️ پشتیبان‌گیری', priv: '🔒 حریم خصوصی', app: '🔄 برنامه' };
   const upd = window.AndroidApp && AndroidApp.checkUpdate ? [{ label: '🔄 بررسی نسخه جدید برنامه', fn: () => AndroidApp.checkUpdate() }] : [];
   if (cat === 'entries') return Object.keys(titles).filter((k) => k !== 'app' || upd.length).flatMap((k) => [{ head: titles[k], acc: true }, ...(k === 'app' ? upd : sets[k].map((i) => items[i]))]);
   if (cat) return openSheet(titles[cat].replace(/^\S+\s/, ''), cat === 'app' ? upd : sets[cat].map((i) => items[i]));
@@ -985,7 +999,7 @@ function gPeer(user) {
   return (g.pp[user] = (async () => {
     await me.ready;
     let ice = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] }; try { ice = await api('/api/ice'); } catch {}
-    const pc = new RTCPeerConnection({ ...ice, bundlePolicy: 'max-bundle', iceCandidatePoolSize: 2 }), e = { pc, cand: [], tile: gTile(user) }; me.pcs[user] = e;
+    const pc = new RTCPeerConnection({ ...ice, ...icePol(), bundlePolicy: 'max-bundle', iceCandidatePoolSize: 2 }), e = { pc, cand: [], tile: gTile(user) }; me.pcs[user] = e;
     me.stream.getTracks().forEach((t) => pc.addTrack(t, me.stream)); prefCodecs(pc);
     pc.onicecandidate = (ev) => { if (ev.candidate && g === me) sendG(user, { k: 'gcand', id: me.id, c: ev.candidate.toJSON() }, ''); };
     pc.ontrack = (ev) => { e.tile.v.srcObject = ev.streams[0]; e.tile.v.play().catch(() => {}); };
@@ -1275,7 +1289,7 @@ async function getMedia(video) {
 async function makePC() {
   let ice = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
   try { ice = await api('/api/ice'); } catch {}
-  const pc = new RTCPeerConnection({ ...ice, bundlePolicy: 'max-bundle', iceCandidatePoolSize: 2 });
+  const pc = new RTCPeerConnection({ ...ice, ...icePol(), bundlePolicy: 'max-bundle', iceCandidatePoolSize: 2 });
   call.pc = pc;
   // سطر عیب‌یابی زیر صفحه تماس: نوع کاندیدهای محلی (h=host s=srflx r=relay)، تعداد کاندیدهای دریافتی، خطای TURN
   const dbg = { l: { host: 0, srflx: 0, relay: 0 }, r: 0, err: '' };

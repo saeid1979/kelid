@@ -332,6 +332,7 @@ const XT = (() => {
       if (!(await ask('تبدیل صدا به متن', { msg: 'صدای این پیام برای تبدیل به متن به سرویس هوش مصنوعی گوگل فرستاده می‌شود و از حالت کاملاً خصوصی خارج می‌شود. ادامه می‌دهید؟', ok: 'ادامه' }))) return;
       await kvSet('sttOk', true);
     }
+    if (!(await window.aiGate(60000, 'صدای این پیام برای تبدیل به متن فرستاده می‌شود.'))) return;
     toast('در حال تبدیل صدا به متن…');
     try {
       const wav = await toWav(await loadFile(m));
@@ -346,6 +347,7 @@ const XT = (() => {
       if (!(await ask('تبدیل صدا به متن', { msg: 'صدا برای تبدیل به متن به سرویس هوش مصنوعی گوگل فرستاده می‌شود و از حالت کامل‌خصوصی خارج می‌شود. ادامه می‌دهی؟', ok: 'موافقم' }))) throw new Error('لغو شد');
       await kvSet('sttOk', true);
     }
+    if (!(await window.aiGate())) throw new Error('لغو شد');
     const wav = await toWav(blob);
     const r = await fetch('/api/ai/transcribe', { method: 'POST', headers: { Authorization: 'Bearer ' + S.token, 'Content-Type': 'audio/wav' }, body: wav });
     const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'خطا ' + r.status);
