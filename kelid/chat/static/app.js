@@ -186,6 +186,7 @@ async function saveBlob(blob, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 20000);
 }
 function audioUi(au, f) {
+  au._nm = (f && f.name || '').replace(/\.[^.]+$/, '');
   const w = document.createElement('div'); w.className = 'aui';
   const pp = document.createElement('button'); pp.type = 'button'; pp.className = 'apl'; pp.textContent = '▶';
   const mid = document.createElement('div'); mid.className = 'amid'; const nm = document.createElement('b'); nm.textContent = (f.name || '').replace(/\.[^.]+$/, ''); const bar = document.createElement('input'); bar.type = 'range'; bar.min = 0; bar.max = 1000; bar.value = 0;
@@ -1641,3 +1642,38 @@ applyTheme(curTheme()); applyAccent(curAccent());
 { const lb = $('#langBtn'); if (lb) lb.onclick = () => setLang(EN ? 'fa' : 'en'); }
 
 $('#replyStk').onclick = () => XT.openStk();
+
+
+/* ---------- مینی‌پلیر سراسری زیر هدر (مثل واتساپ): با خروج از گفتگو قطع نمی‌شود ---------- */
+const GP = { au: null, bars: [], key: '' };
+function gpMake(host) {
+  const b = document.createElement('div'); b.className = 'gplay'; b.hidden = true;
+  const pp = document.createElement('button'); pp.type = 'button'; pp.className = 'gpp'; pp.textContent = '⏸';
+  const t = document.createElement('div'); t.className = 'gpt'; const nm = document.createElement('b'); const sm = document.createElement('small'); t.append(nm, sm);
+  const pg = document.createElement('i'); pg.className = 'gpg'; t.append(pg);
+  const sp = document.createElement('button'); sp.type = 'button'; sp.className = 'gps'; sp.textContent = '1×';
+  const x = document.createElement('button'); x.type = 'button'; x.className = 'gpx'; x.textContent = '✕'; x.title = 'توقف';
+  b.append(pp, t, sp, x); host.after(b);
+  pp.onclick = (e) => { e.stopPropagation(); const a = GP.au; if (a) (a.paused ? a.play().catch(() => {}) : a.pause()); };
+  sp.onclick = (e) => { e.stopPropagation(); const a = GP.au; if (!a) return; const n = { 1: 1.5, 1.5: 2, 2: 1 }[a.playbackRate] || 1; a.playbackRate = n; gpPaint(); };
+  x.onclick = (e) => { e.stopPropagation(); gpStop(); };
+  t.onclick = () => { if (GP.key && typeof openChat === 'function') openChat(GP.key); };
+  return { b, pp, nm, sm, pg, sp };
+}
+function gpStop() { const a = GP.au; GP.au = null; if (a) { try { a.pause(); a.currentTime = 0; } catch {} } gpPaint(); }
+function gpPaint() {
+  const a = GP.au; const fm = (s) => { s = Math.max(0, Math.floor(s || 0)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+  GP.bars.forEach((o, i) => {
+    const show = !!a && !(i === 1 && a.isConnected && !$('#room').hidden);
+    o.b.hidden = !show; if (!a) return;
+    o.pp.textContent = a.paused ? '▶' : '⏸'; o.nm.textContent = '🎵 ' + (a._nm || 'در حال پخش'); o.sm.textContent = (GP.key ? titleOf(GP.key) + ' · ' : '') + fm(a.currentTime) + ' / ' + fm(a.duration); o.sp.textContent = (a.playbackRate || 1) + '×';
+    o.pg.style.width = (a.duration ? a.currentTime / a.duration * 100 : 0) + '%';
+  });
+}
+document.addEventListener('play', (e) => {
+  const a = e.target; if (!a || a.tagName !== 'AUDIO' || a.id === 'ringA' || a.closest('#xpg')) return;
+  if (!GP.bars.length) { const hs = [document.querySelector('#side>header'), document.querySelector('#room>header')].filter(Boolean); GP.bars = hs.map(gpMake); }
+  GP.au = a; GP.key = (typeof S !== 'undefined' && S.cur) || GP.key; gpPaint();
+}, true);
+['pause', 'timeupdate', 'ratechange', 'loadedmetadata'].forEach((ev) => document.addEventListener(ev, (e) => { if (e.target === GP.au) gpPaint(); }, true));
+document.addEventListener('ended', (e) => { if (e.target === GP.au) { GP.au = null; gpPaint(); } }, true);

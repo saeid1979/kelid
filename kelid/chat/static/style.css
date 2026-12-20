@@ -473,3 +473,10 @@ body.selmode #msgs .msg{cursor:pointer}.msg.sel{outline:2px solid var(--acc);out
 .aui input[type=range]{direction:ltr}.aui .amid b{text-align:start}
 .media .mname{padding:0 4px}.media .mbar button{border-radius:99px}
 #call.novid #remoteV{visibility:hidden}#call.novid #callInfo{display:flex!important}
+
+.gplay{display:flex;align-items:center;gap:8px;padding:6px 10px;background:color-mix(in srgb,var(--acc) 16%,var(--panel));border-bottom:1px solid var(--line);cursor:pointer}
+.gplay[hidden]{display:none}.gplay button{border:0;background:transparent;color:inherit;font-size:20px;min-width:36px;padding:4px 8px;border-radius:99px}
+.gplay .gpt{flex:1;min-width:0;position:relative;display:flex;flex-direction:column;gap:1px;padding-bottom:3px}
+.gplay .gpt b,.gplay .gpt small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12.5px}.gplay .gpt small{opacity:.7;font-size:11px}
+.gplay .gpg{position:absolute;inset-inline-start:0;bottom:0;height:2px;background:var(--acc);border-radius:2px;width:0}
+.gplay .gps{font-size:12px;font-weight:700}
