@@ -40,6 +40,7 @@ HELP = (
     "• /rate — نرخ ارز و ارز دیجیتال؛ /rate 100 EUR USD برای تبدیل\n"
     "• /split 120 4 — تقسیم هزینه؛ /split 120 علی زهرا مریم برای چند نفر مشخص\n"
     "• /remind add 08:00 قرص ویتامین — یادآور هر روز؛ /remind list و /remind del 1\n"
+    "• /news on — خبر فوری از کانال‌های تلگرام (اردبیل و خبر فوری) به‌صورت خودکار؛ /news now آخرین خبرها؛ /news add نام_کانال؛ /news del نام_کانال؛ /news off\n"
     "نام شهر و تیم را می‌توانید فارسی یا انگلیسی بنویسید."
 )
 
@@ -47,6 +48,93 @@ HELP = (
 def _get(url, timeout=15):
     with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout) as r:
         return json.loads(r.read().decode("utf-8"))
+
+
+# ------------------------------------------------------------------ اخبار (کانال‌های عمومی تلگرام)
+NEWS_DEFAULT = ["ardabil_az", "khabarfouri", "akhbare_fouri"]
+_CH = re.compile(r"^[A-Za-z][A-Za-z0-9_]{3,31}$")
+
+
+def _chan(arg):
+    a = (arg or "").strip()
+    a = re.sub(r"^https?://(?:www\.)?t\.me/(?:s/)?", "", a, flags=re.I).lstrip("@").split("/")[0].split("?")[0]
+    return a if _CH.match(a) else ""
+
+
+def parse_channel(html, ch):
+    """پست‌های صفحهٔ عمومی t.me/s/<channel> → [{id, text, url}] از قدیم به جدید."""
+    import html as H
+
+    out = []
+    parts = re.split(r'(?=<div class="tgme_widget_message_wrap)', html)
+    for p in parts:
+        m = re.search(r'data-post="([^"/]+)/(\d+)"', p)
+        if not m or m.group(1).lower() != ch.lower():
+            continue
+        t = re.search(r'<div class="tgme_widget_message_text[^"]*"[^>]*>(.*?)</div>', p, re.S)
+        txt = ""
+        if t:
+            txt = re.sub(r"<br\s*/?>", "\n", t.group(1))
+            txt = H.unescape(re.sub(r"<[^>]+>", "", txt)).strip()
+        photo = re.search(r"tgme_widget_message_photo_wrap[^>]*background-image:url\('([^']+)'\)", p)
+        out.append({"id": int(m.group(2)), "text": txt, "photo": photo.group(1) if photo else "", "ch": m.group(1)})
+    out.sort(key=lambda x: x["id"])
+    return out
+
+
+def fetch_channel(ch):
+    req = urllib.request.Request("https://t.me/s/" + ch, headers={"User-Agent": "Mozilla/5.0 (Linux; Android 13) casadekebab-chat"})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        return parse_channel(r.read().decode("utf-8", "replace"), ch)
+
+
+def fmt_news(p):
+    body = p["text"] or "📷 (عکس/ویدیو؛ برای دیدن لینک را باز کنید)"
+    if len(body) > 900:
+        body = body[:900].rstrip() + "…"
+    return "📰 @%s\n%s\n🔗 https://t.me/%s/%d" % (p["ch"], body, p["ch"], p["id"])
+
+
+def news_cmd(db, user, arg):
+    parts = (arg or "").split(None, 1)
+    sub, rest = (parts[0].lower() if parts else "now"), (parts[1] if len(parts) > 1 else "")
+    rows = [r[0] for r in db.execute("SELECT arg FROM bot_sub WHERE user=? AND kind='nw' ORDER BY rowid", (user,)).fetchall()]
+    if sub in ("on", "start", "روشن"):
+        chans = [c for c in (_chan(x) for x in rest.split()) if c] or NEWS_DEFAULT
+        for c in chans:
+            db.execute("INSERT OR IGNORE INTO bot_sub(user,kind,arg,extra,last) VALUES(?,?,?,?,'')", (user, "nw", c, ""))
+        db.commit()
+        return "✅ اخبار فوری روشن شد (%s). هر چند دقیقه خبر تازه را اینجا می‌فرستم. برای خاموش‌کردن: /news off" % "، ".join("@" + c for c in chans)
+    if sub in ("off", "stop", "خاموش"):
+        db.execute("DELETE FROM bot_sub WHERE user=? AND kind='nw'", (user,))
+        db.commit()
+        return "اخبار خودکار خاموش شد."
+    if sub in ("add", "افزودن"):
+        c = _chan(rest)
+        if not c:
+            return "نام کانال عمومی را بنویسید؛ مثلاً: /news add khabarfouri"
+        if len(rows) >= 6:
+            return "حداکثر ۶ کانال می‌توانید داشته باشید؛ یکی را با /news del حذف کنید."
+        db.execute("INSERT OR IGNORE INTO bot_sub(user,kind,arg,extra,last) VALUES(?,?,?,?,'')", (user, "nw", c, ""))
+        db.commit()
+        return "✅ @%s اضافه شد." % c
+    if sub in ("del", "remove", "حذف"):
+        c = _chan(rest)
+        db.execute("DELETE FROM bot_sub WHERE user=? AND kind='nw' AND arg=?", (user, c))
+        db.commit()
+        return "حذف شد."
+    if sub in ("list", "فهرست"):
+        return ("کانال‌های خبری شما:\n" + "\n".join("• @" + c for c in rows)) if rows else "هنوز خاموش است؛ /news on"
+    # now: آخرین خبرها
+    chans = rows or NEWS_DEFAULT
+    out = []
+    for c in chans[:4]:
+        try:
+            ps = [p for p in fetch_channel(c) if p["text"]][-2:]
+            out += [fmt_news(p) for p in ps]
+        except Exception as e:
+            out.append("⚠️ خواندن @%s ممکن نشد (%s)" % (c, type(e).__name__))
+    return "\n\n".join(out) or "خبری پیدا نشد."
 
 
 def init(db):
@@ -342,6 +430,8 @@ def handle_sync(db, user, text, tz="UTC"):
             return "نام شهر را بنویسید؛ مثلاً: /weather سالامانکا"
         loc, msg = weather_now(arg)
         return msg
+    if cmd in ("news", "اخبار", "خبر"):
+        return news_cmd(db, user, arg)
     if cmd in ("football", "futbol", "فوتبال"):
         return football(arg)
     if cmd in ("follow", "دنبال"):
@@ -355,12 +445,12 @@ def handle_sync(db, user, text, tz="UTC"):
         db.commit()
         return "تیم از فهرست دنبال‌شده‌ها حذف شد."
     if cmd in ("subs", "اشتراک"):
-        rows = db.execute("SELECT kind,arg,extra FROM bot_sub WHERE user=? AND kind IN ('wx','pr')", (user,)).fetchall()
+        rows = db.execute("SELECT kind,arg,extra FROM bot_sub WHERE user=? AND kind IN ('wx','pr','nw')", (user,)).fetchall()
         if not rows:
             return "اشتراکی ندارید."
         out = []
         for k, a, x in rows:
-            out.append("🌤️ هوای روزانه %s — %s" % (a, (json.loads(x) or {}).get("name", "")) if k == "wx" else "🕌 اذان روزانه — %s" % (json.loads(x) or {}).get("name", "") if k == "pr" else "⏰ %s — %s" % tuple(a.split("|", 1)) if k == "rem" else "⚽ نتیجهٔ %s" % x)
+            out.append("🌤️ هوای روزانه %s — %s" % (a, (json.loads(x) or {}).get("name", "")) if k == "wx" else "🕌 اذان روزانه — %s" % (json.loads(x) or {}).get("name", "") if k == "pr" else "⏰ %s — %s" % tuple(a.split("|", 1)) if k == "rem" else "📰 اخبار @%s" % a if k == "nw" else "⚽ نتیجهٔ %s" % x)
         return "\n".join(out)
     return "این دستور را نمی‌شناسم. /help را بزنید."
 
@@ -426,6 +516,30 @@ async def scheduler(db, deliver):
                         await deliver(user, await asyncio.to_thread(lambda: fmt_prayer(loc, prayer_times(loc))))
                     except Exception as e:
                         print(f"[bot] prayer error {type(e).__name__}: {e}", flush=True)
+            if tick % 3 == 0:
+                subs_n = db.execute("SELECT user,arg,last FROM bot_sub WHERE kind='nw'").fetchall()
+                for ch in sorted({r[1] for r in subs_n}):
+                    try:
+                        posts = await asyncio.to_thread(fetch_channel, ch)
+                    except Exception as e:
+                        print(f"[bot] news {ch} error {type(e).__name__}: {e}", flush=True)
+                        continue
+                    if not posts:
+                        continue
+                    top = posts[-1]["id"]
+                    for user, c2, last in subs_n:
+                        if c2 != ch:
+                            continue
+                        if not last:  # اولین بار: فقط نقطهٔ شروع را ثبت کن
+                            db.execute("UPDATE bot_sub SET last=? WHERE user=? AND kind='nw' AND arg=?", (str(top), user, ch))
+                            db.commit()
+                            continue
+                        new = [p for p in posts if p["id"] > int(last) and (p["text"] or p["photo"])][-5:]
+                        for p in new:
+                            await deliver(user, fmt_news(p))
+                        if top > int(last):
+                            db.execute("UPDATE bot_sub SET last=? WHERE user=? AND kind='nw' AND arg=?", (str(top), user, ch))
+                            db.commit()
             if tick % 5 == 0:
                 subs = db.execute("SELECT user,arg,extra FROM bot_sub WHERE kind='team'").fetchall()
                 if subs:
