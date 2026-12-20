@@ -1,10 +1,10 @@
 // فقط پوسته برنامه کش می‌شود؛ هیچ داده‌ی API یا پیامی کش نمی‌شود.
-const V = 'pc-v38', SHELL = ['/', '/app.js', '/i18n.js', '/ext.js', '/ext2.js', '/style.css', '/manifest.json', '/icon-192.png'];
+const V = 'pc-v39', SHELL = ['/', '/app.js', '/i18n.js', '/ext.js', '/ext2.js', '/style.css', '/manifest.json', '/icon-192.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(V).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== V).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
-  if (e.request.method !== 'GET' || u.pathname.startsWith('/api') || u.pathname === '/ws') return;
+  if (e.request.method !== 'GET' || u.pathname.startsWith('/api') || u.pathname === '/ws' || u.pathname.startsWith('/p/')) return; // /p/ = پراکسی تلویزیون: باید مستقیم به WebView برسد (سرویس‌ورکر آن را دور می‌زد و 404 می‌شد)
   e.respondWith(fetch(e.request).then((r) => { const cp = r.clone(); caches.open(V).then((c) => c.put(e.request, cp)); return r; }).catch(() => caches.match(e.request)));
 });
 
