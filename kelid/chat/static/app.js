@@ -110,7 +110,7 @@ const findC = (k) => S.contacts.find((x) => x.name === k);
 const PROF = {}, PROF_TRY = {};
 function loadProf(u, force) {
   if (!u || isGroup(u) || isBot(u) || (PROF_TRY[u] && !force) || !S.token) return; PROF_TRY[u] = 1;
-  api('/api/user/' + encodeURIComponent(u)).then((i) => { const n = { dn: i.dn || '', photo: i.photo || '' }, o = PROF[u]; PROF[u] = n; if (!o || o.dn !== n.dn || o.photo !== n.photo) { renderContacts(); renderCalls(); if (S.cur) { $('#peerName').textContent = titleOf(S.cur); paintAv($('#peerAv'), S.cur); } paintAv($('#meAv'), S.me); } }).catch(() => {});
+  api('/api/user/' + encodeURIComponent(u)).then((i) => { const n = { dn: i.dn || '', photo: i.photo || '', bio: i.bio || '' }, o = PROF[u]; PROF[u] = n; if (u === S.me) paintMe(); if (!o || o.dn !== n.dn || o.photo !== n.photo || o.bio !== n.bio) { renderContacts(); renderCalls(); if (S.cur) { $('#peerName').textContent = titleOf(S.cur); paintAv($('#peerAv'), S.cur); } paintAv($('#meAv'), S.me); } }).catch(() => {});
 }
 const titleOf = (k) => { if (isNotes(k)) return '📝 یادداشت‌های من'; if (isBot(k)) return '🤖 ربات'; if (isGroup(k)) return (findC(k) || {}).title || 'گروه'; loadProf(k); return (PROF[k] && PROF[k].dn) || k; };
 const recipients = (k) => (isBot(k) ? [] : isGroup(k) ? ((findC(k) || {}).members || []).filter((m) => m !== S.me) : [k]);
@@ -480,7 +480,7 @@ function roomMenu() {
 function ask(title, o = {}) {
   return new Promise((res) => {
     $('#askTitle').textContent = title; $('#askMsg').textContent = o.msg || ''; $('#askMsg').hidden = !o.msg;
-    const i = $('#askIn'); i.hidden = !o.input; i.value = ''; i.placeholder = o.placeholder || ''; $('#askYes').textContent = o.ok || 'تأیید'; $('#ask').hidden = false;
+    const i = $('#askIn'); i.hidden = !o.input; i.type = o.password ? 'password' : 'text'; i.value = ''; i.placeholder = o.placeholder || ''; $('#askYes').textContent = o.ok || 'تأیید'; $('#ask').hidden = false;
     if (o.input) i.focus();
     const done = (v) => { $('#ask').hidden = true; $('#askYes').onclick = $('#askNo').onclick = null; res(v); };
     $('#askYes').onclick = () => done(o.input ? i.value.trim() : true); $('#askNo').onclick = () => done(o.input ? null : false);
@@ -810,19 +810,28 @@ async function photoToJpeg(file) {
   return c.toDataURL('image/jpeg', 0.8);
 }
 function openProfile() {
-  const me = PROF[S.me] || { dn: '', photo: '' }; let photo = me.photo;
-  const av = avEl(S.me, false, 'xl'); const paint = () => { PROF[S.me] = { dn: me.dn, photo }; paintAv(av, S.me); };
+  const me = PROF[S.me] || { dn: '', photo: '', bio: '' }; let photo = me.photo; $('#profBio').value = me.bio || '';
+  const av = avEl(S.me, false, 'xl'); const paint = () => { PROF[S.me] = { dn: me.dn, photo, bio: me.bio }; paintAv(av, S.me); };
   const box = $('#profBox'); $('#profAv').replaceChildren(av); $('#profName').value = me.dn || '';
   $('#profPick').onclick = () => $('#profFile').click();
   $('#profFile').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { photo = await photoToJpeg(f); paint(); } catch { toast('تصویر خوانده نشد'); } };
   $('#profDel').onclick = () => { photo = ''; paint(); };
   $('#profNo').onclick = () => { PROF[S.me] = me; paintAv($('#meAv'), S.me); $('#prof').hidden = true; };
   $('#profYes').onclick = async () => {
-    const dn = $('#profName').value.trim();
-    try { await api('/api/profile', { dn, photo }); PROF[S.me] = { dn, photo }; $('#prof').hidden = true; paintAv($('#meAv'), S.me); toast('پروفایل ذخیره شد'); }
+    const dn = $('#profName').value.trim(), bio = $('#profBio').value.trim().slice(0, 140);
+    try { await api('/api/profile', { dn, photo, bio }); PROF[S.me] = { dn, photo, bio }; paintMe(); $('#prof').hidden = true; paintAv($('#meAv'), S.me); toast('پروفایل ذخیره شد'); }
     catch (e) { toast(e.message); }
   };
+  $('#profDelAcc').onclick = () => { $('#prof').hidden = true; deleteAccount(); };
   $('#prof').hidden = false;
+}
+function paintMe() { const b = (PROF[S.me] || {}).bio; const s = $('#meSub'); if (s) s.textContent = b || 'رمزنگاری سرتاسری'; }
+async function deleteAccount() {
+  if (!(await ask('حذف کامل حساب', { msg: 'حساب «' + S.me + '» از سرور پاک می‌شود: پیام‌های در انتظار، فایل‌ها و نشست‌ها. این کار برگشت‌پذیر نیست و تاریخچهٔ چت همین گوشی هم پاک می‌شود.', ok: 'ادامه' }))) return;
+  const pw = await ask('رمز عبور را وارد کن', { input: true, password: true, placeholder: 'رمز عبور حساب', msg: 'برای تأیید نهایی حذف حساب.', ok: '🗑️ حذف دائمی' }); if (!pw) return;
+  try { await api('/api/account/delete', { password: pw }); } catch (e) { return toast(e.message || 'حذف انجام نشد'); }
+  await logout(); try { localStorage.clear(); indexedDB.deleteDatabase('priv-chat'); if (window.caches) (await caches.keys()).forEach((k) => caches.delete(k)); } catch {}
+  toast('حساب حذف شد'); setTimeout(() => location.reload(), 600);
 }
 let cpKey = null;
 function renderProf() {
@@ -843,7 +852,7 @@ async function openContactProfile(key) {
   renderProf(); wsSend({ type: 'presence', users: [key] });
   try {
     const i = await api('/api/user/' + encodeURIComponent(key)); if (cpKey !== key) return;
-    PROF[key] = { dn: i.dn || '', photo: i.photo || '' }; $('#cpAv').replaceChildren(avEl(key, false, 'xl')); $('#cpName').textContent = PROF[key].dn || key;
+    PROF[key] = { dn: i.dn || '', photo: i.photo || '', bio: i.bio || '' }; $('#cpAv').replaceChildren(avEl(key, false, 'xl')); $('#cpName').textContent = PROF[key].dn || key; $('#cpBio').textContent = PROF[key].bio || ''; $('#cpBio').hidden = !PROF[key].bio;
     if (i.since) $('#cpSince').textContent = 'عضو از ' + new Date(i.since * 1000).toLocaleDateString(LOC(), { year: 'numeric', month: 'long', day: 'numeric' });
     renderContacts();
   } catch {}
@@ -1575,3 +1584,5 @@ applyTheme(curTheme()); applyAccent(curAccent());
   if (window.AndroidApp && AndroidApp.uiReady) try { AndroidApp.uiReady(); } catch {}
 })();
 { const lb = $('#langBtn'); if (lb) lb.onclick = () => setLang(EN ? 'fa' : 'en'); }
+
+$('#replyStk').onclick = () => XT.openStk();

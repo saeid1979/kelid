@@ -368,8 +368,40 @@ const XT = (() => {
     const b = await kvGet('stk:' + id); if (!b) return; $('#stk').hidden = true;
     sendFile(new File([b], 'sticker.webp', { type: b.type || 'image/webp' }), { kind: 'sticker' });
   }
+  const PACKS = [
+    { id: 'my', n: '⭐ من' },
+    { id: 'em', n: '😀 حالت‌ها', e: '😀 😂 🤣 😍 🥰 😘 😎 🤩 🥳 😭 😡 😱 🤔 🙄 😴 🤗 😇 🤪 😬 🥺 😅 🙃 😏 🤯'.split(' ') },
+    { id: 'hn', n: '👍 دست‌ها', e: '👍 👎 👏 🙌 🙏 💪 ✌️ 🤝 👌 🤞 🫶 👋 🤙 ☝️ ✊ 🫡'.split(' ') },
+    { id: 'lv', n: '❤️ عشق', e: '❤️ 💕 💖 💘 💝 😻 💋 🌹 💐 💌 💞 🥂 💍 🫂 😚 💑'.split(' ') },
+    { id: 'pt', n: '🎉 جشن', e: '🎉 🎊 🎂 🎁 🥳 🎈 🍾 🎆 🏆 🥇 🎵 🪩 🎯 🚀 ⭐ 🔥'.split(' ') },
+    { id: 'an', n: '🐱 حیوانات', e: '🐱 🐶 🐻 🐼 🦊 🐵 🐸 🐧 🦁 🐯 🐰 🦄 🐢 🐙 🦋 🐥'.split(' ') },
+    { id: 'fd', n: '🍔 غذا', e: '🍕 🍔 🍟 🌮 🍣 🍦 🍩 🍫 ☕ 🍉 🍓 🍗 🥙 🍜 🥗 🧁'.split(' ') },
+    { id: 'tx', n: '💬 متنی', t: [['سلام 👋', '#1e88e5'], ['ممنون 🙏', '#43a047'], ['خسته نباشی 💪', '#fb8c00'], ['باشه ✅', '#00897b'], ['عالیه! 🔥', '#e53935'], ['منتظرم ⏳', '#8e24aa'], ['زنگ بزن 📞', '#3949ab'], ['بعداً حرف می‌زنیم', '#6d4c41'], ['دوستت دارم ❤️', '#d81b60'], ['شب بخیر 🌙', '#283593'], ['صبح بخیر ☀️', '#f9a825'], ['خدانگهدار 👋', '#546e7a'], ['ببخشید 🥺', '#7b1fa2'], ['مبارکه 🎉', '#c62828'], ['نه 🙅', '#455a64'], ['آره 👍', '#2e7d32']] },
+  ];
+  let stkTab = 'my';
+  function drawSticker(it, size) {
+    const c = el('canvas'); c.width = c.height = size; const g = c.getContext('2d');
+    if (typeof it === 'string') { g.font = Math.round(size * 0.78) + 'px "Noto Color Emoji","Apple Color Emoji","Segoe UI Emoji",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(it, size / 2, size / 2 + size * 0.04); return c; }
+    const [txt, col] = it, r = size * 0.12; g.fillStyle = col; g.beginPath(); g.roundRect(size * 0.05, size * 0.22, size * 0.9, size * 0.56, r); g.fill();
+    g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; let fs = size * 0.17; g.font = '700 ' + fs + 'px Vazirmatn,Tahoma,sans-serif';
+    const words = txt.split(' '), lines = []; let cur = '';
+    for (const w of words) { const t = cur ? cur + ' ' + w : w; if (g.measureText(t).width > size * 0.8 && cur) { lines.push(cur); cur = w; } else cur = t; } lines.push(cur);
+    lines.forEach((l, i) => g.fillText(l, size / 2, size / 2 + (i - (lines.length - 1) / 2) * fs * 1.25)); return c;
+  }
+  async function sendPackSticker(it) {
+    const c = drawSticker(it, 512); const blob = await new Promise((res) => c.toBlob(res, 'image/webp', 0.92)); $('#stk').hidden = true;
+    sendFile(new File([blob], 'sticker.webp', { type: blob.type || 'image/webp' }), { kind: 'sticker' });
+  }
   async function renderStk() {
-    const grid = $('#stkGrid'); grid.textContent = ''; const l = await loadStk();
+    const grid = $('#stkGrid'); grid.textContent = ''; const tabs = $('#stkTabs');
+    tabs.textContent = ''; PACKS.forEach((p) => { const b = el('button', p.id === stkTab ? 'on' : '', p.n); b.type = 'button'; b.onclick = () => { stkTab = p.id; renderStk(); }; tabs.append(b); });
+    const pk = PACKS.find((p) => p.id === stkTab);
+    if (pk && pk.id !== 'my') {
+      const its = pk.e || pk.t; grid.classList.toggle('wide', !!pk.t);
+      for (const it of its) { const bt = el('button', 'stkI'); bt.type = 'button'; bt.append(drawSticker(it, pk.t ? 200 : 160)); bt.onclick = () => sendPackSticker(it); grid.append(bt); }
+      return;
+    }
+    grid.classList.remove('wide'); const l = await loadStk();
     if (!l.length) grid.append(el('p', 'stkEmpty', 'هنوز استیکری نداری. «ساخت استیکر از عکس» را بزن و عکس خودت (یا هر کسی) را انتخاب کن.'));
     for (const id of l) {
       const b = await kvGet('stk:' + id); if (!b) continue;
@@ -386,9 +418,9 @@ const XT = (() => {
     const h = el('div', 'stkH'); h.append(el('b', '', 'استیکرها'));
     const mk = el('button', 'stkMk', '✂️ ساخت استیکر از عکس'); mk.type = 'button'; mk.onclick = () => $('#stkIn').click();
     const cl = el('button', 'icon', '✕'); cl.type = 'button'; cl.onclick = () => (p.hidden = true); h.append(mk, cl);
-    const grid = el('div'); grid.id = 'stkGrid'; const inp = el('input'); inp.type = 'file'; inp.id = 'stkIn'; inp.accept = 'image/*'; inp.hidden = true;
+    const tabs = el('div'); tabs.id = 'stkTabs'; const grid = el('div'); grid.id = 'stkGrid'; const inp = el('input'); inp.type = 'file'; inp.id = 'stkIn'; inp.accept = 'image/*'; inp.hidden = true;
     inp.onchange = async () => { const f = inp.files[0]; inp.value = ''; if (f) await makeSticker(f); };
-    p.append(h, grid, inp); document.body.append(p);
+    p.append(h, tabs, grid, inp); document.body.append(p);
   }
   function openStk() { buildStk(); $('#stk').hidden = false; renderStk(); }
 
@@ -438,6 +470,7 @@ const XT = (() => {
       ...settingsMenu('entries'),
       { head: '👤 حساب', acc: true },
       { label: '🚪 خروج از حساب', danger: true, fn: () => $('#btnLogout').click() },
+      { label: '🗑️ حذف حساب کاربری', danger: true, fn: () => deleteAccount() },
     ]);
   }
 
@@ -468,6 +501,6 @@ const XT = (() => {
     document.body.classList.toggle('botroom', bot);
     $('#msgIn').placeholder = bot ? '/help یا /weather سالامانکا' : 'پیام';
   }
-  return { sttBlob, closePanels, mainMenu, openTV, openKelid, attach: attachSheet, gameEl, gameName, validGame, initGame, locEl, cleanLoc, onCtl, onBot, botAsk, ensureBot, menuItems, roomUi };
+  return { openStk, sttBlob, closePanels, mainMenu, openTV, openKelid, attach: attachSheet, gameEl, gameName, validGame, initGame, locEl, cleanLoc, onCtl, onBot, botAsk, ensureBot, menuItems, roomUi };
 })();
 window.XT = XT;

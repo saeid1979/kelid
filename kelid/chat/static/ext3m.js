@@ -15,6 +15,17 @@ const XT3M = (() => {
   }
   function closePage() { if (!pg) return; const p = pg, f = onClose; pg = null; onClose = null; p.remove(); try { f && f(); } catch {} }
 
+  function pick(title, list, cb) {
+    const sel = new Set();
+    openPage(title, (body) => {
+      const q = el('input'); q.placeholder = 'جستجو…'; const ul = el('div', 'pkL'); const go = el('button', 'primary pkGo', 'ارسال'); go.disabled = true; go.type = 'button';
+      const paint = () => { ul.textContent = ''; const f = q.value.trim().toLowerCase(); for (const c of list) { const nm = titleOf(c.name); if (f && !nm.toLowerCase().includes(f)) continue;
+        const r = el('label', 'pkR'), cb2 = el('input'); cb2.type = 'checkbox'; cb2.checked = sel.has(c.name); cb2.onchange = () => { cb2.checked ? sel.add(c.name) : sel.delete(c.name); go.disabled = !sel.size; go.textContent = sel.size ? 'ارسال به ' + sel.size + ' گفتگو' : 'ارسال'; };
+        r.append(cb2, avEl(c.name, isGroup(c.name)), el('span', '', nm)); ul.append(r); } };
+      q.oninput = paint; go.onclick = () => { const k = [...sel]; closePage(); cb(k); }; body.append(q, ul, go); paint();
+    });
+  }
+
   /* ---------- لیست و هزینهٔ مشترک ---------- */
   const slKey = (k) => 'sl:' + k;
   async function slLoad(k) { return (await kvGet(slKey(k))) || { items: [] }; }
@@ -186,6 +197,6 @@ const XT3M = (() => {
       ...(isGroup(key) ? [] : [{ label: '🛒 لیست و هزینهٔ مشترک', fn: () => openList(key) }]),
     ];
   }
-  return { roomItems, msgItems, onCtl, closePage, openList, scanFlow, _t: { scanPage, pdfBuild, remindFrom, musicStart } };
+  return { pick, roomItems, msgItems, onCtl, closePage, openList, scanFlow, _t: { scanPage, pdfBuild, remindFrom, musicStart } };
 })();
 window.XT3M = XT3M;

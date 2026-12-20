@@ -12,7 +12,7 @@
 <link rel="preload" href="/fonts/Vazirmatn-Regular.ttf" as="font" type="font/ttf" crossorigin>
 <script>try{if(localStorage.getItem('lang')==='en'){document.documentElement.dir='ltr';document.documentElement.lang='en'}}catch(e){}</script>
 <script>try{var t=localStorage.getItem('theme');if(t==='dark'||t==='light'||t==='amoled')document.documentElement.dataset.theme=t}catch(e){}</script>
-<link rel="stylesheet" href="/style.css?v=39">
+<link rel="stylesheet" href="/style.css?v=40">
 <style>#boot{position:fixed;inset:0;z-index:9999;background:#0d1116;color:#e8edf2;display:flex;flex-direction:column;align-items:center;justify-content:center;font:15px sans-serif;text-align:center;padding:24px}#boot pre{direction:ltr;text-align:left;font-size:11px;opacity:.7;white-space:pre-wrap;max-width:100%}</style>
 <script>(function(){var errs=[];function show(m){errs.push(m);var b=document.getElementById('boot');if(b){var p=b.querySelector('pre');if(p)p.textContent=errs.slice(0,6).join('\n')}}
 window.addEventListener('error',function(e){show((e.message||'error')+' @'+(e.filename||'').split('/').pop()+':'+e.lineno)});
@@ -74,7 +74,7 @@ setTimeout(function(){var b=document.getElementById('boot');if(b){var t=b.queryS
 <div id="app" hidden>
   <aside id="side">
     <header>
-      <div class="me"><span id="meAv" class="av sm"></span><div class="mt"><span id="meName"></span><small>رمزنگاری سرتاسری</small></div></div>
+      <div class="me"><span id="meAv" class="av sm"></span><div class="mt"><b class="appn">چت خصوصی</b><span id="meName"></span><small id="meSub">رمزنگاری سرتاسری</small></div></div>
       <div class="hb"><button id="btnMenu" class="icon" title="منو"><svg class="i"><use href="#i-menu"/></svg></button><button id="btnGroup" class="icon" title="ساخت گروه جدید"><svg class="i"><use href="#i-users"/></svg></button><button id="btnSettings" class="icon" title="تنظیمات و پشتیبان‌گیری"><svg class="i"><use href="#i-gear"/></svg></button><button id="btnLogout" class="icon" title="خروج"><svg class="i"><use href="#i-out"/></svg></button></div>
     </header>
     <button id="btnNotif" hidden>فعال‌سازی اعلان تماس و پیام</button>
@@ -101,7 +101,7 @@ setTimeout(function(){var b=document.getElementById('boot');if(b){var t=b.queryS
       </header>
       <div id="keyWarn" hidden>کلید امنیتی این مخاطب تغییر کرده است (شاید دستگاه جدید). با او تأیید کن و سپس <button id="btnAccept">پذیرفتن کلید جدید</button></div>
       <div id="msgs"></div>
-      <div id="replyBar" hidden><svg class="i"><use href="#i-reply"/></svg><span id="replyTxt"></span><button type="button" id="replyX" class="icon"><svg class="i"><use href="#i-x"/></svg></button></div>
+      <div id="replyBar" hidden><svg class="i"><use href="#i-reply"/></svg><span id="replyTxt"></span><button type="button" id="replyStk" class="icon" title="پاسخ با استیکر">🏷️ ➕</button><button type="button" id="replyX" class="icon"><svg class="i"><use href="#i-x"/></svg></button></div>
       <form id="sendForm">
         <div class="field">
           <button type="button" id="btnAttach" class="icon" title="عکس و فایل"><svg class="i"><use href="#i-clip"/></svg></button>
@@ -165,10 +165,10 @@ setTimeout(function(){var b=document.getElementById('boot');if(b){var t=b.queryS
 <div id="ask" hidden><div class="box"><h3 id="askTitle"></h3><p id="askMsg" style="white-space:pre-line"></p><input id="askIn" hidden><div class="row"><button type="button" id="askNo">انصراف</button><button type="button" id="askYes" class="primary">تأیید</button></div></div></div>
 <div id="viewer" hidden><button id="viewClose" class="round ghost" title="بستن"><svg class="i"><use href="#i-x"/></svg></button><img id="viewImg" alt=""><div class="row"><button id="viewSave" class="primary">ذخیره</button></div></div>
 
-<div id="prof" hidden><div class="box"><h3>پروفایل من</h3><div id="profAv"></div><div class="row" style="display:flex;gap:8px;justify-content:center;margin-bottom:12px"><button type="button" id="profPick">انتخاب عکس</button><button type="button" id="profDel">حذف عکس</button></div><input id="profFile" type="file" accept="image/*" hidden><input id="profName" maxlength="40" placeholder="نام نمایشی (مثلاً سعید)"><p class="sub" style="margin-top:8px">عکس و نام نمایشی برای مخاطبانت دیده می‌شود؛ پیام‌ها همچنان رمزنگاری‌اند.</p><div class="row" style="display:flex;gap:10px;justify-content:center;margin-top:14px"><button type="button" id="profNo">انصراف</button><button type="button" id="profYes" class="primary">ذخیره</button></div></div></div>
+<div id="prof" hidden><div class="box"><h3>پروفایل من</h3><div id="profAv"></div><div class="row" style="display:flex;gap:8px;justify-content:center;margin-bottom:12px"><button type="button" id="profPick">انتخاب عکس</button><button type="button" id="profDel">حذف عکس</button></div><input id="profFile" type="file" accept="image/*" hidden><input id="profName" maxlength="40" placeholder="نام نمایشی (مثلاً سعید)"><textarea id="profBio" maxlength="140" rows="2" placeholder="بیو؛ یک جملهٔ کوتاه دربارهٔ خودت" style="margin-top:8px;width:100%;resize:none"></textarea><p class="sub" style="margin-top:8px">عکس و نام نمایشی برای مخاطبانت دیده می‌شود؛ پیام‌ها همچنان رمزنگاری‌اند.</p><div class="row" style="display:flex;gap:10px;justify-content:center;margin-top:14px"><button type="button" id="profNo">انصراف</button><button type="button" id="profYes" class="primary">ذخیره</button></div><button type="button" id="profDelAcc" class="linkbtn dangerL">🗑️ حذف حساب کاربری</button></div></div>
 <div id="fxPanel" hidden><div class="fxbox"><div class="fxhead"><b>افکت‌های تماس ✨</b><button id="fxClose" class="icon" title="بستن"><svg class="i"><use href="#i-x"/></svg></button></div><div id="fxTabs"></div><div id="fxRow"></div><p id="fxHint" class="sub"></p></div></div>
 <div id="callBar" hidden><svg class="i"><use href="#i-phone"/></svg><span id="callBarTxt"></span><b>بازگشت به تماس</b></div>
-<div id="cprof" hidden><div class="box"><div id="cpAv"></div><h3 id="cpName"></h3><p id="cpUser" class="sub" dir="ltr"></p><p id="cpStat" class="cpstat"></p><p id="cpSince" class="sub"></p><ul id="cpMembers" hidden></ul>
+<div id="cprof" hidden><div class="box"><div id="cpAv"></div><h3 id="cpName"></h3><p id="cpBio" class="cpbio" hidden></p><p id="cpUser" class="sub" dir="ltr"></p><p id="cpStat" class="cpstat"></p><p id="cpSince" class="sub"></p><ul id="cpMembers" hidden></ul>
 <div class="cpbtns"><button type="button" id="cpMsg">پیام</button><button type="button" id="cpVoice">تماس صوتی</button><button type="button" id="cpVideo">تماس تصویری</button></div>
 <button type="button" id="cpVerify" class="linkbtn">🔐 شماره امنیتی (تأیید هویت)</button><button type="button" id="cpClose">بستن</button></div></div>
 <div id="ai" hidden>
@@ -180,10 +180,10 @@ setTimeout(function(){var b=document.getElementById('boot');if(b){var t=b.queryS
 <div id="toast" hidden></div>
 <script src="/i18n.js?v=7"></script>
 <script src="/fx.js?v=5"></script>
-<script src="/ext.js?v=12"></script>
-<script src="/ext2.js?v=11"></script>
-<script src="/ext3m.js?v=2"></script>
+<script src="/ext.js?v=13"></script>
+<script src="/ext2.js?v=12"></script>
+<script src="/ext3m.js?v=3"></script>
 <script src="/ext3.js?v=3"></script>
-<script src="/app.js?v=42"></script>
+<script src="/app.js?v=43"></script>
 </body>
 </html>

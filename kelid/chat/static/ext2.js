@@ -165,7 +165,7 @@ const XT2 = (() => {
   function forward(m) {
     const list = S.contacts.filter((c) => !isBot(c.name) && !c.left && (!c.channel || c.admin === S.me)).sort((a, b) => b.ts - a.ts).slice(0, 40);
     if (!list.length) return toast('گفتگویی برای فوروارد نیست');
-    openSheet('فوروارد به…', list.map((c) => ({ label: '➡️ ' + titleOf(c.name), fn: () => doForward(m, c.name) })));
+    XT3M.pick('↪️ فوروارد به…', list, async (keys) => { for (const k of keys) await doForward(m, k); if (keys.length > 1) toast('برای ' + keys.length + ' گفتگو فوروارد شد'); });
   }
   async function doForward(m, key) {
     const fw = m.me ? S.me : m.from || S.cur;
@@ -691,7 +691,7 @@ const XT2 = (() => {
     return [{ label: c.pinned ? '📌 برداشتن سنجاق' : '📌 سنجاق به بالای فهرست', fn: async () => { await togglePinChat(key); renderContacts(); } },
       { label: c.arch ? '📦 درآوردن از بایگانی' : '📦 بایگانی', fn: async () => { await toggleArch(key); renderContacts(); } }];
   }
-  return { rowItems, isMuted, noteAdd, openNotes, schedList, maybeAI, voEl, tutorOn, TUTOR, init, inFields, outFields, richText, decorate, extras, metaMarks, onCtl, menuItems, roomItems, roomUi, newPoll, recVideo, createChannel, showStarred, wallMenu, lpOn, lpToggle, previewFor,
+  return { forward, rowItems, isMuted, noteAdd, openNotes, schedList, maybeAI, voEl, tutorOn, TUTOR, init, inFields, outFields, richText, decorate, extras, metaMarks, onCtl, menuItems, roomItems, roomUi, newPoll, recVideo, createChannel, showStarred, wallMenu, lpOn, lpToggle, previewFor,
     isEditing, commitEdit, cancelEdit, leaveRoom, enterRoom, clearDraft, decorateList, stopShare };
 })();
 window.XT2 = XT2;

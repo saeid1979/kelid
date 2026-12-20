@@ -98,7 +98,7 @@ CREATE TABLE IF NOT EXISTS seen(
   username TEXT PRIMARY KEY, ts REAL, hide INTEGER DEFAULT 0);
 """
     )
-    for col in ("dn", "photo"):
+    for col in ("dn", "photo", "bio"):
         try:
             db.execute(f"ALTER TABLE users ADD COLUMN {col} TEXT DEFAULT ''")
         except sqlite3.OperationalError:
@@ -351,8 +351,8 @@ async def h_user(req):
     row = db.execute("SELECT pubkey FROM users WHERE username=?", (name,)).fetchone()
     if not row:
         return err("کاربری با این نام پیدا نشد", 404)
-    p = db.execute("SELECT dn, photo, created FROM users WHERE username=?", (name,)).fetchone()
-    return jresp({"username": name, "pubkey": row[0], "dn": (p[0] or "") if p else "", "photo": (p[1] or "") if p else "", "since": (p[2] or 0) if p else 0})
+    p = db.execute("SELECT dn, photo, created, bio FROM users WHERE username=?", (name,)).fetchone()
+    return jresp({"username": name, "pubkey": row[0], "dn": (p[0] or "") if p else "", "photo": (p[1] or "") if p else "", "since": (p[2] or 0) if p else 0, "bio": (p[3] or "") if p else ""})
 
 
 class AIError(Exception):
@@ -539,8 +539,44 @@ async def h_profile_put(req):
     photo = str(d.get("photo") or "")
     if photo and (not photo.startswith("data:image/jpeg;base64,") or len(photo) > 60000):
         return err("تصویر نامعتبر یا بزرگ است", 400)
-    db.execute("UPDATE users SET dn=?, photo=? WHERE username=?", (dn, photo, u))
+    bio = str(d.get("bio") or "").strip()[:140]
+    db.execute("UPDATE users SET dn=?, photo=?, bio=? WHERE username=?", (dn, photo, bio, u))
     db.commit()
+    return jresp({"ok": True})
+
+
+async def h_account_delete(req):
+    """حذف کامل حساب: نیازمند رمز عبور. همهٔ داده‌های این کاربر روی سرور پاک می‌شود."""
+    u = user_from_token(req.bearer())
+    if not u:
+        return err("unauthorized", 401)
+    if limited(req.ip):
+        return err("تعداد تلاش زیاد است؛ چند دقیقه بعد دوباره امتحان کنید", 429)
+    d = req.json()
+    row = db.execute("SELECT salt, hash FROM users WHERE username=?", (u,)).fetchone()
+    h = await asyncio.get_running_loop().run_in_executor(None, hash_pw, str(d.get("password", "")), row[0] if row else b"x" * 16)
+    if not row or not hmac.compare_digest(h, row[1]):
+        return err("رمز عبور اشتباه است", 401)
+    for (bid,) in db.execute("SELECT id FROM blobs WHERE owner=?", (u,)).fetchall():
+        try:
+            (BLOB_DIR / bid).unlink()
+        except OSError:
+            pass
+    for sql in ("DELETE FROM blobs WHERE owner=?", "DELETE FROM pending WHERE to_user=? OR from_user=?", "DELETE FROM push WHERE username=?",
+                "DELETE FROM seen WHERE username=?", "DELETE FROM sessions WHERE username=?", "DELETE FROM bot_sub WHERE user=?",
+                "DELETE FROM bot_seen WHERE user=?", "DELETE FROM bot_out WHERE user=?", "DELETE FROM users WHERE username=?"):
+        try:
+            db.execute(sql, (u, u) if sql.count("?") == 2 else (u,))
+        except Exception:
+            pass
+    db.commit()
+    held.pop(u, None)
+    for w in list(conns.get(u, ())):
+        try:
+            await w.close()
+        except Exception:
+            pass
+    conns.pop(u, None)
     return jresp({"ok": True})
 
 
@@ -781,6 +817,7 @@ ROUTES = {
     ("POST", "/api/login"): h_login,
     ("GET", "/api/me"): h_me,
     ("POST", "/api/profile"): h_profile_put,
+    ("POST", "/api/account/delete"): h_account_delete,
     ("POST", "/api/ai"): h_ai,
     ("GET", "/api/ai/status"): h_ai_status,
     ("POST", "/api/ai/transcribe"): h_transcribe,
