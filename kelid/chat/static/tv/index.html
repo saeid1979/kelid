@@ -1835,10 +1835,32 @@ buildSources();
   $('gskip').onclick=()=>{if($('gnever').checked)localStorage.setItem('globe','false');closeG()};
   $('globeBtn').onclick=()=>{localStorage.setItem('globe','true');$('gnever').checked=false;try{$('sheet').classList.remove('open')}catch{};openG()};
   window.addEventListener('resize',()=>{if(scr.classList.contains('on'))size()});
-  if(!TV&&ls('globe',true)&&!sessionStorage.getItem('globeSeen')){sessionStorage.setItem('globeSeen','1');openG()}
+  if(!TV&&window.parent===window&&ls('globe',true)&&!sessionStorage.getItem('globeSeen')){sessionStorage.setItem('globeSeen','1');openG()}
 })();
 if(!APP&&'serviceWorker' in navigator&&location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script><script>
+/* تشخیص خطا وقتی تلویزیون داخل چت باز است: اگر فهرست خالی ماند یا خطایی بود، نوار کوچکی نشان می‌دهد */
+(function(){
+  if(window.parent===window)return;
+  const errs=[];const add=m=>{m=String(m||'').slice(0,140);if(errs.length<4&&!errs.includes(m))errs.push(m)};
+  addEventListener('error',e=>add((e.message||'error')+' @'+String(e.filename||'').split('/').pop()+':'+e.lineno));
+  addEventListener('unhandledrejection',e=>add('promise: '+(e.reason&&e.reason.message||e.reason)));
+  const show=()=>{
+    let n=-1,m=-1;try{n=allChannels().length;m=mine.length}catch(e){add('diag: '+e.message)}
+    if(n>0&&!errs.length)return;
+    if(document.getElementById('wtDiag'))return;
+    const d=document.createElement('div');d.id='wtDiag';d.setAttribute('data-notr','');
+    d.style.cssText='position:fixed;left:6px;right:6px;bottom:6px;z-index:9999;background:#2a1215;color:#ffd7d7;border:1px solid #b3261e;border-radius:12px;padding:8px 10px;font:12px/1.5 sans-serif;direction:ltr;text-align:left';
+    let px='';try{px=PROXY}catch(e){}
+    d.textContent='TV diag: channels='+n+' mine='+m+' APP='+(typeof APP!=='undefined'?APP:'?')+' proxy='+px+' lang='+(typeof UIL!=='undefined'?UIL:'?')+(errs.length?' | errors: '+errs.join(' ; '):'');
+    const b=document.createElement('button');b.textContent='Reload';b.style.cssText='margin-inline-start:8px';b.onclick=()=>location.reload();d.append(b);
+    const x=document.createElement('button');x.textContent='x';x.style.cssText='margin-inline-start:6px';x.onclick=()=>d.remove();d.append(x);
+    document.body.append(d);
+  };
+  setTimeout(show,9000);
+})();
+</script>
+<script>
 /* پل «تماشا با هم»: فقط وقتی داخل پیام‌رسان (iframe) باز است */
 (function(){
   if(window.parent===window)return;
