@@ -1661,7 +1661,12 @@ function gpMake(host) {
   return { b, pp, nm, sm, pg, sp };
 }
 function gpStop() { const a = GP.au; GP.au = null; if (a) { try { a.pause(); a.currentTime = 0; } catch {} } gpPaint(); }
+window.gpToggle = () => { const a = GP.au; if (a) (a.paused ? a.play().catch(() => {}) : a.pause()); };
+window.gpStop = () => gpStop();
+let gpLast = '';
+function gpNative() { try { if (!window.AndroidApp || !AndroidApp.setPlaying) return; const a = GP.au; const k = a ? (a._nm || 'در حال پخش') + '|' + a.paused : ''; if (k === gpLast) return; gpLast = k; if (a) AndroidApp.setPlaying(a._nm || 'در حال پخش', a.paused); else AndroidApp.setPlaying('', false); } catch {} }
 function gpPaint() {
+  gpNative();
   const a = GP.au; const fm = (s) => { s = Math.max(0, Math.floor(s || 0)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
   GP.bars.forEach((o, i) => {
     const show = !!a && !(i === 1 && a.isConnected && !$('#room').hidden);
