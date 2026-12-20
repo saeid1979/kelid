@@ -211,13 +211,13 @@ function mediaEl(m) {
   const unsupported = (b) => { box.textContent = ''; const t = document.createElement('div'); t.className = 'ph'; t.textContent = '⚠️ این قالب (' + (f.name.split('.').pop() || '?') + ') در خود برنامه پخش نمی‌شود'; const bar = document.createElement('div'); bar.className = 'mbar';
     if (window.AndroidApp && AndroidApp.openFile) { const o = document.createElement('button'); o.textContent = '↗️ باز کردن با برنامه دیگر'; o.onclick = () => openExternal(b, f.name); bar.append(o); }
     const sv = document.createElement('button'); sv.textContent = '💾 ذخیره'; sv.onclick = () => saveBlob(b, f.name); bar.append(sv); box.append(t, bar); };
-  const player = (b) => {
+  const player = (b, auto = true) => {
     const url = URL.createObjectURL(b.type === g.mime || !g.mime ? b : b.slice(0, b.size, g.mime)); ph.remove();
     if (k === 'image') { const img = document.createElement('img'); img.onerror = () => unsupported(b); img.src = url; img.onclick = () => openViewer(url, b, f.name); box.append(img); return; }
     const e = document.createElement(k === 'video' ? 'video' : 'audio'); e.controls = true; e.preload = 'metadata'; if (k === 'video') { e.playsInline = true; e.setAttribute('playsinline', ''); }
     e.onerror = () => unsupported(b); e.src = url;
     const custom = (k === 'audio' && f.kind !== 'voice'), vidOv = (k === 'video' && !f.rd);
-    if (custom) { e.controls = false; e.style.display = 'none'; box.classList.add('aplayer'); box.append(e, audioUi(e, f)); e.play().catch(() => {}); }
+    if (custom) { e.controls = false; e.style.display = 'none'; box.classList.add('aplayer'); box.append(e, audioUi(e, f)); if (auto) e.play().catch(() => {}); }
     else if (vidOv) {
       e.controls = false; e.muted = true; box.classList.add('vthumb'); box.append(e); e.addEventListener('loadeddata', () => { try { e.currentTime = 0.1; } catch {} });
       const pl = document.createElement('button'); pl.type = 'button'; pl.className = 'vplay'; pl.textContent = '▶'; box.append(pl);
@@ -234,6 +234,7 @@ function mediaEl(m) {
     const db = document.createElement('span'); db.className = 'dlb'; db.textContent = '⬇️'; const dt = document.createElement('div'); dt.className = 'dlt';
     const dn = document.createElement('b'); dn.textContent = icon + ' ' + f.name; const ds = document.createElement('small'); ds.textContent = fmtSize(f.size) + ' · برای دانلود و پخش لمس کن'; dt.append(dn, ds); ph.append(db, dt);
     ph.onclick = () => { ph.onclick = null; db.textContent = '⏳'; ds.textContent = 'در حال دانلود…'; loadFile(m).then((b) => { try { player(b); } catch { fail(); } }).catch(fail); };
+    kvGet('blob:' + m.id).then((b) => { if (b && ph.onclick) { try { player(b, false); } catch {} } }).catch(() => {});
     return box;
   }
   ph.style.cursor = 'pointer'; ph.textContent = icon + ' ' + f.name + ' (' + fmtSize(f.size) + ') — برای ذخیره لمس کن';
