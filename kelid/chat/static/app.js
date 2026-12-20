@@ -173,6 +173,34 @@ async function saveBlob(blob, name) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 20000);
 }
+function audioUi(au, f) {
+  const w = document.createElement('div'); w.className = 'aui';
+  const pp = document.createElement('button'); pp.type = 'button'; pp.className = 'apl'; pp.textContent = '▶';
+  const mid = document.createElement('div'); mid.className = 'amid'; const nm = document.createElement('b'); nm.textContent = (f.name || '').replace(/\.[^.]+$/, ''); const bar = document.createElement('input'); bar.type = 'range'; bar.min = 0; bar.max = 1000; bar.value = 0;
+  const tm = document.createElement('small'); tm.textContent = '0:00'; mid.append(nm, bar, tm);
+  const sp = document.createElement('button'); sp.type = 'button'; sp.className = 'spd'; sp.textContent = '1×';
+  const fm = (s) => { s = Math.max(0, Math.floor(s || 0)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+  pp.onclick = () => { au.paused ? au.play().catch(() => {}) : au.pause(); };
+  au.onplay = () => { pp.textContent = '⏸'; document.querySelectorAll('audio,video').forEach((o) => { if (o !== au && !o.paused) o.pause(); }); }; au.onpause = () => { pp.textContent = '▶'; };
+  au.ontimeupdate = () => { if (au.duration) bar.value = Math.round(au.currentTime / au.duration * 1000); tm.textContent = fm(au.currentTime) + ' / ' + fm(au.duration); };
+  au.onloadedmetadata = () => { tm.textContent = '0:00 / ' + fm(au.duration); }; au.onended = () => { pp.textContent = '▶'; bar.value = 0; };
+  bar.oninput = () => { if (au.duration) au.currentTime = bar.value / 1000 * au.duration; };
+  sp.onclick = () => { const n = { 1: 1.5, 1.5: 2, 2: 1 }[au.playbackRate] || 1; au.playbackRate = n; sp.textContent = n + '×'; };
+  w.append(pp, mid, sp); return w;
+}
+function openVid(url, blob, name) {
+  let v = $('#vidView');
+  if (!v) {
+    v = document.createElement('div'); v.id = 'vidView'; v.hidden = true;
+    const x = document.createElement('button'); x.type = 'button'; x.className = 'vx'; x.textContent = '✕'; x.onclick = () => closeVid();
+    const sv = document.createElement('button'); sv.type = 'button'; sv.className = 'vsv'; sv.id = 'vidSave'; sv.textContent = '💾';
+    const el2 = document.createElement('video'); el2.controls = true; el2.playsInline = true; el2.setAttribute('playsinline', ''); el2.id = 'vidEl';
+    v.append(x, sv, el2); document.body.append(v);
+  }
+  const el2 = $('#vidEl'); document.querySelectorAll('audio,video').forEach((o) => { if (o !== el2 && !o.paused) o.pause(); });
+  el2.src = url; $('#vidSave').onclick = () => saveBlob(blob, name); v.hidden = false; el2.play().catch(() => {});
+}
+function closeVid() { const v = $('#vidView'); if (!v) return; const e = $('#vidEl'); try { e.pause(); } catch {} v.hidden = true; }
 function mediaEl(m) {
   const f = m.f, g = f.kind === 'file' ? mediaKind(f.name, f.mime) : { kind: f.kind === 'sticker' ? 'image' : f.kind, mime: f.mime };
   const k = g.kind, box = document.createElement('div'); box.className = 'media ' + (k === 'file' ? 'file' : k) + (f.kind === 'sticker' ? ' sticker' : '');
@@ -187,16 +215,25 @@ function mediaEl(m) {
     const url = URL.createObjectURL(b.type === g.mime || !g.mime ? b : b.slice(0, b.size, g.mime)); ph.remove();
     if (k === 'image') { const img = document.createElement('img'); img.onerror = () => unsupported(b); img.src = url; img.onclick = () => openViewer(url, b, f.name); box.append(img); return; }
     const e = document.createElement(k === 'video' ? 'video' : 'audio'); e.controls = true; e.preload = 'metadata'; if (k === 'video') { e.playsInline = true; e.setAttribute('playsinline', ''); }
-    e.onerror = () => unsupported(b); e.src = url; box.append(e);
+    e.onerror = () => unsupported(b); e.src = url;
+    const custom = (k === 'audio' && f.kind !== 'voice'), vidOv = (k === 'video' && !f.rd);
+    if (custom) { e.controls = false; e.style.display = 'none'; box.classList.add('aplayer'); box.append(e, audioUi(e, f)); e.play().catch(() => {}); }
+    else if (vidOv) {
+      e.controls = false; e.muted = true; box.classList.add('vthumb'); box.append(e); e.addEventListener('loadeddata', () => { try { e.currentTime = 0.1; } catch {} });
+      const pl = document.createElement('button'); pl.type = 'button'; pl.className = 'vplay'; pl.textContent = '▶'; box.append(pl);
+      const go = () => openVid(url, b, f.name); pl.onclick = go; e.onclick = go;
+    } else box.append(e);
     if (f.rd && k === 'video') { box.classList.add('round'); e.controls = false; e.loop = false; e.onclick = () => { e.paused ? e.play() : e.pause(); }; e.play().catch(() => {}); }
     if (f.kind === 'voice') { const sp = document.createElement('button'); sp.type = 'button'; sp.className = 'spd'; sp.textContent = '1×'; sp.onclick = () => { const n = { 1: 1.5, 1.5: 2, 2: 1 }[e.playbackRate] || 1; e.playbackRate = n; sp.textContent = n + '×'; }; box.append(sp); }
-    if (k === 'audio' || k === 'video') { const nm = document.createElement('div'); nm.className = 'mname'; nm.textContent = f.name + ' · ' + fmtSize(f.size); box.append(nm); }
+    if ((k === 'audio' && !custom) || k === 'video') { const nm = document.createElement('div'); nm.className = 'mname'; nm.textContent = f.name + ' · ' + fmtSize(f.size); box.append(nm); }
     if (k === 'video' || (k === 'audio' && f.kind !== 'voice')) { const bar = document.createElement('div'); bar.className = 'mbar'; if (window.AndroidApp && AndroidApp.openFile) { const o = document.createElement('button'); o.textContent = '↗️ باز کردن با برنامه دیگر'; o.onclick = () => openExternal(b, f.name); bar.append(o); } const sv = document.createElement('button'); sv.textContent = '💾 ذخیره'; sv.onclick = () => saveBlob(b, f.name); bar.append(sv); box.append(bar); }
   };
   if (k === 'image' || k === 'voice' || (f.rd && k === 'video')) { ph.textContent = icon + ' در حال بارگیری…'; loadFile(m).then(player).catch(fail); return box; }
   if (k === 'audio' || k === 'video') {
-    ph.style.cursor = 'pointer'; ph.textContent = icon + ' ' + f.name + ' (' + fmtSize(f.size) + ') — برای ' + (k === 'video' ? 'پخش ویدیو' : 'پخش') + ' لمس کن';
-    ph.onclick = () => { ph.onclick = null; ph.textContent = icon + ' در حال بارگیری…'; loadFile(m).then(player).catch(fail); };
+    ph.className = 'ph dlcard'; ph.style.cursor = 'pointer'; ph.textContent = '';
+    const db = document.createElement('span'); db.className = 'dlb'; db.textContent = '⬇️'; const dt = document.createElement('div'); dt.className = 'dlt';
+    const dn = document.createElement('b'); dn.textContent = icon + ' ' + f.name; const ds = document.createElement('small'); ds.textContent = fmtSize(f.size) + ' · برای دانلود و پخش لمس کن'; dt.append(dn, ds); ph.append(db, dt);
+    ph.onclick = () => { ph.onclick = null; db.textContent = '⏳'; ds.textContent = 'در حال دانلود…'; loadFile(m).then((b) => { try { player(b); } catch { fail(); } }).catch(fail); };
     return box;
   }
   ph.style.cursor = 'pointer'; ph.textContent = icon + ' ' + f.name + ' (' + fmtSize(f.size) + ') — برای ذخیره لمس کن';
