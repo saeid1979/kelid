@@ -254,6 +254,22 @@ def remind_cmd(db, user, arg, tz):
         db.execute("DELETE FROM bot_sub WHERE user=? AND kind='rem' AND arg=?", (user, rows[int(parts[1]) - 1][0]))
         db.commit()
         return "یادآور حذف شد."
+    if sub == "once":
+        m = re.match(r"^once\s+(\d{4}-\d{2}-\d{2})\s+(\d{1,2}):(\d{2})\s+(.+)$", arg, re.S)
+        if not m or int(m.group(2)) > 23 or int(m.group(3)) > 59:
+            return "مثال: /remind once 2026-12-25 17:30 متن"
+        n1 = db.execute("SELECT COUNT(*) FROM bot_sub WHERE user=? AND kind='rem1'", (user,)).fetchone()[0]
+        if n1 >= 30:
+            return "حداکثر ۳۰ یادآور یک‌باره."
+        try:
+            ZoneInfo(tz)
+        except Exception:
+            tz = "UTC"
+        text = m.group(4).strip()[:120].replace("|", " ")
+        key = "%s %02d:%02d|%s" % (m.group(1), int(m.group(2)), int(m.group(3)), text)
+        db.execute("INSERT OR REPLACE INTO bot_sub(user,kind,arg,extra,last) VALUES(?,?,?,?,'')", (user, "rem1", key, tz))
+        db.commit()
+        return "✅ یادآوری ثبت شد: %s ساعت %02d:%02d — %s" % (m.group(1), int(m.group(2)), int(m.group(3)), text)
     if sub in ("add", "افزودن") and len(parts) > 2:
         m = re.match(r"^(\d{1,2}):(\d{2})$", parts[1])
         if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59:
@@ -339,7 +355,7 @@ def handle_sync(db, user, text, tz="UTC"):
         db.commit()
         return "تیم از فهرست دنبال‌شده‌ها حذف شد."
     if cmd in ("subs", "اشتراک"):
-        rows = db.execute("SELECT kind,arg,extra FROM bot_sub WHERE user=?", (user,)).fetchall()
+        rows = db.execute("SELECT kind,arg,extra FROM bot_sub WHERE user=? AND kind IN ('wx','pr')", (user,)).fetchall()
         if not rows:
             return "اشتراکی ندارید."
         out = []
@@ -383,6 +399,16 @@ async def scheduler(db, deliver):
                 mins = local.hour * 60 + local.minute - (int(hhmm[:2]) * 60 + int(hhmm[3:]))
                 if 0 <= mins < 120 and last != day:
                     db.execute("UPDATE bot_sub SET last=? WHERE user=? AND kind='rem' AND arg=?", (day, user, key))
+                    db.commit()
+                    await deliver(user, "⏰ یادآوری: " + text)
+            for user, key, tz, last in db.execute("SELECT user,arg,extra,last FROM bot_sub WHERE kind='rem1'").fetchall():
+                try:
+                    local = now.astimezone(ZoneInfo(tz or "UTC"))
+                except Exception:
+                    local = now
+                when, text = key.split("|", 1)
+                if local.strftime("%Y-%m-%d %H:%M") >= when:
+                    db.execute("DELETE FROM bot_sub WHERE user=? AND kind='rem1' AND arg=?", (user, key))
                     db.commit()
                     await deliver(user, "⏰ یادآوری: " + text)
             for user, hhmm, extra, last in db.execute("SELECT user,arg,extra,last FROM bot_sub WHERE kind='pr'").fetchall():

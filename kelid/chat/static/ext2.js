@@ -402,7 +402,7 @@ const XT2 = (() => {
     const byEl = (id, close) => ({ id, open: () => { const e = document.querySelector(id); return !!e && !e.hidden; }, close });
     const L = [
       { id: 'room', open: () => document.body.classList.contains('inroom') && !$('#room').hidden, close: () => $('#btnBack').click() },
-      byEl('#ai', () => $('#aiBack').click()), byEl('#wbBox', () => wbEnd(true)), byEl('#stk', () => { $('#stk').hidden = true; }),
+      byEl('#ai', () => $('#aiBack').click()), byEl('#wbBox', () => wbEnd(true)), byEl('#xpg', () => XT3M.closePage()), byEl('#stk', () => { $('#stk').hidden = true; }),
       { id: 'pnl', open: () => !!document.querySelector('.pnl:not([hidden])'), close: () => XT.closePanels() },
       byEl('#viewer', () => $('#viewClose').click()), byEl('#prof', () => $('#profNo').click()), byEl('#cprof', () => $('#cpClose').click()),
       byEl('#modal', () => $('#modalClose').click()), byEl('#fxPanel', () => $('#fxClose').click()),

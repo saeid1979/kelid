@@ -460,6 +460,7 @@ const XT = (() => {
     const key = S.cur;
     if (m.f && (m.f.kind === 'voice' || m.f.kind === 'audio')) items.unshift({ label: m.tr ? '📝 تبدیل دوباره به متن' : '📝 تبدیل به متن', fn: () => transcribe(m, key) });
     if (m.f && m.f.kind === 'sticker') items.unshift({ label: '➕ افزودن به استیکرهای من', fn: async () => { try { await addSticker(await loadFile(m)); toast('به استیکرهای تو اضافه شد'); } catch { toast('فایل در دسترس نیست'); } } });
+    if (window.XT3M) XT3M.msgItems(m, items);
     if (m.tr) items.push({ label: '🧹 پاک کردن متن تبدیل‌شده', fn: () => { delete m.tr; refreshMsg(key, m); } });
   }
   function roomUi(name) {
