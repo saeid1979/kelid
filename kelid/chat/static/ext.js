@@ -412,20 +412,20 @@ const XT = (() => {
 
   function mainMenu() {
     openSheet('منو', [
-      { head: 'گفتگو' },
+      { head: '💬 گفتگو', acc: true },
       { label: '👥 گروه جدید', fn: () => $('#btnGroup').click() },
       { label: '📢 کانال جدید', fn: () => XT2.createChannel() },
       { label: '👤 پروفایل من', fn: () => openProfile() },
-      { head: 'ابزارها' },
+      { head: '🧰 ابزارها', acc: true },
       { label: '⭐ پیام‌های ستاره‌دار', fn: () => XT2.showStarred() },
       { label: '🏠 املاک (کلید)', fn: openKelid },
       { label: '🏷️ استیکرهای من', fn: openStk },
       { label: '📝 یادداشت‌های من', fn: () => XT2.openNotes() },
       { label: '⏰ زمان‌بندی‌ها و یادآورها', fn: () => XT2.schedList() },
       { label: '🤖 ربات هوا و فوتبال', fn: () => { document.body.classList.add('inroom'); openChat('b:bot'); } },
-      { head: 'تنظیمات' },
-      { label: '⚙️ تنظیمات برنامه', fn: () => settingsMenu() },
-      { head: 'حساب' },
+      { head: '⚙️ تنظیمات', acc: true },
+      ...settingsMenu('entries'),
+      { head: '👤 حساب', acc: true },
       { label: '🚪 خروج از حساب', danger: true, fn: () => $('#btnLogout').click() },
     ]);
   }

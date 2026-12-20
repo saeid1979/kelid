@@ -677,7 +677,12 @@ const XT2 = (() => {
   }
   const lpToggle = () => { ls('lp', lpOn() ? '0' : '1'); toast(lpOn() ? 'پیش‌نمایش لینک روشن شد (لینک برای خواندن عنوان به سرور می‌رود)' : 'پیش‌نمایش لینک خاموش شد'); };
 
-  return { isMuted, noteAdd, openNotes, schedList, maybeAI, voEl, tutorOn, TUTOR, init, inFields, outFields, richText, decorate, extras, metaMarks, onCtl, menuItems, roomItems, roomUi, newPoll, recVideo, createChannel, showStarred, wallMenu, lpOn, lpToggle, previewFor,
+  function rowItems(key) {
+    const c = findC(key); if (!c) return [];
+    return [{ label: c.pinned ? '📌 برداشتن سنجاق' : '📌 سنجاق به بالای فهرست', fn: async () => { await togglePinChat(key); renderContacts(); } },
+      { label: c.arch ? '📦 درآوردن از بایگانی' : '📦 بایگانی', fn: async () => { await toggleArch(key); renderContacts(); } }];
+  }
+  return { rowItems, isMuted, noteAdd, openNotes, schedList, maybeAI, voEl, tutorOn, TUTOR, init, inFields, outFields, richText, decorate, extras, metaMarks, onCtl, menuItems, roomItems, roomUi, newPoll, recVideo, createChannel, showStarred, wallMenu, lpOn, lpToggle, previewFor,
     isEditing, commitEdit, cancelEdit, leaveRoom, enterRoom, clearDraft, decorateList, stopShare };
 })();
 window.XT2 = XT2;

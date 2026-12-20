@@ -128,7 +128,7 @@ function renderContacts() {
     const w = document.createElement('span'); w.className = 'when'; w.textContent = c.last ? fmtWhen(c.ts) : ''; cr.append(w);
     if (c.unread) { const u = document.createElement('span'); u.className = 'badge'; u.textContent = c.unread; cr.append(u); }
     const av = avEl(c.name, !!c.group); av.style.cursor = 'pointer'; av.onclick = (ev) => { ev.stopPropagation(); openContactProfile(c.name); }; li.append(av, ci, cr);
-    li.onclick = () => openChat(c.name);
+    li.onclick = () => openChat(c.name); onLong(li, () => rowMenu(c.name));
     ul.append(li);
   });
   XT2.decorateList(ul);
@@ -421,11 +421,17 @@ async function createGroup() {
   openChat(c.name);
 }
 function openSheet(title, items) {
-  $('#sheetTitle').textContent = title; const box = $('#sheetBtns'); box.textContent = '';
+  $('#sheetTitle').textContent = title; const box = $('#sheetBtns'); box.textContent = ''; let host = box;
   items.forEach((it) => {
-    if (it.emojis) { const row = document.createElement('div'); row.className = 'emrow'; it.emojis.forEach((e) => { const b = document.createElement('button'); b.textContent = e; b.onclick = () => { $('#sheet').hidden = true; it.fn(e); }; row.append(b); }); box.append(row); return; }
-    if (it.head) { const h = document.createElement('div'); h.className = 'shead'; h.textContent = it.head; box.append(h); return; }
-    const b = document.createElement('button'); b.textContent = it.label.replace(/^[^\p{L}\p{N}]+/u, ''); if (it.danger) b.className = 'danger'; b.onclick = () => { $('#sheet').hidden = true; it.fn(); }; box.append(b); });
+    if (it.emojis) { const row = document.createElement('div'); row.className = 'emrow'; it.emojis.forEach((e) => { const b = document.createElement('button'); b.textContent = e; b.onclick = () => { $('#sheet').hidden = true; it.fn(e); }; row.append(b); }); host.append(row); return; }
+    if (it.head && it.acc) { // سرفصل کشویی: با لمس، زیرمنوها زیر همین سرفصل باز و بسته می‌شوند
+      const h = document.createElement('button'); h.className = 'accH'; h.type = 'button'; const arr = document.createElement('span'); arr.textContent = '▾'; const tt = document.createElement('b'); tt.textContent = it.head; h.append(tt, arr);
+      const body = document.createElement('div'); body.className = 'accB'; body.hidden = true;
+      h.onclick = () => { body.hidden = !body.hidden; arr.textContent = body.hidden ? '▾' : '▴'; h.classList.toggle('open', !body.hidden); };
+      box.append(h, body); host = body; return;
+    }
+    if (it.head) { const h = document.createElement('div'); h.className = 'shead'; h.textContent = it.head; host = box; box.append(h); return; }
+    const b = document.createElement('button'); b.textContent = it.label.replace(/^[^\p{L}\p{N}]+/u, ''); if (it.danger) b.className = 'danger'; b.onclick = () => { $('#sheet').hidden = true; it.fn(); }; host.append(b); });
   const x = document.createElement('button'); x.textContent = 'بستن'; x.style.textAlign = 'center'; x.onclick = () => ($('#sheet').hidden = true); box.append(x);
   $('#sheet').hidden = false;
 }
@@ -480,6 +486,34 @@ function ask(title, o = {}) {
   });
 }
 
+
+/* ---------- نگه‌داشتن انگشت روی یک ردیف: منوی حذف و ... ---------- */
+function onLong(elm, fn) {
+  let tm = 0, fired = false, x0 = 0, y0 = 0;
+  const cancel = () => { clearTimeout(tm); tm = 0; };
+  elm.addEventListener('touchstart', (e) => { fired = false; const t = e.touches[0]; x0 = t.clientX; y0 = t.clientY; cancel(); tm = setTimeout(() => { fired = true; if (navigator.vibrate) try { navigator.vibrate(15); } catch {} fn(); }, 520); }, { passive: true });
+  elm.addEventListener('touchmove', (e) => { const t = e.touches[0]; if (Math.abs(t.clientX - x0) + Math.abs(t.clientY - y0) > 10) cancel(); }, { passive: true });
+  ['touchend', 'touchcancel'].forEach((ev) => elm.addEventListener(ev, cancel, { passive: true }));
+  elm.addEventListener('click', (e) => { if (fired) { e.stopImmediatePropagation(); e.preventDefault(); fired = false; } }, true);
+  elm.addEventListener('contextmenu', (e) => { e.preventDefault(); cancel(); fn(); });
+}
+async function deleteConv(key) {
+  const c = findC(key), notes = key === 'b:notes';
+  const ok = await ask('حذف گفتگو با «' + titleOf(key) + '»؟', { msg: notes ? 'همهٔ یادداشت‌ها برای همیشه پاک می‌شوند.' : isGroup(key) ? 'کل پیام‌های این گروه فقط از این گوشی پاک می‌شود و از فهرست برداشته می‌شود. (با پیام جدید دوباره ظاهر می‌شود.)' : 'کل پیام‌ها فقط از این گوشی پاک می‌شود؛ طرف مقابل چیزی از دست نمی‌دهد.', ok: 'حذف' });
+  if (!ok) return;
+  if (S.cur === key) $('#btnBack').click();
+  const arr = await loadChat(key); for (const m of arr) if (m.id) kvDel('blob:' + m.id);
+  await kvDel('chat:' + key); S.chats.delete(key); S.contacts = S.contacts.filter((x) => x.name !== key); await saveContacts(); renderContacts(); toast('گفتگو حذف شد');
+  void c;
+}
+function rowMenu(key) {
+  const c = findC(key); if (!c) return;
+  openSheet(titleOf(key), [...XT2.rowItems(key), { label: '🗑️ حذف کل گفتگو', danger: true, fn: () => deleteConv(key) }]);
+}
+async function deleteCallEntry(e) {
+  if (!(await ask('حذف این تماس از تاریخچه؟', { ok: 'حذف' }))) return;
+  S.calls = S.calls.filter((x) => x !== e); await kvSet('calls', S.calls); renderCalls();
+}
 /* ----- تاریخچه تماس‌ها ----- */
 async function logCall(e) { S.calls.unshift(e); S.calls = S.calls.slice(0, 200); await kvSet('calls', S.calls); renderCalls(); }
 function renderCalls() {
@@ -495,7 +529,7 @@ function renderCalls() {
     ci.append(b, s);
     const v = document.createElement('button'); v.className = 'icon'; v.innerHTML = ico('phone'); v.title = 'تماس صوتی'; v.onclick = (ev) => { ev.stopPropagation(); openChat(e.peer).then(() => startCall(false)); };
     const w = document.createElement('button'); w.className = 'icon'; w.innerHTML = ico('video'); w.title = 'تماس تصویری'; w.onclick = (ev) => { ev.stopPropagation(); openChat(e.peer).then(() => startCall(true)); };
-    li.append(avEl(e.peer, isGroup(e.peer)), ci, v, w); li.onclick = () => openChat(e.peer); ul.append(li);
+    li.append(avEl(e.peer, isGroup(e.peer)), ci, v, w); li.onclick = () => openChat(e.peer); onLong(li, () => openSheet(titleOf(e.peer), [{ label: '🗑️ حذف این تماس از تاریخچه', danger: true, fn: () => deleteCallEntry(e) }, { label: '🗑️ پاک کردن کل تاریخچه تماس‌ها', danger: true, fn: async () => { if (await ask('کل تاریخچهٔ تماس‌ها پاک شود؟', { ok: 'پاک کن' })) { S.calls = []; await kvSet('calls', S.calls); renderCalls(); } } }])); ul.append(li);
   });
 }
 function showTab(t) {
@@ -588,7 +622,7 @@ function connect() {
 }
 async function onWs(d) {
   switch (d.type) {
-    case 'ready': setConn(true); S.wsTry = 0; { const q = S.outbox.splice(0); kvSet('outbox', []).catch(() => {}); q.forEach((o) => wsSend(o)); } if (S.cur) updStat(); wsSend({ type: 'prefs', hide: S.hide }); refreshPresence(); break;
+    case 'ready': setConn(true); S.wsTry = 0; setTimeout(() => flushCallNotes().catch(() => {}), 1500); { const q = S.outbox.splice(0); kvSet('outbox', []).catch(() => {}); q.forEach((o) => wsSend(o)); } if (S.cur) updStat(); wsSend({ type: 'prefs', hide: S.hide }); refreshPresence(); break;
     case 'auth_failed': logout(true); break;
     case 'sent': setStatus(d.id, 1); break;
     case 'delivered': setStatus(d.id, 2); break;
@@ -600,8 +634,7 @@ async function onWs(d) {
       break;
     }
     case 'no_such_user': toast('کاربر پیدا نشد'); break;
-    case 'ringing': if (call && call.peer === d.to && call.role === 'caller') { call.ph = 'ringing'; callStatus(); } break;
-    case 'calling': if (call && call.peer === d.to && call.role === 'caller' && call.ph !== 'ringing') { call.ph = 'calling'; callStatus(); } break;
+    case 'calling': if (call && call.peer === d.to && call.role === 'caller') { call.ack = true; if (call.ph !== 'ringing' && call.ph !== 'connecting') call.ph = 'calling'; callStatus(); } break;
     case 'unavailable': if (call && call.peer === d.to) endCall('در دسترس نیست؛ گوشی او خاموش است یا اینترنت ندارد', true); else if (g && g.members.includes(d.to)) toast(d.to + ' آنلاین نیست'); break;
     case 'msg': await onMsg(d); break;
     case 'bot': XT.onBot(d); break;
@@ -853,8 +886,9 @@ function settingsMenu(cat) {
   const iSt = S.admin ? items.push({ label: '📊 وضعیت سرور', fn: serverStatus }) - 1 : -1;
   const sets = { look: [0, iAcc, 1, 8, 10, ...(iSt >= 0 ? [iSt] : [])], call: [2, 3, 13, 11, 14], backup: [4, 5, 6, 7], priv: [12, 9] }, titles = { look: '🎨 ظاهر و پروفایل', call: '📞 تماس', backup: '☁️ پشتیبان‌گیری', priv: '🔒 حریم خصوصی', app: '🔄 برنامه' };
   const upd = window.AndroidApp && AndroidApp.checkUpdate ? [{ label: '🔄 بررسی نسخه جدید برنامه', fn: () => AndroidApp.checkUpdate() }] : [];
+  if (cat === 'entries') return Object.keys(titles).filter((k) => k !== 'app' || upd.length).flatMap((k) => [{ head: titles[k], acc: true }, ...(k === 'app' ? upd : sets[k].map((i) => items[i]))]);
   if (cat) return openSheet(titles[cat].replace(/^\S+\s/, ''), cat === 'app' ? upd : sets[cat].map((i) => items[i]));
-  openSheet('تنظیمات', Object.keys(titles).filter((k) => k !== 'app' || upd.length).map((k) => ({ label: titles[k], fn: () => settingsMenu(k) })));
+  openSheet('تنظیمات', settingsMenu('entries'));
 }
 
 /* ---------- تماس گروهی (حداکثر ۴ نفر، اتصال مستقیم هر دو نفر با هم) ---------- */
@@ -1252,10 +1286,28 @@ const netUp = () => navigator.onLine !== false && wsUp();
 function callStatus() {
   if (!call || call.t0 || call.role !== 'caller') return;
   const ph = call.ph || 'calling';
-  el.state.textContent = !netUp() ? '📵 اینترنت ندارید؛ منتظر اتصال…' : ph === 'ringing' ? '🔔 زنگ می‌خورد…' : ph === 'connecting' ? 'در حال اتصال…' : 'در حال برقراری تماس…';
+  const stale = ph === 'calling' && call.offerTs && !call.ack && Date.now() - call.offerTs > 6000;
+  el.state.textContent = !netUp() || stale ? '📵 اینترنت ندارید؛ منتظر اتصال…' : ph === 'ringing' ? '🔔 زنگ می‌خورد…' : ph === 'connecting' ? 'در حال اتصال…' : 'در حال برقراری تماس…';
 }
 async function waitNet(ms) { const t = Date.now(); while (!netUp() && Date.now() - t < ms) { callStatus(); await new Promise((r) => setTimeout(r, 400)); if (!call) return false; } return netUp(); }
+setInterval(() => { try { callStatus(); } catch {} }, 1000);
 window.addEventListener('offline', () => { callStatus(); }); window.addEventListener('online', () => { setTimeout(callStatus, 300); });
+
+/* ---------- تماسی که بدون اینترنت گرفته شد: بعد از وصل‌شدن اینترنت به‌صورت پیام برای مخاطب می‌رود ---------- */
+async function queueCallNote(peer, video) {
+  const q = (await kvGet('callq').catch(() => null)) || []; q.push({ peer, video: !!video, ts: Date.now() }); await kvSet('callq', q.slice(-10));
+}
+async function flushCallNotes() {
+  if (!wsUp()) return; let q; try { q = (await kvGet('callq')) || []; } catch { return; } if (!q.length) return;
+  await kvSet('callq', []);
+  for (const n of q) {
+    try { const hh = new Date(n.ts).toLocaleTimeString(LOC(), { hour: '2-digit', minute: '2-digit' });
+      await sendMessage(n.peer, { t: (n.video ? '📹 ' : '📞 ') + 'تلاش برای تماس ' + (n.video ? 'تصویری' : 'صوتی') + ' (ساعت ' + hh + ') — اینترنت من قطع بود؛ الان وصل شدم.' }, { noReply: true }); }
+    catch { const r = (await kvGet('callq').catch(() => null)) || []; r.push(n); await kvSet('callq', r); }
+  }
+}
+setInterval(() => { flushCallNotes().catch(() => {}); }, 4000);
+window.addEventListener('online', () => setTimeout(() => flushCallNotes().catch(() => {}), 2500));
 async function startCall(video) {
   const peer = S.cur; if (!peer) return;
   if (call && !call.t0 && Date.now() - (call.born || 0) > 60000) { try { endCall('', false, true); } catch {} call = null; }
@@ -1271,6 +1323,7 @@ async function startCall(video) {
     if (!netUp() && !(await waitNet(25000))) { try { endCall('اینترنت ندارید؛ تماس برقرار نشد', false, false); } catch {} return; }
     await makePC();
     await mkOffer(call.pc);
+    call.offerTs = Date.now(); call.sent = wsUp();
     await sendSignal(peer, { k: 'offer', id: call.id, video, sdp: call.pc.localDescription.toJSON() });
   } catch (e) { console.error('startCall', e); toast('تماس برقرار نشد: ' + (e.message || e)); try { endCall('', false, true); } catch {} call = null; return; }
   const id = call.id; setTimeout(() => { if (call && call.id === id && !call.t0) endCall('پاسخی داده نشد', true, true); }, 45000);
@@ -1295,12 +1348,13 @@ async function onSignal(d) {
     if (call || g || pendingInv) { toast('تماس ورودی از ' + d.from + ' رد شد چون تماس قبلی هنوز باز است'); return sendSignal(d.from, { k: 'bye', id: s.id, why: 'busy' }).catch(() => {}); }
     call = { peer: d.from, id: s.id, video: !!s.video, role: 'callee', offer: s.sdp, cand: [] };
     contact(d.from); paintAv($('#inAvatar'), d.from); $('#inName').textContent = titleOf(d.from); $('#inKind').textContent = s.video ? 'تماس تصویری ورودی…' : 'تماس صوتی ورودی…';
-    $('#incoming').hidden = false; ring(true);
+    $('#incoming').hidden = false; ring(true); sendSignal(d.from, { k: 'ringing', id: s.id }).catch(() => {});
     if (window.__wantAnswer && Date.now() - window.__wantAnswer < 60000) { window.__wantAnswer = 0; acceptCall(); return; } // «پاسخ» از اعلان اندروید
     if (document.visibilityState !== 'visible') notify(d.from, { body: 'تماس ورودی 📞', tag: 'call', requireInteraction: true, vibrate: [300, 150, 300, 150, 300] });
     return;
   }
   if (!call || call.id !== s.id || call.peer !== d.from) return;
+  if (s.k === 'ringing') { if (call.role === 'caller' && !call.t0 && call.ph !== 'connecting') { call.ph = 'ringing'; call.ack = true; callStatus(); } return; }
   if (s.k === 'rreq') { if (call.role === 'caller') restartCall(); return; }
   if (s.k === 'roffer' && call.pc) { await call.pc.setRemoteDescription(s.sdp); await mkAnswer(call.pc); await sendSignal(d.from, { k: 'ranswer', id: call.id, sdp: call.pc.localDescription.toJSON() }); return; }
   if (s.k === 'ranswer' && call.pc) { await call.pc.setRemoteDescription(s.sdp).catch(() => {}); return; }
@@ -1310,7 +1364,8 @@ async function onSignal(d) {
   else if (s.k === 'bye') endCall(s.why === 'busy' ? 'مخاطب در تماس دیگری است' : s.why === 'reject' ? 'تماس رد شد' : 'تماس پایان یافت', false);
 }
 function endCall(msg, notify = true, noAnswer = false, why) {
-  const c = call; if (!c) return; if (window.FX) FX.stop(); $('#fxPanel').hidden = true; call = null;
+  const c = call; if (!c) return;
+  if (c.role === 'caller' && !c.t0 && !c.sent && !isGroup(c.peer)) queueCallNote(c.peer, c.video); if (window.FX) FX.stop(); $('#fxPanel').hidden = true; call = null;
   if (notify) sendSignal(c.peer, { k: 'bye', id: c.id, why: why || (c.role === 'callee' && !c.t0 && !c.pc ? 'reject' : 'end') }).catch(() => {});
   ring(false); clearInterval(tickTimer); if (wake) wake.release().catch(() => {}); wake = null;
   try { c.pc && c.pc.close(); } catch {}
@@ -1351,7 +1406,7 @@ $('#authForm').onsubmit = async (e) => {
 };
 async function startApp() {
   await ensureKeys(); S.contacts = (await kvGet('contacts')) || []; S.calls = (await kvGet('calls')) || []; S.hide = !!(await kvGet('hidePres'));
-  try { const q = await kvGet('outbox'); if (Array.isArray(q) && q.length) S.outbox.push(...q.filter((o) => o && o.type === 'msg')); } catch {}
+  try { S.callq = 0; const q = await kvGet('outbox'); if (Array.isArray(q) && q.length) S.outbox.push(...q.filter((o) => o && o.type === 'msg')); } catch {}
   $('#auth').hidden = true; $('#app').hidden = false; $('#meName').textContent = S.me; loadProf(S.me, true); paintAv($('#meAv'), S.me); renderContacts(); connect(); XT.ensureBot(); XT2.init();
   if (window.AndroidApp) try { AndroidApp.setSession(S.token, S.me); } catch {}
   setupPush();

@@ -394,3 +394,8 @@ html[dir=ltr] #btnBack .i, html[dir=ltr] #aiBack .i{transform:scaleX(-1)}
 .wbT{display:flex;gap:8px;align-items:center;justify-content:center;padding:10px 12px calc(10px + env(safe-area-inset-bottom));flex-wrap:wrap;width:100%;background:var(--panel);border-top:1px solid var(--line)}
 .wbC{width:30px;height:30px;border-radius:50%;border:2px solid var(--line);padding:0}.wbC.on{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
 .wbB{background:var(--raise);border:1px solid var(--line);border-radius:10px;font-size:18px;padding:5px 10px;color:var(--txt)}
+
+.accH{display:flex;justify-content:space-between;align-items:center;width:100%;margin-top:6px;background:var(--bg2,rgba(127,127,127,.12))!important;font-weight:700}
+.accH.open{color:var(--acc,#25a99a)}
+.accB{display:flex;flex-direction:column;gap:6px;padding:4px 0 4px 0;border-inline-start:3px solid var(--acc,#25a99a);margin-inline-start:6px;padding-inline-start:6px}
+.accB[hidden]{display:none}
