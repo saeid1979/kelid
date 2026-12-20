@@ -10,15 +10,22 @@ const uid = () => crypto.randomUUID();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /* ---------- ذخیره‌سازی محلی (IndexedDB) ---------- */
-const idb = new Promise((res, rej) => {
-  const r = indexedDB.open('priv-chat', 1);
-  r.onupgradeneeded = () => r.result.createObjectStore('kv');
-  r.onsuccess = () => res(r.result);
-  r.onerror = () => rej(r.error);
+const MEM = new Map(); let idbOk = false;
+/* در سافاری آیفون (حالت خصوصی/نمای داخلی/Lockdown) گاهی IndexedDB یا خطا می‌دهد یا هرگز جواب نمی‌دهد؛
+   در آن صورت بعد از ۳٫۵ ثانیه به حافظهٔ موقت می‌رویم تا برنامه بالا بیاید. */
+const idb = new Promise((res) => {
+  let done = false; const fin = (v) => { if (!done) { done = true; idbOk = !!v; res(v); } };
+  try {
+    const r = indexedDB.open('priv-chat', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => fin(r.result);
+    r.onerror = () => fin(null); r.onblocked = () => fin(null);
+  } catch { fin(null); }
+  setTimeout(() => fin(null), 3500);
 });
-async function kvGet(k) { const db = await idb; return new Promise((res, rej) => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); }
-async function kvSet(k, v) { const db = await idb; return new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = res; t.onerror = () => rej(t.error); }); }
-async function kvWipe() { const db = await idb; return new Promise((res) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').clear(); t.oncomplete = res; }); }
+async function kvGet(k) { const db = await idb; if (!db) return MEM.get(k); return new Promise((res) => { try { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(MEM.get(k)); } catch { res(MEM.get(k)); } }); }
+async function kvSet(k, v) { const db = await idb; if (!db) { MEM.set(k, v); return; } return new Promise((res) => { try { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = res; t.onerror = () => { MEM.set(k, v); res(); }; } catch { MEM.set(k, v); res(); } }); }
+async function kvWipe() { MEM.clear(); const db = await idb; if (!db) return; return new Promise((res) => { try { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').clear(); t.oncomplete = res; t.onerror = res; } catch { res(); } }); }
 
 const S = { me: null, token: null, priv: null, pub: null, ws: null, wsTry: 0, peers: new Map(), contacts: [], cur: null, chats: new Map(), outbox: [], calls: [], pres: {}, hide: false };
 
@@ -1637,6 +1644,7 @@ applyTheme(curTheme()); applyAccent(curAccent());
     try { await api('/api/me'); await startApp(); } catch (x) { if (x.status === 401) { S.token = null; } else { try { await startApp(); } catch (y) { console.error('startApp', y); } } }
   }
   if (window.bootDone) bootDone();
+  if (!idbOk) { try { toast('⚠️ حافظهٔ مرورگر در دسترس نیست؛ از Safari (نه نمای داخلی برنامه‌ها) و بدون حالت خصوصی باز کن وگرنه با بستن صفحه خارج می‌شوی'); } catch {} }
   if (window.AndroidApp && AndroidApp.uiReady) try { AndroidApp.uiReady(); } catch {}
 })();
 { const lb = $('#langBtn'); if (lb) lb.onclick = () => setLang(EN ? 'fa' : 'en'); }
