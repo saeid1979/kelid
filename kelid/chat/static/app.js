@@ -578,7 +578,7 @@ async function logCall(e) { S.calls.unshift(e); S.calls = S.calls.slice(0, 200);
 function renderCalls() {
   const ul = $('#callsList'); ul.textContent = '';
   if (!S.calls.length) { const li = document.createElement('li'); li.className = 'none'; li.textContent = 'هنوز تماسی نیست'; ul.append(li); return; }
-  const st = { done: '', noans: 'بی‌پاسخ', missed: 'از دست رفته', rejected: 'رد شد', failed: 'برقرار نشد', cancel: 'لغو شد' };
+  const st = { done: '', noans: 'بی‌پاسخ', missed: 'از دست رفته', rejected: 'رد شد', busy: 'مشغول بود', nomedia: 'بدون اجازهٔ میکروفون', failed: 'برقرار نشد', cancel: 'لغو شد' };
   const ico = (n) => '<svg class="i"><use href="#i-' + n + '"/></svg>';
   S.calls.forEach((e) => {
     const li = document.createElement('li'); const bad = e.status !== 'done';
@@ -692,6 +692,17 @@ function wsCheck() {
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wsCheck(); });
 window.addEventListener('pageshow', wsCheck); window.addEventListener('focus', wsCheck); window.addEventListener('online', () => setTimeout(wsCheck, 300));
 window.wsCheck = wsCheck;
+/* صفحه‌ای که روزها در پس‌زمینه مانده کد قدیمی دارد؛ با تغییر نسخهٔ سرور، در زمان بیکاری خودکار تازه می‌شود */
+let BUILD0 = null;
+async function buildCheck() {
+  try {
+    const j = await (await fetch('/api/build', { cache: 'no-store' })).json();
+    if (BUILD0 === null) { BUILD0 = j.build; window.BUILD = j.build; return; }
+    if (j.build && j.build !== '0' && j.build !== BUILD0 && !call && !pendingInv && !g && !(typeof rec !== 'undefined' && rec)) { try { clog('auto-reload', BUILD0 + '→' + j.build); } catch {} location.reload(); }
+  } catch {}
+}
+buildCheck(); setInterval(buildCheck, 5 * 60 * 1000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(buildCheck, 500); });
 setInterval(() => { if (document.visibilityState === 'visible') wsCheck(); }, 30000);
 async function onWs(d) {
   if (d.type === 'pong') { wsPongAt = Date.now(); return; }
@@ -1420,7 +1431,7 @@ async function startCall(video) {
 async function acceptCall() {
   const c = call; if (!c || c.role !== 'callee') return;
   $('#incoming').hidden = true; ring(false);
-  try { c.stream = await getMedia(c.video); } catch { toast('دسترسی به میکروفون/دوربین داده نشد'); return endCall('', true); }
+  try { c.stream = await getMedia(c.video); } catch { toast('دسترسی به میکروفون/دوربین داده نشد'); clog('callee-getMedia-fail', ''); return endCall('', true, false, 'nomedia'); }
   showCall(c.video, 'در حال اتصال…');
   await makePC();
   await c.pc.setRemoteDescription(c.offer);
@@ -1436,7 +1447,7 @@ function clog(ev, extra) {
   CLOG.push(new Date().toTimeString().slice(0, 8) + ' ws=' + (S.ws ? S.ws.readyState : '-') + ' ' + st + ' ' + ev + (extra ? ' ' + extra : '')); if (CLOG.length > 80) CLOG.splice(0, CLOG.length - 80);
   try { localStorage.setItem('clog', JSON.stringify(CLOG)); } catch {}
 }
-window.clogText = () => CLOG.join('\n');
+window.clogText = () => 'build=' + (window.BUILD || '?') + ' js=53 ua=' + navigator.userAgent.slice(-60) + '\n' + CLOG.join('\n');
 async function onSignal(d) {
   let s; try { s = await decryptWithRetry(d.from, d); } catch (e) { toast('پیام تماس از ' + d.from + ' رمزگشایی نشد؛ شاید کلید عوض شده. هر دو از حساب خارج و دوباره وارد شوید'); return; }
   if (typeof s.k === 'string' && s.k[0] === 'g') return onGSignal(d, s);
@@ -1462,7 +1473,7 @@ async function onSignal(d) {
   if (s.k === 'answer' && call.pc) { call.ph = 'connecting'; callStatus(); await call.pc.setRemoteDescription(s.sdp); }
   else if (s.k === 'cand') { if (call.dbg) call.dbg.r++; if (call.pc && call.pc.remoteDescription) await call.pc.addIceCandidate(s.c).catch(() => {}); else call.cand.push(s.c); }
   else if (s.k === 'bye' && s.why === 'upgrade') { S.upg = { peer: d.from, ts: Date.now() }; endCall('تماس به تماس گروهی تبدیل می‌شود…', false); }
-  else if (s.k === 'bye') { clog('bye-in', 'why=' + s.why); endCall(s.why === 'busy' ? 'مخاطب در تماس دیگری است' : s.why === 'reject' ? 'تماس رد شد' : 'تماس پایان یافت', false); }
+  else if (s.k === 'bye') { clog('bye-in', 'why=' + s.why); endCall(s.why === 'busy' ? 'مخاطب در تماس دیگری است' : s.why === 'reject' ? 'تماس رد شد' : s.why === 'nomedia' ? 'میکروفون/دوربین مخاطب اجازه نداشت' : 'تماس پایان یافت', false, false, 'r:' + (s.why || 'end')); }
 }
 function endCall(msg, notify = true, noAnswer = false, why) {
   const c = call; if (!c) return;
@@ -1483,8 +1494,9 @@ function endCall(msg, notify = true, noAnswer = false, why) {
     // اگر خودم رد کرده‌ام ثبت می‌شود؛ اگر زنگ‌زننده قطع کرده، سرور «تماس از دست رفته» را جدا می‌فرستد
     if (notify) { log = `📵 ${kind} رد شد`; logCall({ peer: c.peer, dir, status: 'rejected', video: c.video, ts: Date.now() }); }
   } else {
-    const status = noAnswer ? 'noans' : msg === 'اتصال برقرار نشد' || msg === 'ارتباط قطع شد' ? 'failed' : 'cancel';
-    log = `📵 ${kind} — ${noAnswer ? 'بی‌پاسخ' : status === 'cancel' ? 'لغو شد' : 'بدون اتصال'}`;
+    const rr = /^r:/.test(why || '') ? why.slice(2) : '';
+    const status = rr === 'reject' ? 'rejected' : rr === 'busy' ? 'busy' : rr === 'nomedia' ? 'nomedia' : noAnswer ? 'noans' : msg === 'اتصال برقرار نشد' || msg === 'ارتباط قطع شد' ? 'failed' : 'cancel';
+    log = `📵 ${kind} — ${noAnswer ? 'بی‌پاسخ' : status === 'cancel' ? 'لغو شد' : status === 'rejected' ? 'مخاطب رد کرد' : status === 'busy' ? 'مخاطب مشغول بود' : status === 'nomedia' ? 'میکروفون/دوربین مخاطب اجازه نداشت' : 'بدون اتصال'}`;
     if (c.role === 'caller' && c.sent && (noAnswer || /در دسترس نیست/.test(msg || '')) && !isGroup(c.peer)) setTimeout(() => XT3.afterMissed(c.peer, c.video), 700);
     logCall({ peer: c.peer, dir, status, video: c.video, ts: Date.now() });
   }

@@ -609,6 +609,15 @@ def _fetch_turn():
     raise last
 
 
+async def h_build(req):
+    """نسخهٔ فایل‌های وب؛ کلاینت با آن می‌فهمد صفحه‌اش قدیمی شده و خودش تازه می‌شود."""
+    try:
+        m = max(int(p.stat().st_mtime) for p in STATIC.iterdir() if p.is_file() and p.suffix in (".js", ".css", ".html"))
+    except Exception:
+        m = 0
+    return jresp({"build": str(m)})
+
+
 async def h_ice(req):
     if not user_from_token(req.bearer()):
         return err("unauthorized", 401)
@@ -825,6 +834,7 @@ ROUTES = {
     ("GET", "/api/status"): h_status,
     ("POST", "/api/preview"): h_preview,
     ("GET", "/api/ice"): h_ice,
+    ("GET", "/api/build"): h_build,
     ("GET", "/api/push/key"): h_push_key,
     ("POST", "/api/push/subscribe"): h_push_subscribe,
     ("POST", "/api/push/unsubscribe"): h_push_unsubscribe,
