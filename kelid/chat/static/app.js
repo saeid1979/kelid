@@ -979,9 +979,10 @@ function settingsMenu(cat) {
     { label: '⚠️ هشدار قبل از ارسال به هوش مصنوعی: ' + (aiWarnOn() ? 'روشن' : 'خاموش'), fn: () => { try { localStorage.setItem('aiw', aiWarnOn() ? '0' : '1'); } catch {} toast('هشدار ' + (aiWarnOn() ? 'روشن شد' : 'خاموش شد')); } },
     { label: '🧪 گزارش فنی تماس (برای عیب‌یابی)', fn: () => { const t = window.clogText() || 'هنوز رویدادی ثبت نشده'; openSheet('گزارش فنی تماس', [{ label: '📋 کپی گزارش', fn: () => { try { navigator.clipboard.writeText(t); toast('کپی شد'); } catch { toast('کپی نشد'); } } }, { label: t.split('\n').slice(-12).join('\n'), fn: () => {} }]); } },
   ];
+  items.push({ label: '🎤 بلندی صدای میکروفون من: ' + Math.round(micG() * 100) + '٪ (از تماس بعدی)', fn: () => openSheet('بلندی صدای میکروفون من', [1.5, 2.2, 3, 4].map((v) => ({ label: Math.round(v * 100) + '٪' + (v === 2.2 ? ' (پیشنهادی)' : ''), fn: () => { try { localStorage.setItem('micg', String(v)); } catch {} toast('از تماس بعدی اعمال می‌شود'); } }))) });
   const iAcc = items.push({ label: '🎨 رنگ برنامه: ' + ACCENTS[curAccent()][0], fn: () => openSheet('رنگ برنامه', Object.entries(ACCENTS).map(([id, v]) => ({ label: (id === curAccent() ? '✓ ' : '🎨 ') + v[0], fn: () => applyAccent(id) }))) }) - 1;
   const iSt = S.admin ? items.push({ label: '📊 وضعیت سرور', fn: serverStatus }) - 1 : -1;
-  const sets = { look: [0, iAcc, 1, 8, 10, ...(iSt >= 0 ? [iSt] : [])], call: [2, 3, 13, 11, 14, 15, 17], backup: [4, 5, 6, 7], priv: [12, 9, 16] }, titles = { look: '🎨 ظاهر و پروفایل', call: '📞 تماس', backup: '☁️ پشتیبان‌گیری', priv: '🔒 حریم خصوصی', app: '🔄 برنامه' };
+  const sets = { look: [0, iAcc, 1, 8, 10, ...(iSt >= 0 ? [iSt] : [])], call: [2, 3, 13, 11, 14, 15, 17, 18], backup: [4, 5, 6, 7], priv: [12, 9, 16] }, titles = { look: '🎨 ظاهر و پروفایل', call: '📞 تماس', backup: '☁️ پشتیبان‌گیری', priv: '🔒 حریم خصوصی', app: '🔄 برنامه' };
   const upd = window.AndroidApp && AndroidApp.checkUpdate ? [{ label: '🔄 بررسی نسخه جدید برنامه', fn: () => AndroidApp.checkUpdate() }] : [];
   if (cat === 'entries') return Object.keys(titles).filter((k) => k !== 'app' || upd.length).flatMap((k) => [{ head: titles[k], acc: true }, ...(k === 'app' ? upd : sets[k].map((i) => items[i]))]);
   if (cat) return openSheet(titles[cat].replace(/^\S+\s/, ''), cat === 'app' ? upd : sets[cat].map((i) => items[i]));
@@ -1295,20 +1296,32 @@ async function tuneSenders(pc, peers = 1) {
     } catch {}
   }
 }
-async function aiDenoise(st, tok) {
+const micG = () => { try { const v = parseFloat(localStorage.getItem('micg')); return v > 0 ? v : 2.2; } catch { return 2.2; } };
+/* بلندکردن و یکنواخت‌کردن صدای میکروفون: بهره + کمپرسور + محدودکننده (جلوگیری از اعوجاج) */
+function micChain(ctx, from, to) {
+  const g = ctx.createGain(); g.gain.value = micG();
+  const c = ctx.createDynamicsCompressor(); c.threshold.value = -34; c.knee.value = 18; c.ratio.value = 5; c.attack.value = 0.004; c.release.value = 0.2;
+  const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -3; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.05;
+  from.connect(g); g.connect(c); c.connect(lim); lim.connect(to); return g;
+}
+async function aiDenoise(st, tok, noDn) {
   const raw = st.getAudioTracks()[0]; if (!raw) return;
   const ctx = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
   try {
     await Promise.race([ctx.resume().catch(() => {}), new Promise((r) => setTimeout(r, 1500))]); if (ctx.state !== 'running') throw new Error('audio ctx suspended');
-    const ns = await import('/fx/ns/index.js');
-    const bin = await ns.loadRnnoise({ url: '/fx/ns/rnnoise.wasm', simdUrl: '/fx/ns/rnnoise_simd.wasm' });
-    await ctx.audioWorklet.addModule('/fx/ns/rnnoise/workletProcessor.js');
-    const src = ctx.createMediaStreamSource(new MediaStream([raw])), node = new ns.RnnoiseWorkletNode(ctx, { wasmBinary: bin, maxChannels: 1 }), dest = ctx.createMediaStreamDestination();
-    src.connect(node); node.connect(dest);
+    const src = ctx.createMediaStreamSource(new MediaStream([raw])), dest = ctx.createMediaStreamDestination();
+    if (noDn) micChain(ctx, src, dest);
+    else {
+      const ns = await import('/fx/ns/index.js');
+      const bin = await ns.loadRnnoise({ url: '/fx/ns/rnnoise.wasm', simdUrl: '/fx/ns/rnnoise_simd.wasm' });
+      await ctx.audioWorklet.addModule('/fx/ns/rnnoise/workletProcessor.js');
+      const node = new ns.RnnoiseWorkletNode(ctx, { wasmBinary: bin, maxChannels: 1 });
+      src.connect(node); micChain(ctx, node, dest);
+    }
     if (tok && tok.dead) throw new Error('denoise timeout');
     const proc = dest.stream.getAudioTracks()[0]; proc.contentHint = 'speech';
     st.removeTrack(raw); st.addTrack(proc); st._dn = { ctx, raw };
-  } catch (e) { try { ctx.close(); } catch {} raw.applyConstraints({ noiseSuppression: true }).catch(() => {}); throw e; }
+  } catch (e) { try { ctx.close(); } catch {} if (!noDn) raw.applyConstraints({ noiseSuppression: true }).catch(() => {}); throw e; }
 }
 function stopDn(st) { if (st && st._dn) { try { st._dn.raw.stop(); } catch {} try { st._dn.ctx.close(); } catch {} st._dn = null; } }
 async function getMedia(video) {
@@ -1318,7 +1331,7 @@ async function getMedia(video) {
     video: video ? { facingMode: 'user', width: { ideal: q.w }, height: { ideal: q.h }, frameRate: { ideal: q.fps, max: 30 } } : false,
   });
   const at = st.getAudioTracks()[0], vt = st.getVideoTracks()[0]; if (at) at.contentHint = 'speech'; if (vt) vt.contentHint = 'motion';
-  if (dn) { const tok = { dead: false }; await Promise.race([aiDenoise(st, tok), new Promise((_, rj) => setTimeout(() => { tok.dead = true; rj(new Error('denoise timeout')); }, 5000))]).catch((e) => console.warn('denoise', e)); }
+  { const tok = { dead: false }; await Promise.race([aiDenoise(st, tok, !dn), new Promise((_, rj) => setTimeout(() => { tok.dead = true; rj(new Error('denoise timeout')); }, 5000))]).catch((e) => console.warn('denoise', e)); }
   return st;
 }
 async function makePC() {
