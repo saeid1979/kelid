@@ -966,10 +966,11 @@ function settingsMenu(cat) {
     { label: '📞 بلندی بوق انتظار (تماس‌گیرنده): ' + Math.round(backVol() * 100) + '٪', fn: () => openSheet('بلندی بوق انتظار', [0, 0.1, 0.25, 0.5, 0.75, 1].map((v) => ({ label: (Math.abs(backVol() - v) < 0.01 ? '✓ ' : '📞 ') + (v ? Math.round(v * 100) + '٪' : 'بی‌صدا'), fn: () => { try { localStorage.setItem('bv', String(v)); } catch {} ring(true, 'back'); setTimeout(() => ring(false), 1500); } }))) },
     { label: '🛡️ پنهان‌کردن IP (همیشه از رله): ' + (relayOn() ? 'روشن' : 'خاموش'), fn: () => { try { localStorage.setItem('relay', relayOn() ? '0' : '1'); } catch {} toast(relayOn() ? 'روشن شد: تماس بعدی از سرور رله می‌گذرد و IP تو دیده نمی‌شود (تأخیر کمی بیشتر)' : 'خاموش شد'); } },
     { label: '⚠️ هشدار قبل از ارسال به هوش مصنوعی: ' + (aiWarnOn() ? 'روشن' : 'خاموش'), fn: () => { try { localStorage.setItem('aiw', aiWarnOn() ? '0' : '1'); } catch {} toast('هشدار ' + (aiWarnOn() ? 'روشن شد' : 'خاموش شد')); } },
+    { label: '🧪 گزارش فنی تماس (برای عیب‌یابی)', fn: () => { const t = window.clogText() || 'هنوز رویدادی ثبت نشده'; openSheet('گزارش فنی تماس', [{ label: '📋 کپی گزارش', fn: () => { try { navigator.clipboard.writeText(t); toast('کپی شد'); } catch { toast('کپی نشد'); } } }, { label: t.split('\n').slice(-12).join('\n'), fn: () => {} }]); } },
   ];
   const iAcc = items.push({ label: '🎨 رنگ برنامه: ' + ACCENTS[curAccent()][0], fn: () => openSheet('رنگ برنامه', Object.entries(ACCENTS).map(([id, v]) => ({ label: (id === curAccent() ? '✓ ' : '🎨 ') + v[0], fn: () => applyAccent(id) }))) }) - 1;
   const iSt = S.admin ? items.push({ label: '📊 وضعیت سرور', fn: serverStatus }) - 1 : -1;
-  const sets = { look: [0, iAcc, 1, 8, 10, ...(iSt >= 0 ? [iSt] : [])], call: [2, 3, 13, 11, 14, 15], backup: [4, 5, 6, 7], priv: [12, 9, 16] }, titles = { look: '🎨 ظاهر و پروفایل', call: '📞 تماس', backup: '☁️ پشتیبان‌گیری', priv: '🔒 حریم خصوصی', app: '🔄 برنامه' };
+  const sets = { look: [0, iAcc, 1, 8, 10, ...(iSt >= 0 ? [iSt] : [])], call: [2, 3, 13, 11, 14, 15], backup: [4, 5, 6, 7], priv: [12, 9, 16, 17] }, titles = { look: '🎨 ظاهر و پروفایل', call: '📞 تماس', backup: '☁️ پشتیبان‌گیری', priv: '🔒 حریم خصوصی', app: '🔄 برنامه' };
   const upd = window.AndroidApp && AndroidApp.checkUpdate ? [{ label: '🔄 بررسی نسخه جدید برنامه', fn: () => AndroidApp.checkUpdate() }] : [];
   if (cat === 'entries') return Object.keys(titles).filter((k) => k !== 'app' || upd.length).flatMap((k) => [{ head: titles[k], acc: true }, ...(k === 'app' ? upd : sets[k].map((i) => items[i]))]);
   if (cat) return openSheet(titles[cat].replace(/^\S+\s/, ''), cat === 'app' ? upd : sets[cat].map((i) => items[i]));
@@ -1404,7 +1405,7 @@ async function startCall(video) {
   if (g || pendingInv) return toast('تماس دیگری باز است');
   let p; try { p = await getPeer(peer); } catch (e) { return toast(e.message); }
   if (p.changed) return toast('اول کلید جدید مخاطب را بپذیرید');
-  call = { peer, id: uid(), video, role: 'caller', cand: [], born: Date.now() }; toast('در حال آماده‌سازی تماس…');
+  call = { peer, id: uid(), video, role: 'caller', cand: [], born: Date.now() }; clog('startCall', peer); toast('در حال آماده‌سازی تماس…');
   try { call.stream = await getMedia(video); } catch (e) { console.warn(e); call = null; return toast('دسترسی به میکروفون/دوربین داده نشد'); }
   showCall(video, 'در حال برقراری تماس…'); call.ph = 'calling'; callStatus(); ring(true, 'back');
   try {
@@ -1428,12 +1429,23 @@ async function acceptCall() {
   await sendSignal(c.peer, { k: 'answer', id: c.id, sdp: c.pc.localDescription.toJSON() });
 }
 window.__nativeAnswer = () => { if (pendingInv) joinGroupCall(); else if (call && call.role === 'callee' && !call.pc) acceptCall(); else window.__wantAnswer = Date.now(); };
+/* گزارش فنی تماس: آخرین رویدادها برای عیب‌یابی (☰ ← تنظیمات ← گزارش فنی تماس) */
+const CLOG = (() => { try { return JSON.parse(localStorage.getItem('clog') || '[]'); } catch { return []; } })();
+function clog(ev, extra) {
+  const c = call; const st = c ? `[${c.role}${c.video ? '/video' : '/audio'} ${String(c.id).slice(0, 4)} ${c.peer} ph=${c.ph || ''} t0=${c.t0 ? 1 : 0} pc=${c.pc ? c.pc.connectionState + '/' + c.pc.iceConnectionState : '-'} age=${Math.round((Date.now() - (c.born || Date.now())) / 1000)}s]` : '[no-call]';
+  CLOG.push(new Date().toTimeString().slice(0, 8) + ' ws=' + (S.ws ? S.ws.readyState : '-') + ' ' + st + ' ' + ev + (extra ? ' ' + extra : '')); if (CLOG.length > 80) CLOG.splice(0, CLOG.length - 80);
+  try { localStorage.setItem('clog', JSON.stringify(CLOG)); } catch {}
+}
+window.clogText = () => CLOG.join('\n');
 async function onSignal(d) {
   let s; try { s = await decryptWithRetry(d.from, d); } catch (e) { toast('پیام تماس از ' + d.from + ' رمزگشایی نشد؛ شاید کلید عوض شده. هر دو از حساب خارج و دوباره وارد شوید'); return; }
   if (typeof s.k === 'string' && s.k[0] === 'g') return onGSignal(d, s);
   if (s.k === 'offer') {
+    clog('offer-in', d.from + ' id=' + String(s.id).slice(0, 4) + (s.video ? ' video' : ' audio'));
     if (call && call.id === s.id) return; // همان زنگ دوباره رسیده
-    if (call || g || pendingInv) { toast('تماس ورودی از ' + d.from + ' رد شد چون تماس قبلی هنوز باز است'); return sendSignal(d.from, { k: 'bye', id: s.id, why: 'busy' }).catch(() => {}); }
+    /* تماس نیمه‌جان قبلی (مثلاً از همان مخاطب یا بدون اتصال و قدیمی) نباید زنگ جدید را «مشغول» کند */
+    if (call && (call.peer === d.from || (!call.t0 && Date.now() - (call.born || 0) > 40000) || (call.pc && /closed|failed/.test(call.pc.connectionState)))) { clog('stale-call-dropped', 'for new offer'); try { endCall('', false, false, 'replaced'); } catch {} call = null; }
+    if (call || g || pendingInv) { clog('busy-reject', 'call=' + !!call + ' g=' + !!g + ' inv=' + !!pendingInv); toast('تماس ورودی از ' + d.from + ' رد شد چون تماس قبلی هنوز باز است'); return sendSignal(d.from, { k: 'bye', id: s.id, why: 'busy' }).catch(() => {}); }
     call = { peer: d.from, id: s.id, video: !!s.video, role: 'callee', offer: s.sdp, cand: [] };
     contact(d.from); paintAv($('#inAvatar'), d.from); $('#inName').textContent = titleOf(d.from); $('#inKind').textContent = s.video ? 'تماس تصویری ورودی…' : 'تماس صوتی ورودی…';
     $('#incoming').hidden = false; ring(true); sendSignal(d.from, { k: 'ringing', id: s.id }).catch(() => {});
@@ -1450,10 +1462,11 @@ async function onSignal(d) {
   if (s.k === 'answer' && call.pc) { call.ph = 'connecting'; callStatus(); await call.pc.setRemoteDescription(s.sdp); }
   else if (s.k === 'cand') { if (call.dbg) call.dbg.r++; if (call.pc && call.pc.remoteDescription) await call.pc.addIceCandidate(s.c).catch(() => {}); else call.cand.push(s.c); }
   else if (s.k === 'bye' && s.why === 'upgrade') { S.upg = { peer: d.from, ts: Date.now() }; endCall('تماس به تماس گروهی تبدیل می‌شود…', false); }
-  else if (s.k === 'bye') endCall(s.why === 'busy' ? 'مخاطب در تماس دیگری است' : s.why === 'reject' ? 'تماس رد شد' : 'تماس پایان یافت', false);
+  else if (s.k === 'bye') { clog('bye-in', 'why=' + s.why); endCall(s.why === 'busy' ? 'مخاطب در تماس دیگری است' : s.why === 'reject' ? 'تماس رد شد' : 'تماس پایان یافت', false); }
 }
 function endCall(msg, notify = true, noAnswer = false, why) {
   const c = call; if (!c) return;
+  clog('endCall', JSON.stringify({ msg, notify, noAnswer, why }) + ' ' + String(new Error().stack || '').split('\n').slice(2, 4).map((x) => x.trim().replace(/https?:\/\/[^/]+/, '')).join(' < '));
   if (c.role === 'caller' && !c.t0 && !c.sent && !isGroup(c.peer)) queueCallNote(c.peer, c.video); if (window.FX) FX.stop(); $('#fxPanel').hidden = true; try { XT3.onCallEnd(c); XT4.reset(c); } catch {} call = null;
   if (notify) sendSignal(c.peer, { k: 'bye', id: c.id, why: why || (c.role === 'callee' && !c.t0 && !c.pc ? 'reject' : 'end') }).catch(() => {});
   ring(false); clearInterval(tickTimer); if (wake) wake.release().catch(() => {}); wake = null;
