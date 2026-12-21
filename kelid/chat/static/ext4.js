@@ -98,6 +98,19 @@ const XT4 = (() => {
   function reset(c0) {
     if (out) outStop(true); try { peerVideo(false); } catch {} boost.i = 0; try { boost.src && boost.src.disconnect(); boost.ctx && boost.ctx.close(); } catch {} boost = { i: 0, ctx: null, src: null, gain: null }; say(''); ban(''); const rv = document.getElementById('remoteV'); if (rv) rv.muted = false; ['cAudio', 'cBoost'].forEach((i) => { const b = document.getElementById(i); if (b) b.className = ''; }); }
   document.addEventListener('click', (e) => { const t = e.target.closest && e.target.closest('button'); if (!t) return; if (t.id === 'cAudio') audioOnly(); else if (t.id === 'cBoost') cycleBoost(); });
+  /* مسیر صدا (گوشی/بلندگو): اندروید */
+  let spkLast = '';
+  setInterval(() => {
+    const A = window.AndroidApp; const c = call;
+    const b = document.getElementById('cSpk'); if (b) b.hidden = !(A && A.setRoute) || !c;
+    if (!A || !A.setRoute) return;
+    if (c && c.spk === undefined) c.spk = !!c.video;
+    const on = !!c, spk = !!(c && c.spk), prox = !!(c && !c.video && !c.spk);
+    const k = on + '|' + spk + '|' + prox; if (k === spkLast) return; spkLast = k;
+    try { A.setRoute(on, spk, prox); } catch {}
+    if (b) { b.textContent = spk ? '🔊' : '📞'; b.title = spk ? 'بلندگو (برای گوشی لمس کن)' : 'گوشی (برای بلندگو لمس کن)'; }
+  }, 700);
+  document.addEventListener('click', (e) => { const t = e.target.closest && e.target.closest('#cSpk'); if (!t || !call) return; call.spk = !call.spk; toast(call.spk ? '🔊 بلندگو' : '📞 گوشی (کنار گوش)'); });
   return { onStats, reset, peerVideo, _dbg: () => call && call.nq };
 })();
 window.XT4 = XT4;

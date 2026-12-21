@@ -1022,6 +1022,8 @@ async def ws_session(reader, writer, req):
                 if not await send_to(to, {"type": "msg", "id": mid, "from": user, "ts": time.time(), "ct": ct, "iv": iv, **extra}):
                     if not ctl:
                         asyncio.create_task(push_user(to, {"t": "msg", "from": user}, ttl=86400))
+            elif t == "ping":
+                await ws.send_json({"type": "pong"})
             elif t == "ack":
                 mid = str(d.get("id", ""))
                 row = db.execute("SELECT from_user FROM pending WHERE id=? AND to_user=?", (mid, user)).fetchone()

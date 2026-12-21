@@ -679,7 +679,22 @@ function connect() {
   ws.onmessage = (e) => onWs(JSON.parse(e.data)).catch((x) => console.warn(x));
   ws.onclose = () => { setConn(false); if (S.ws !== ws || !S.token) return; setTimeout(connect, Math.min(15000, 1000 * 2 ** S.wsTry++)); $('#peerStat').textContent = 'در حال اتصال مجدد…'; };
 }
+/* بازگشت از پس‌زمینه: اتصال را فوراً بررسی و در صورت مرده‌بودن دوباره وصل کن (سوکت بعد از Doze/پس‌زمینه گاهی بی‌صدا می‌میرد) */
+let wsPongAt = 0, wsChk = 0;
+function wsCheck() {
+  if (!S.token) return; clearTimeout(wsChk);
+  const w = S.ws;
+  if (!w || w.readyState > 1) { S.wsTry = 0; connect(); return; }
+  if (w.readyState === 0) return;
+  const t0 = Date.now(); try { w.send(JSON.stringify({ type: 'ping' })); } catch { try { w.close(); } catch {} S.wsTry = 0; connect(); return; }
+  wsChk = setTimeout(() => { if (wsPongAt < t0) { try { w.onclose = null; w.close(); } catch {} setConn(false); S.wsTry = 0; connect(); } }, 4000);
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wsCheck(); });
+window.addEventListener('pageshow', wsCheck); window.addEventListener('focus', wsCheck); window.addEventListener('online', () => setTimeout(wsCheck, 300));
+window.wsCheck = wsCheck;
+setInterval(() => { if (document.visibilityState === 'visible') wsCheck(); }, 30000);
 async function onWs(d) {
+  if (d.type === 'pong') { wsPongAt = Date.now(); return; }
   switch (d.type) {
     case 'ready': setConn(true); S.wsTry = 0; setTimeout(() => flushCallNotes().catch(() => {}), 1500); { const q = S.outbox.splice(0); kvSet('outbox', []).catch(() => {}); q.forEach((o) => wsSend(o)); } if (S.cur) updStat(); wsSend({ type: 'prefs', hide: S.hide }); refreshPresence(); break;
     case 'auth_failed': logout(true); break;
