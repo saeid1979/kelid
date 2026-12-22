@@ -1,5 +1,5 @@
 // فقط پوسته برنامه کش می‌شود؛ هیچ داده‌ی API یا پیامی کش نمی‌شود.
-const V = 'pc-v64', SHELL = ['/', '/app.js', '/i18n.js', '/ext.js', '/ext2.js', '/ext3.js', '/ext3m.js', '/ext4.js', '/ext5.js', '/style.css', '/manifest.json', '/icon-192.png'];
+const V = 'pc-v65', SHELL = ['/', '/app.js', '/i18n.js', '/ext.js', '/ext2.js', '/ext3.js', '/ext3m.js', '/ext4.js', '/ext5.js', '/style.css', '/manifest.json', '/icon-192.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(V).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== V).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {

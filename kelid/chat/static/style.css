@@ -503,3 +503,7 @@ body.selmode #msgs .msg{cursor:pointer}.msg.sel{outline:2px solid var(--acc);out
 .stComp textarea{flex:1;background:transparent;border:0;outline:0;color:#fff;font-size:26px;text-align:center;resize:none;font-family:inherit}.stComp textarea::placeholder{color:#fffa}
 .stCols{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}.stCols button{width:34px;height:34px;border-radius:50%;border:2px solid #fff6;cursor:pointer}.stCols button.on{border-color:#fff;transform:scale(1.15)}
 .stComp .stX{align-self:flex-start}
+
+.meWrap{position:relative;display:inline-flex;flex:none}.meWrap .stPlus{bottom:-2px;inset-inline-end:-4px;border:2px solid var(--bg,#fff);width:22px;height:22px;cursor:pointer;padding:0}
+#meAv.stMine{box-shadow:0 0 0 2.5px var(--bg,#fff),0 0 0 5px var(--acc)}
+#storyBar[hidden]{display:none}

@@ -1566,7 +1566,7 @@ $('#msgIn').oninput = (e) => { sendTyping(); syncSend(); e.target.style.height =
 $('#btnAttach').onclick = () => XT.attach();
 $('#fileIn').onchange = async (e) => { const fs = [...e.target.files]; e.target.value = ''; const vo = window.__vo; window.__vo = false; for (const f of fs) await sendFile(f, vo ? { vo: 1 } : {}); };
 $('#btnMic').onclick = startRec; $('#recCancel').onclick = () => stopRec(true); $('#recSend').onclick = () => stopRec(false);
-$('#meAv').onclick = openProfile; $('#peerAv').onclick = $('#room .title').onclick = () => S.cur && openContactProfile(S.cur);
+$('#meAv').onclick = () => XT5.meTap(openProfile); $('#peerAv').onclick = $('#room .title').onclick = () => S.cur && openContactProfile(S.cur);
 $('#cpClose').onclick = closeProf; $('#cprof').onclick = (e) => { if (e.target.id === 'cprof') closeProf(); };
 $('#cpMsg').onclick = () => { const k = cpKey; closeProf(); if (k) openChat(k); };
 $('#cpVoice').onclick = async () => { const k = cpKey; closeProf(); if (k) { await openChat(k); startCall(false); } };

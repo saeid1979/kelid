@@ -131,7 +131,21 @@ const XT5 = (() => {
     }
   }
 
-  /* ---------- نوار وضعیت بالای لیست گفتگوها ---------- */
+  /* ---------- آواتار بالای صفحه (مثل واتساپ): حلقهٔ وضعیت من + دکمهٔ + ---------- */
+  function header() {
+    const av = document.getElementById('meAv'); if (!av) return;
+    if (!av.parentNode.classList.contains('meWrap')) {
+      const w = el('span', 'meWrap'); av.parentNode.insertBefore(w, av); w.append(av);
+      const p = el('button', 'stPlus', '+'); p.type = 'button'; p.title = 'وضعیت جدید'; p.onclick = (ev) => { ev.stopPropagation(); compose(); }; w.append(p);
+    }
+    av.classList.toggle('stMine', !!(ST && ST.mine.length));
+  }
+  function meTap(fallback) {
+    if (!ST || !ST.mine.length) return fallback();
+    openSheet('وضعیت من', [{ label: '👁 دیدن وضعیت من و بینندگان', fn: () => show(S.me) }, { label: '➕ وضعیت جدید', fn: compose }, { label: '👤 پروفایل من', fn: fallback }]);
+  }
+
+  /* ---------- نوار وضعیت مخاطبین (فقط وقتی وضعیتی هست) ---------- */
   async function bar() {
     const box = document.getElementById('storyBar'); if (!box) return;
     await load(); await purge(); box.textContent = '';
@@ -140,13 +154,13 @@ const XT5 = (() => {
       if (plus) { const p = el('i', 'stPlus', '+'); p.onclick = (ev) => { ev.stopPropagation(); compose(); }; w.append(p); }
       it.append(w, el('small', '', label)); it.onclick = onclick; box.append(it);
     };
-    mk(S.me, 'وضعیت من', ST.mine.length ? 'my' : '', () => (ST.mine.length ? show(S.me) : compose()), true);
+    header();
     const users = Object.keys(ST.others).sort((a, b) => {
       const ua = ST.others[a].some((s) => !s.seen) ? 1 : 0, ub = ST.others[b].some((s) => !s.seen) ? 1 : 0;
       return ub - ua || ST.others[b][ST.others[b].length - 1].ts - ST.others[a][ST.others[a].length - 1].ts;
     });
     for (const u of users) mk(u, titleOf(u), ST.others[u].some((s) => !s.seen) ? 'un' : 'sn', () => show(u));
-    if (!users.length) box.append(el('small', 'stHint', 'وضعیت مخاطبین اینجا می‌آید'));
+    box.hidden = !users.length;
   }
 
   /* ---------- نمایش‌دهنده ---------- */
@@ -244,6 +258,6 @@ const XT5 = (() => {
   }
 
   setInterval(() => { purge().then(() => { if (document.visibilityState === 'visible') bar(); }); }, 60000);
-  return { publish, bar, onCtl, compose, show, close, isOpen: () => !!(ov && !ov.hidden), load };
+  return { meTap, publish, bar, onCtl, compose, show, close, isOpen: () => !!(ov && !ov.hidden), load };
 })();
 window.XT5 = XT5;
