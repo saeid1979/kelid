@@ -509,7 +509,7 @@ body.selmode #msgs .msg{cursor:pointer}.msg.sel{outline:2px solid var(--acc);out
 #storyBar[hidden]{display:none}
 
 /* اسم و فامیل */
-#nfv{position:fixed;inset:0;z-index:30;background:linear-gradient(160deg,#0f2027,#203a43 55%,#2c5364);color:#fff;overflow-y:auto}#nfv[hidden]{display:none}
+#nfv,#mfv{position:fixed;inset:0;z-index:30;background:linear-gradient(160deg,#0f2027,#203a43 55%,#2c5364);color:#fff;overflow-y:auto}#nfv[hidden],#mfv[hidden]{display:none}
 .nfBox{max-width:520px;margin:0 auto;padding:calc(10px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px;min-height:100%}
 .nfHd{display:flex;align-items:center;gap:10px}.nfHd b{font-size:18px}.nfHd small{flex:1;opacity:.7}
 .nfT{font-size:16px;font-weight:600;margin:6px 0 0}.nfS{opacity:.75;font-size:13.5px;margin:0}
@@ -534,3 +534,8 @@ body.selmode #msgs .msg{cursor:pointer}.msg.sel{outline:2px solid var(--acc);out
 .x7 textarea{flex:1;min-height:110px}.x7q{flex:1;display:grid;place-items:center;text-align:center;font-size:26px;font-weight:700;line-height:1.7;padding:10px}.x7row{display:flex;gap:10px}.x7row button{flex:1}
 .x7chips button{width:auto;height:auto;border-radius:16px;padding:8px 14px;color:#fff;background:#fff2;border:0;font-size:14px}
 .x7 .primary,.x7 .ghost{border:0;color:#fff;border-radius:14px;padding:14px;font-size:16px;cursor:pointer}.x7 .primary{background:var(--acc,#128c7e)}.x7 .ghost{background:#fff2}
+
+#mfv{background:linear-gradient(170deg,#0b0c1f,#1b1740 60%,#2a1c4d)}
+.mfSky{font-size:72px;text-align:center;margin-top:18px}.mfGrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.mfGrid button{background:#fff2;border:0;color:#fff;border-radius:14px;padding:16px 8px;font-size:16px;cursor:pointer}.mfGrid button:active{background:var(--acc,#128c7e)}
+.mfFab{position:fixed;bottom:84px;inset-inline-start:14px;z-index:31;background:#5b2a86;color:#fff;border:0;border-radius:22px;padding:12px 18px;font-size:15px;box-shadow:0 6px 24px #0008;cursor:pointer}.mfFab.pulse{animation:mfp 1s infinite}@keyframes mfp{50%{transform:scale(1.07);background:#8e44ad}}
+.mfInv{background:#1b5e2088;border-radius:12px;padding:10px 12px;margin:0}.mfPub{font-size:15px}
