@@ -1051,6 +1051,9 @@ async def ws_session(reader, writer, req):
                 if not await send_to(to, {"type": "msg", "id": mid, "from": user, "ts": time.time(), "ct": ct, "iv": iv, **extra}):
                     if not ctl:
                         asyncio.create_task(push_user(to, {"t": "msg", "from": user}, ttl=86400))
+            elif t == "sched_list":
+                rows = db.execute("SELECT id, at FROM sched WHERE from_user=? ORDER BY at LIMIT 300", (user,)).fetchall()
+                await ws.send_json({"type": "sched_info", "now": time.time(), "items": [[r[0], r[1]] for r in rows]})
             elif t == "sched_del":
                 ids = d.get("ids")
                 if isinstance(ids, list):

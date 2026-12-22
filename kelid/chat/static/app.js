@@ -715,7 +715,7 @@ async function onWs(d) {
     case 'ready': setConn(true); S.wsTry = 0; setTimeout(() => flushCallNotes().catch(() => {}), 1500); { const q = S.outbox.splice(0); kvSet('outbox', []).catch(() => {}); q.forEach((o) => wsSend(o)); } if (S.cur) updStat(); wsSend({ type: 'prefs', hide: S.hide }); refreshPresence(); break;
     case 'auth_failed': logout(true); break;
     case 'sent': setStatus(d.id, 1); break;
-    case 'sched_ok': case 'sched_err': case 'sched_deleted': XT7.onWs(d); break;
+    case 'sched_ok': case 'sched_err': case 'sched_deleted': case 'sched_info': XT7.onWs(d); break;
     case 'sched_sent': break;
     case 'delivered': setStatus(d.id, 2); break;
     case 'missed': {

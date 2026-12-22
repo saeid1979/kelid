@@ -16,8 +16,11 @@ const XT7 = (() => {
     const keep = SC.filter((e) => !e.shown); if (keep.length !== SC.length) { SC = keep; ch = true; }
     if (ch) { await scSave(); }
   }
+  let INFO = null, INFOCB = null;
   function onWs(d) {
-    if (d.type === 'sched_err') { toast(d.why === 'limit' ? 'سقف ۳۰۰ پیام زمان‌بندی‌شده پر است' : 'زمان باید بین ۲۰ ثانیه تا ۹۰ روز آینده باشد'); }
+    if (d.type === 'sched_ok') { scLoad().then(() => { const e = SC.find((z) => z.ids.includes(d.id)); if (e) { e.ok = true; scSave(); } }); }
+    else if (d.type === 'sched_info') { INFO = d; if (INFOCB) INFOCB(d); }
+    else if (d.type === 'sched_err') { toast(d.why === 'limit' ? 'سقف ۳۰۰ پیام زمان‌بندی‌شده پر است' : 'زمان باید بین ۲۰ ثانیه تا ۹۰ روز آینده باشد'); }
     else if (d.type === 'sched_deleted') { /* لغو تأیید شد */ }
   }
   function schedMenu(key) {
@@ -40,7 +43,8 @@ const XT7 = (() => {
       const text = ta.value.trim(); if (!text) return toast('متن خالی است');
       const at = new Date(dt.value).getTime(); if (!at || at < Date.now() + 30e3) return toast('زمان باید حداقل ۳۰ ثانیه بعد باشد');
       const r = await sendMessage(key, { t: text }, { at }); if (!r) return;
-      await scLoad(); SC.push({ id: r.id, ids: r.ids, key, title: titleOf(key), text, at, shown: false }); await scSave(); ovl.remove(); toast('✅ زمان‌بندی شد: ' + fmtAt(at));
+      await scLoad(); const ent = { id: r.id, ids: r.ids, key, title: titleOf(key), text, at, shown: false, ok: false }; SC.push(ent); await scSave(); ovl.remove(); toast('✅ زمان‌بندی شد: ' + fmtAt(at));
+      setTimeout(() => { if (!ent.ok && SC.includes(ent)) toast('⚠️ سرور هنوز تأیید نکرده؛ اگر ادامه یافت، Kelid را روی گوشی سرور به‌روز کن'); }, 8000);
     });
     const x = el('button', 'stX', '✕'); x.onclick = () => ovl.remove();
     ovl.append(x, el('p', 'nfT', 'پیام برای «' + titleOf(key) + '»'), ta, dt, row, go); document.body.append(ovl); ta.focus();
@@ -49,9 +53,12 @@ const XT7 = (() => {
   async function schedList() {
     await scLoad(); const list = SC.filter((e) => !e.shown).sort((a, b) => a.at - b.at);
     if (!list.length) return toast('پیام زمان‌بندی‌شده‌ای نداری');
-    openSheet('زمان‌بندی‌شده‌ها (' + N(list.length) + ') — برای لغو لمس کن', list.map((e) => ({
-      label: '⏰ ' + fmtAt(e.at) + ' ← ' + e.title + ': ' + e.text.slice(0, 40),
-      fn: async () => { if (!(await ask('این پیام زمان‌بندی‌شده لغو شود؟', { ok: 'لغو پیام' }))) return; wsSend({ type: 'sched_del', ids: e.ids }); SC = SC.filter((x) => x !== e); await scSave(); toast('لغو شد'); },
+    const info = await new Promise((res) => { INFOCB = res; wsSend({ type: 'sched_list' }); setTimeout(() => res(null), 3500); }); INFOCB = null;
+    const onSrv = info ? new Set(info.items.map((i) => i[0])) : null;
+    const head = info ? '🖥️ سرور ' + N(info.items.length) + ' پیام نگه داشته؛ اختلاف ساعت گوشی و سرور: ' + N(Math.round(Date.now() / 1000 - info.now)) + ' ثانیه' : '⚠️ سرور به درخواست جواب نداد (احتمالاً نسخهٔ قدیمی)';
+    openSheet(head, list.map((e) => ({
+      label: (onSrv ? (e.ids.every((i) => onSrv.has(i)) ? '✅ ' : '❌ روی سرور نیست ') : '❔ ') + '⏰ ' + fmtAt(e.at) + ' ← ' + e.title + ': ' + e.text.slice(0, 40),
+      fn: async () => { if (!(await ask('این پیام زمان‌بندی‌شده لغو شود؟', { ok: 'لغو پیام' }))) return; wsSend({ type: 'sched_del', ids: e.ids }); SC = SC.filter((z) => z !== e); await scSave(); toast('لغو شد'); },
     })));
   }
 
@@ -151,6 +158,7 @@ const XT7 = (() => {
     }
   }
 
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) scDue().catch(() => {}); });
   setInterval(() => { scDue().catch(() => {}); }, 20000); setTimeout(() => scDue().catch(() => {}), 4000);
   return { schedMenu, qotd, challenge, chCtl, onWs, scDue, chClose, chOpen: () => !!(cov && !cov.hidden) };
 })();
