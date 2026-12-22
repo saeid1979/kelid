@@ -1028,9 +1028,12 @@ async def ws_session(reader, writer, req):
                 at = d.get("at")
                 if isinstance(at, (int, float)) and not d.get("ctl"):
                     now = time.time()
-                    if at < now + 20 or at > now + 90 * 86400:
+                    if at > now + 90 * 86400:
                         await ws.send_json({"type": "sched_err", "id": mid, "why": "range"})
                         continue
+                    if at < now + 20:
+                        at = None  # time already (almost) here, e.g. queued while offline: deliver right away
+                if isinstance(at, (int, float)) and not d.get("ctl"):
                     if db.execute("SELECT COUNT(*) FROM sched WHERE from_user=?", (user,)).fetchone()[0] >= 300:
                         await ws.send_json({"type": "sched_err", "id": mid, "why": "limit"})
                         continue
