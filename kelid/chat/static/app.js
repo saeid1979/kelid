@@ -135,7 +135,7 @@ const titleOf = (k) => { if (isNotes(k)) return '📝 یادداشت‌های م
 const recipients = (k) => (isBot(k) ? [] : isGroup(k) ? ((findC(k) || {}).members || []).filter((m) => m !== S.me) : [k]);
 
 function renderContacts() {
-  const ul = $('#contacts'); ul.textContent = '';
+  const ul = $('#contacts'); ul.textContent = ''; try { XT5.bar(); } catch {}
   if (!S.contacts.length) { const li = document.createElement('li'); li.className = 'none'; li.textContent = 'هنوز گفتگویی نیست. با نام کاربری یک مخاطب اضافه کن.'; ul.append(li); return; }
   [...S.contacts].filter((c) => !!c.arch === !!S.showArch).sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.ts - a.ts).forEach((c) => {
     const li = document.createElement('li'); if (c.name === S.cur) li.className = 'on';
@@ -443,6 +443,7 @@ async function onControl(d, b) {
     if (b.g && !(c && c.members.includes(d.from))) return;
     await setRx(key, String(b.id || ''), d.from, String(b.e || '').slice(0, 8));
   } else if (b.k === 'edit' || b.k === 'vote' || b.k === 'pin' || b.k === 'ttl' || b.k === 'wt' || b.k === 'wb') { await XT2.onCtl(d, b);
+  } else if (b.k === 'story' || b.k === 'sdel' || b.k === 'sview') { await XT5.onCtl(d, b);
   } else if (b.k === 'cs' || b.k === 'mu') { await XT3.onCtl(d, b);
   } else if (b.k === 'gmv' || b.k === 'loc') { await XT.onCtl(d, b);
   } else if (b.k === 'gleave') {
@@ -593,7 +594,7 @@ function renderCalls() {
 }
 function showTab(t) {
   const calls = t === 'calls'; $('#tabChats').className = calls ? '' : 'on'; $('#tabCalls').className = calls ? 'on' : '';
-  $('#contacts').hidden = calls; $('#addForm').hidden = calls; $('#btnGroup').hidden = calls; $('#callsList').hidden = !calls; if (calls) renderCalls();
+  $('#contacts').hidden = calls; $('#storyBar').hidden = calls; $('#addForm').hidden = calls; $('#btnGroup').hidden = calls; $('#callsList').hidden = !calls; if (calls) renderCalls();
 }
 
 /* ----- پیام صوتی ----- */
