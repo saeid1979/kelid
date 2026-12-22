@@ -979,10 +979,11 @@ function settingsMenu(cat) {
     { label: '⚠️ هشدار قبل از ارسال به هوش مصنوعی: ' + (aiWarnOn() ? 'روشن' : 'خاموش'), fn: () => { try { localStorage.setItem('aiw', aiWarnOn() ? '0' : '1'); } catch {} toast('هشدار ' + (aiWarnOn() ? 'روشن شد' : 'خاموش شد')); } },
     { label: '🧪 گزارش فنی تماس (برای عیب‌یابی)', fn: () => { const t = window.clogText() || 'هنوز رویدادی ثبت نشده'; openSheet('گزارش فنی تماس', [{ label: '📋 کپی گزارش', fn: () => { try { navigator.clipboard.writeText(t); toast('کپی شد'); } catch { toast('کپی نشد'); } } }, { label: t.split('\n').slice(-12).join('\n'), fn: () => {} }]); } },
   ];
-  items.push({ label: '🎤 بلندی صدای میکروفون من: ' + Math.round(micG() * 100) + '٪ (از تماس بعدی)', fn: () => openSheet('بلندی صدای میکروفون من', [1.5, 2.2, 3, 4].map((v) => ({ label: Math.round(v * 100) + '٪' + (v === 2.2 ? ' (پیشنهادی)' : ''), fn: () => { try { localStorage.setItem('micg', String(v)); } catch {} toast('از تماس بعدی اعمال می‌شود'); } }))) });
+  items.push({ label: '🎤 بلندی صدای میکروفون من: ' + Math.round(micG() * 100) + '٪ (از تماس بعدی)', fn: () => openSheet('بلندی صدای میکروفون من', [1.2, 1.8, 2.5, 3.5].map((v) => ({ label: Math.round(v * 100) + '٪' + (v === 1.8 ? ' (پیشنهادی)' : ''), fn: () => { try { localStorage.setItem('micg', String(v)); } catch {} toast('از تماس بعدی اعمال می‌شود'); } }))) });
+  items.push({ label: '📶 توقف خودکار ویدیو در شبکه ضعیف: ' + (localStorage.getItem('vauto') === '1' ? 'روشن' : 'خاموش (ویدیو فقط کم‌کیفیت می‌شود)') + ' — تغییر', fn: () => { try { localStorage.setItem('vauto', localStorage.getItem('vauto') === '1' ? '0' : '1'); } catch {} toast(localStorage.getItem('vauto') === '1' ? 'روشن شد' : 'خاموش شد'); } });
   const iAcc = items.push({ label: '🎨 رنگ برنامه: ' + ACCENTS[curAccent()][0], fn: () => openSheet('رنگ برنامه', Object.entries(ACCENTS).map(([id, v]) => ({ label: (id === curAccent() ? '✓ ' : '🎨 ') + v[0], fn: () => applyAccent(id) }))) }) - 1;
   const iSt = S.admin ? items.push({ label: '📊 وضعیت سرور', fn: serverStatus }) - 1 : -1;
-  const sets = { look: [0, iAcc, 1, 8, 10, ...(iSt >= 0 ? [iSt] : [])], call: [2, 3, 13, 11, 14, 15, 17, 18], backup: [4, 5, 6, 7], priv: [12, 9, 16] }, titles = { look: '🎨 ظاهر و پروفایل', call: '📞 تماس', backup: '☁️ پشتیبان‌گیری', priv: '🔒 حریم خصوصی', app: '🔄 برنامه' };
+  const sets = { look: [0, iAcc, 1, 8, 10, ...(iSt >= 0 ? [iSt] : [])], call: [2, 3, 13, 11, 14, 15, 17, 18, 19], backup: [4, 5, 6, 7], priv: [12, 9, 16] }, titles = { look: '🎨 ظاهر و پروفایل', call: '📞 تماس', backup: '☁️ پشتیبان‌گیری', priv: '🔒 حریم خصوصی', app: '🔄 برنامه' };
   const upd = window.AndroidApp && AndroidApp.checkUpdate ? [{ label: '🔄 بررسی نسخه جدید برنامه', fn: () => AndroidApp.checkUpdate() }] : [];
   if (cat === 'entries') return Object.keys(titles).filter((k) => k !== 'app' || upd.length).flatMap((k) => [{ head: titles[k], acc: true }, ...(k === 'app' ? upd : sets[k].map((i) => items[i]))]);
   if (cat) return openSheet(titles[cat].replace(/^\S+\s/, ''), cat === 'app' ? upd : sets[cat].map((i) => items[i]));
@@ -1296,13 +1297,15 @@ async function tuneSenders(pc, peers = 1) {
     } catch {}
   }
 }
-const micG = () => { try { const v = parseFloat(localStorage.getItem('micg')); return v > 0 ? v : 2.2; } catch { return 2.2; } };
+const micG = () => { try { const v = parseFloat(localStorage.getItem('micg')); return v > 0 ? v : 1.8; } catch { return 1.8; } };
 /* بلندکردن و یکنواخت‌کردن صدای میکروفون: بهره + کمپرسور + محدودکننده (جلوگیری از اعوجاج) */
 function micChain(ctx, from, to) {
   const g = ctx.createGain(); g.gain.value = micG();
-  const c = ctx.createDynamicsCompressor(); c.threshold.value = -34; c.knee.value = 18; c.ratio.value = 5; c.attack.value = 0.004; c.release.value = 0.2;
+  const gate = ctx.createGain(); gate.gain.value = 1; const an = ctx.createAnalyser(); an.fftSize = 512; from.connect(an); const buf = new Float32Array(512); let hold = 0, open = true;
+  const iv = setInterval(() => { if (ctx.state === 'closed') return clearInterval(iv); an.getFloatTimeDomainData(buf); let s = 0; for (let i = 0; i < 512; i++) s += buf[i] * buf[i]; const rms = Math.sqrt(s / 512); if (rms > 0.006) { hold = 12; } else if (hold > 0) hold--; const want = hold > 0; if (want !== open) { open = want; gate.gain.setTargetAtTime(want ? 1 : 0.06, ctx.currentTime, want ? 0.01 : 0.12); } }, 25);
+  const c = ctx.createDynamicsCompressor(); c.threshold.value = -28; c.knee.value = 20; c.ratio.value = 3.5; c.attack.value = 0.004; c.release.value = 0.2;
   const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -3; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.05;
-  from.connect(g); g.connect(c); c.connect(lim); lim.connect(to); return g;
+  from.connect(g); g.connect(c); c.connect(lim); lim.connect(gate); gate.connect(to); return g;
 }
 async function aiDenoise(st, tok, noDn) {
   const raw = st.getAudioTracks()[0]; if (!raw) return;

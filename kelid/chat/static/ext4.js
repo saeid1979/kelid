@@ -13,7 +13,7 @@ const XT4 = (() => {
   const ban = (txt) => { ui(); if (!banner) return; banner.hidden = !txt; banner.textContent = txt || ''; };
 
   async function tuneAudio(pc, lvl) {
-    const br = { good: 0, mid: 24000, bad: 12000 }[lvl];
+    const br = { good: 0, mid: 32000, bad: 20000 }[lvl];
     for (const s of pc.getSenders()) {
       if (!s.track || s.track.kind !== 'audio') continue;
       try { const p = s.getParameters(); if (!p.encodings || !p.encodings.length) p.encodings = [{}]; p.encodings[0].maxBitrate = br || QUAL().abr; await s.setParameters(p); } catch {}
@@ -21,6 +21,7 @@ const XT4 = (() => {
     const jb = { good: 0, mid: 150, bad: 350 }[lvl];
     for (const r of pc.getReceivers()) { if (r.track && r.track.kind === 'audio' && 'jitterBufferTarget' in r) { try { r.jitterBufferTarget = jb || null; } catch {} } }
   }
+  const autoPauseOn = () => { try { return localStorage.getItem('vauto') === '1'; } catch { return false; } };
   const vpause = (on) => { try { if (call) sendSignal(call.peer, { k: 'vpause', id: call.id, on: !!on }).catch(() => {}); } catch {} };
   function peerVideo(on) { const c = document.getElementById('call'); if (c) c.classList.toggle('novid', !!on); }
   async function limitVideo(pc, mode) {
@@ -49,7 +50,7 @@ const XT4 = (() => {
     if (shown !== n.lvl || sig === null || sig.hidden) { n.lvl = shown; tuneAudio(c.pc, shown); say(shown === 'good' ? '🟢 اتصال خوب' : shown === 'mid' ? '🟡 اتصال متوسط' : '🔴 اتصال ضعیف', shown); }
     if (c.video && !c.manualOff) {
       if (n.mid >= 2 && !n.lim) { n.lim = true; limitVideo(c.pc, 'mid'); }
-      if (n.bad >= 2 && !n.auto && videoTrack() && videoTrack().enabled) { n.auto = true; setVideo(false); vpause(true); ban('📶 شبکه ضعیف است؛ ویدیو موقتاً متوقف شد تا صدا قطع نشود'); }
+      if (autoPauseOn() && n.bad >= 6 && !n.auto && videoTrack() && videoTrack().enabled) { n.auto = true; setVideo(false); vpause(true); ban('📶 شبکه ضعیف است؛ ویدیو موقتاً متوقف شد تا صدا قطع نشود'); }
       if (n.good >= 4) {
         if (n.lim) { n.lim = false; limitVideo(c.pc, 'ok'); tuneSenders(c.pc); }
         if (n.auto) { n.auto = false; setVideo(true); vpause(false); ban(''); toast('شبکه بهتر شد؛ ویدیو دوباره روشن شد'); }
