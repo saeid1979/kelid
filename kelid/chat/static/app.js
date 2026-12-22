@@ -982,9 +982,10 @@ function settingsMenu(cat) {
   ];
   items.push({ label: '🎤 بلندی صدای میکروفون من: ' + Math.round(micG() * 100) + '٪ (از تماس بعدی)', fn: () => openSheet('بلندی صدای میکروفون من', [1.2, 1.8, 2.5, 3.5].map((v) => ({ label: Math.round(v * 100) + '٪' + (v === 1.8 ? ' (پیشنهادی)' : ''), fn: () => { try { localStorage.setItem('micg', String(v)); } catch {} toast('از تماس بعدی اعمال می‌شود'); } }))) });
   items.push({ label: '📶 توقف خودکار ویدیو در شبکه ضعیف: ' + (localStorage.getItem('vauto') === '1' ? 'روشن' : 'خاموش (ویدیو فقط کم‌کیفیت می‌شود)') + ' — تغییر', fn: () => { try { localStorage.setItem('vauto', localStorage.getItem('vauto') === '1' ? '0' : '1'); } catch {} toast(localStorage.getItem('vauto') === '1' ? 'روشن شد' : 'خاموش شد'); } });
+  items.push({ label: '🎞️ لایه‌های پایداری تصویر (SVC): ' + (svcOn() ? 'روشن' : 'خاموش') + ' — تغییر (از تماس بعدی)', fn: () => { try { localStorage.setItem('svc', svcOn() ? '0' : '1'); } catch {} toast(svcOn() ? 'روشن شد' : 'خاموش شد'); } });
   const iAcc = items.push({ label: '🎨 رنگ برنامه: ' + ACCENTS[curAccent()][0], fn: () => openSheet('رنگ برنامه', Object.entries(ACCENTS).map(([id, v]) => ({ label: (id === curAccent() ? '✓ ' : '🎨 ') + v[0], fn: () => applyAccent(id) }))) }) - 1;
   const iSt = S.admin ? items.push({ label: '📊 وضعیت سرور', fn: serverStatus }) - 1 : -1;
-  const sets = { look: [0, iAcc, 1, 8, 10, ...(iSt >= 0 ? [iSt] : [])], call: [2, 3, 13, 11, 14, 15, 17, 18, 19], backup: [4, 5, 6, 7], priv: [12, 9, 16] }, titles = { look: '🎨 ظاهر و پروفایل', call: '📞 تماس', backup: '☁️ پشتیبان‌گیری', priv: '🔒 حریم خصوصی', app: '🔄 برنامه' };
+  const sets = { look: [0, iAcc, 1, 8, 10, ...(iSt >= 0 ? [iSt] : [])], call: [2, 3, 13, 11, 14, 15, 17, 18, 19, 20], backup: [4, 5, 6, 7], priv: [12, 9, 16] }, titles = { look: '🎨 ظاهر و پروفایل', call: '📞 تماس', backup: '☁️ پشتیبان‌گیری', priv: '🔒 حریم خصوصی', app: '🔄 برنامه' };
   const upd = window.AndroidApp && AndroidApp.checkUpdate ? [{ label: '🔄 بررسی نسخه جدید برنامه', fn: () => AndroidApp.checkUpdate() }] : [];
   if (cat === 'entries') return Object.keys(titles).filter((k) => k !== 'app' || upd.length).flatMap((k) => [{ head: titles[k], acc: true }, ...(k === 'app' ? upd : sets[k].map((i) => items[i]))]);
   if (cat) return openSheet(titles[cat].replace(/^\S+\s/, ''), cat === 'app' ? upd : sets[cat].map((i) => items[i]));
@@ -1273,6 +1274,22 @@ function tuneSdp(sdp) {
   if (re.test(sdp)) return sdp.replace(re, (_, p) => { const o = {}; p.split(';').forEach((kv) => { const [k, v] = kv.split('='); if (k) o[k] = v; }); return 'a=fmtp:' + pt + ' ' + join({ ...o, ...want }); });
   return sdp.replace(m[0], m[0] + '\r\na=fmtp:' + pt + ' ' + join(want));
 }
+/* لایه‌های زمانی SVC (L1T3): با افت شبکه فقط فریم‌های لایهٔ بالا از دست می‌روند و تصویر پایه سالم می‌ماند */
+const svcOn = () => { try { return localStorage.getItem('svc') !== '0'; } catch { return true; } };
+let _svcOK = null;
+function svcCodecOK() {
+  if (_svcOK !== null) return _svcOK;
+  try { const pc = new RTCPeerConnection(); const t = pc.addTransceiver('video', { sendEncodings: [{ scalabilityMode: 'L1T3' }] }); _svcOK = (t.sender.getParameters().encodings || []).some((e) => e.scalabilityMode === 'L1T3'); pc.close(); } catch { _svcOK = false; }
+  return _svcOK;
+}
+function addTracksSvc(pc, stream) {
+  stream.getTracks().forEach((t) => {
+    if (t.kind === 'video' && svcOn() && svcCodecOK() && pc.addTransceiver) {
+      try { pc.addTransceiver(t, { direction: 'sendrecv', streams: [stream], sendEncodings: [{ scalabilityMode: 'L1T3' }] }); window.__svc = 1; return; } catch (e) { console.warn('svc', e); }
+    }
+    pc.addTrack(t, stream);
+  });
+}
 async function mkOffer(pc) { const o = await pc.createOffer(); o.sdp = tuneSdp(o.sdp); await pc.setLocalDescription(o); return pc.localDescription; }
 async function mkAnswer(pc) { const o = await pc.createAnswer(); o.sdp = tuneSdp(o.sdp); await pc.setLocalDescription(o); return pc.localDescription; }
 function prefCodecs(pc) {
@@ -1303,7 +1320,11 @@ const micG = () => { try { const v = parseFloat(localStorage.getItem('micg')); r
 function micChain(ctx, from, to) {
   const g = ctx.createGain(); g.gain.value = micG();
   const gate = ctx.createGain(); gate.gain.value = 1; const an = ctx.createAnalyser(); an.fftSize = 512; from.connect(an); const buf = new Float32Array(512); let hold = 0, open = true;
-  const iv = setInterval(() => { if (ctx.state === 'closed') return clearInterval(iv); an.getFloatTimeDomainData(buf); let s = 0; for (let i = 0; i < 512; i++) s += buf[i] * buf[i]; const rms = Math.sqrt(s / 512); if (rms > 0.006) { hold = 12; } else if (hold > 0) hold--; const want = hold > 0; if (want !== open) { open = want; gate.gain.setTargetAtTime(want ? 1 : 0.06, ctx.currentTime, want ? 0.01 : 0.12); } }, 25);
+  let nf = 0.01; const iv = setInterval(() => { if (ctx.state === 'closed') return clearInterval(iv); an.getFloatTimeDomainData(buf); let s = 0; for (let i = 0; i < 512; i++) s += buf[i] * buf[i]; const rms = Math.sqrt(s / 512);
+    /* کف نویز را خودش یاد می‌گیرد: سریع پایین می‌آید، آهسته بالا می‌رود */
+    if (rms < nf) nf = nf * 0.9 + rms * 0.1; else nf = Math.min(0.05, nf * 1.002 + rms * 0.0004);
+    const thr = Math.max(0.004, Math.min(0.04, nf * 2.8));
+    if (rms > thr) { hold = 12; } else if (hold > 0) hold--; const want = hold > 0; if (want !== open) { open = want; gate.gain.setTargetAtTime(want ? 1 : 0.06, ctx.currentTime, want ? 0.01 : 0.12); } }, 25);
   const c = ctx.createDynamicsCompressor(); c.threshold.value = -28; c.knee.value = 20; c.ratio.value = 3.5; c.attack.value = 0.004; c.release.value = 0.2;
   const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -3; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.05;
   from.connect(g); g.connect(c); c.connect(lim); lim.connect(gate); gate.connect(to); return g;
@@ -1350,7 +1371,7 @@ async function makePC() {
   pc.onicecandidateerror = (e) => { dbg.err = (e.errorCode || '') + ' ' + String(e.url || '').slice(0, 40); };
   const dt = setInterval(() => { const d = $('#callDbg'); if (!call || call.pc !== pc) { clearInterval(dt); if (d) d.textContent = ''; return; }
     if (d) d.textContent = `ice:${pc.iceConnectionState} sig:${pc.signalingState} local h${dbg.l.host} s${dbg.l.srflx} r${dbg.l.relay} remote ${dbg.r} turn-urls:${turnN}${dbg.err ? ' err:' + dbg.err : ''}`; }, 700);
-  call.stream.getTracks().forEach((t) => pc.addTrack(t, call.stream)); prefCodecs(pc);
+  addTracksSvc(pc, call.stream); prefCodecs(pc);
   pc.onicecandidate = (e) => { if (e.candidate && call) { const t = e.candidate.type; if (t in dbg.l) dbg.l[t]++; } if (e.candidate && call) sendSignal(call.peer, { k: 'cand', id: call.id, c: e.candidate.toJSON() }).catch(() => {}); };
   pc.ontrack = (e) => { el.rv.srcObject = e.streams[0]; el.rv.play().catch(() => {}); };
   pc.onconnectionstatechange = () => {

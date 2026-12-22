@@ -46,12 +46,19 @@ const XT4 = (() => {
     const loss = info.lossRatio || 0, rtt = info.rtt || 0;
     const lvl = loss > 0.12 || rtt > 0.9 ? 'bad' : loss > 0.04 || rtt > 0.45 ? 'mid' : 'good';
     if (lvl === 'bad') { n.bad++; n.mid++; n.good = 0; } else if (lvl === 'mid') { n.mid++; n.bad = 0; n.good = 0; } else { n.good++; n.bad = 0; n.mid = 0; }
+    /* پیش‌بینی افت: اگر RTT یا اتلاف در چند نمونهٔ اخیر روند صعودی دارد، پیش از خراب‌شدن کیفیت را کم کن */
+    (n.h || (n.h = [])).push({ loss, rtt }); if (n.h.length > 4) n.h.shift();
+    if (n.h.length === 4 && lvl === 'good' && !n.lim) {
+      const a0 = n.h[0], a3 = n.h[3];
+      if ((a3.rtt > 0.2 && a3.rtt > a0.rtt * 1.5) || (a3.loss > 0.02 && a3.loss > a0.loss + 0.02)) { n.lim = true; n.preA = true; limitVideo(c.pc, 'mid'); tuneAudio(c.pc, 'mid'); say('🟡 افت پیش‌بینی شد؛ کیفیت از قبل کم شد', 'mid'); }
+    }
     const shown = n.bad >= 1 ? 'bad' : n.mid >= 2 ? 'mid' : n.good >= 1 ? 'good' : n.lvl;
     if (shown !== n.lvl || sig === null || sig.hidden) { n.lvl = shown; tuneAudio(c.pc, shown); say(shown === 'good' ? '🟢 اتصال خوب' : shown === 'mid' ? '🟡 اتصال متوسط' : '🔴 اتصال ضعیف', shown); }
     if (c.video && !c.manualOff) {
       if (n.mid >= 2 && !n.lim) { n.lim = true; limitVideo(c.pc, 'mid'); }
       if (autoPauseOn() && n.bad >= 6 && !n.auto && videoTrack() && videoTrack().enabled) { n.auto = true; setVideo(false); vpause(true); ban('📶 شبکه ضعیف است؛ ویدیو موقتاً متوقف شد تا صدا قطع نشود'); }
       if (n.good >= 4) {
+        if (n.preA) { n.preA = false; tuneAudio(c.pc, 'good'); }
         if (n.lim) { n.lim = false; limitVideo(c.pc, 'ok'); tuneSenders(c.pc); }
         if (n.auto) { n.auto = false; setVideo(true); vpause(false); ban(''); toast('شبکه بهتر شد؛ ویدیو دوباره روشن شد'); }
       }
