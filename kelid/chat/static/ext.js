@@ -487,6 +487,7 @@ const XT = (() => {
       { label: '📊 نظرسنجی', fn: () => XT2.newPoll() },
       { label: '🎥 ویدیو پیام گرد', fn: () => XT2.recVideo() },
       { label: '🏷️ استیکرها', fn: openStk },
+      { label: '🔤 اسم و فامیل (گروهی)', fn: () => XT6.start(S.cur) },
       { label: '🎮 بازی دو نفره', fn: () => openSheet('بازی', [{ label: '❌ دوز', fn: () => startGame('ttt') }, { label: '🔴 چهار در ردیف', fn: () => startGame('c4') }, { label: '✊ سنگ، کاغذ، قیچی', fn: () => startGame('rps') }, { label: '♟️ شطرنج', fn: () => startGame('chess') }, { label: '⚫ اتللو', fn: () => startGame('rev') }, { label: '🧠 بازی حافظه', fn: () => startGame('mem') }]) },
       { label: '📍 موقعیت مکانی', fn: () => openSheet('موقعیت مکانی', [{ label: '📍 فقط موقعیت فعلی', fn: () => shareLoc(0) }, { label: '🔴 زنده — ۱۵ دقیقه', fn: () => shareLoc(15) }, { label: '🔴 زنده — ۱ ساعت', fn: () => shareLoc(60) }, { label: '🔴 زنده — ۸ ساعت', fn: () => shareLoc(480) }]) },
     ]);
