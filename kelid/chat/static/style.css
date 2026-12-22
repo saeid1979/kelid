@@ -526,3 +526,11 @@ body.selmode #msgs .msg{cursor:pointer}.msg.sel{outline:2px solid var(--acc);out
 .nfW{background:#fff2;border:0;color:#fff;border-radius:10px;padding:8px 10px;text-align:start;font-size:15px;cursor:pointer}.nfW.e{opacity:.4}.nfW.bad{background:#7f1d1d88}.nfW.rj{background:#c0392b;text-decoration:line-through}
 .nfRank{display:flex;flex-direction:column;gap:8px}.nfRow{display:flex;align-items:center;gap:10px;background:#fff1;border-radius:12px;padding:12px 14px;font-size:17px}.nfRow span{flex:1}.nfRow small{opacity:.7;color:#7CFC9A}.nfRow.win{background:#c8a22a55}
 .nfDet{background:#fff1;border-radius:12px;padding:8px 12px}.nfDr{display:flex;flex-direction:column;margin:8px 0;font-size:14px}.nfDr .x{color:#ff8a80;text-decoration:line-through}
+
+.chv .nfBox{min-height:100%}.chQ{font-size:44px;font-weight:700;text-align:center;margin:28px 0;direction:ltr}.chArea{display:flex;flex-direction:column;gap:10px;flex:1;justify-content:center}
+.chOpts{display:grid;grid-template-columns:1fr 1fr;gap:12px}.chOpts button{border:0;border-radius:16px;padding:26px 8px;font-size:28px;font-weight:700;color:#fff;background:#fff2;cursor:pointer}.chOpts button:active{transform:scale(.96)}
+.chTap{flex:1;min-height:55vh;border:0;border-radius:28px;background:var(--acc,#128c7e);font-size:90px;color:#fff;touch-action:manipulation}.chTap.p{transform:scale(.97);filter:brightness(1.2)}
+.chCnt{width:50px;text-align:center;font-size:30px;opacity:.8}
+.x7 textarea{flex:1;min-height:110px}.x7q{flex:1;display:grid;place-items:center;text-align:center;font-size:26px;font-weight:700;line-height:1.7;padding:10px}.x7row{display:flex;gap:10px}.x7row button{flex:1}
+.x7chips button{width:auto;height:auto;border-radius:16px;padding:8px 14px;color:#fff;background:#fff2;border:0;font-size:14px}
+.x7 .primary,.x7 .ghost{border:0;color:#fff;border-radius:14px;padding:14px;font-size:16px;cursor:pointer}.x7 .primary{background:var(--acc,#128c7e)}.x7 .ghost{background:#fff2}

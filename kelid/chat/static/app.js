@@ -385,6 +385,7 @@ async function sendMessage(key, body, opts = {}) {
   const m = { id, me: true, t: body.t || '', ts, st: 0 }; if (body.f) m.f = body.f; if (body.gm) m.gm = body.gm; if (body.loc) m.loc = body.loc; if (full.r) m.r = full.r;
   XT2.outFields(key, body, full, m);
   if (opts.blob) await kvSet('blob:' + id, opts.blob);
+  if (opts.at) { const ids = []; for (const p of peers) { const mid = isGroup(key) ? id + ':' + p.name : id; ids.push(mid); wsSend({ type: 'msg', to: p.name, id: mid, at: opts.at / 1000, ...(await encryptFor(p, full)) }); } return { id, ids }; }
   await pushMsg(key, m);
   for (const p of peers) wsSend({ type: 'msg', to: p.name, id: isGroup(key) ? id + ':' + p.name : id, ...(await encryptFor(p, full)) });
   return id;
@@ -444,6 +445,7 @@ async function onControl(d, b) {
     await setRx(key, String(b.id || ''), d.from, String(b.e || '').slice(0, 8));
   } else if (b.k === 'edit' || b.k === 'vote' || b.k === 'pin' || b.k === 'ttl' || b.k === 'wt' || b.k === 'wb') { await XT2.onCtl(d, b);
   } else if (b.k === 'nf') { XT6.onCtl(d, b);
+  } else if (b.k === 'ch') { XT7.chCtl(d, b);
   } else if (b.k === 'story' || b.k === 'sdel' || b.k === 'sview') { await XT5.onCtl(d, b);
   } else if (b.k === 'cs' || b.k === 'mu') { await XT3.onCtl(d, b);
   } else if (b.k === 'gmv' || b.k === 'loc') { await XT.onCtl(d, b);
@@ -712,6 +714,8 @@ async function onWs(d) {
     case 'ready': setConn(true); S.wsTry = 0; setTimeout(() => flushCallNotes().catch(() => {}), 1500); { const q = S.outbox.splice(0); kvSet('outbox', []).catch(() => {}); q.forEach((o) => wsSend(o)); } if (S.cur) updStat(); wsSend({ type: 'prefs', hide: S.hide }); refreshPresence(); break;
     case 'auth_failed': logout(true); break;
     case 'sent': setStatus(d.id, 1); break;
+    case 'sched_ok': case 'sched_err': case 'sched_deleted': XT7.onWs(d); break;
+    case 'sched_sent': break;
     case 'delivered': setStatus(d.id, 2); break;
     case 'missed': {
       wsSend({ type: 'ack', id: d.id });

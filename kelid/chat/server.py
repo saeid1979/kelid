@@ -89,6 +89,9 @@ CREATE TABLE IF NOT EXISTS sessions(
 CREATE TABLE IF NOT EXISTS pending(
   id TEXT PRIMARY KEY, to_user TEXT, from_user TEXT, payload TEXT, ts REAL);
 CREATE INDEX IF NOT EXISTS pending_to ON pending(to_user, ts);
+CREATE TABLE IF NOT EXISTS sched(
+  id TEXT PRIMARY KEY, from_user TEXT, to_user TEXT, ct TEXT, iv TEXT, at REAL);
+CREATE INDEX IF NOT EXISTS sched_at ON sched(at);
 CREATE TABLE IF NOT EXISTS push(
   endpoint TEXT PRIMARY KEY, username TEXT, sub TEXT, created REAL);
 CREATE INDEX IF NOT EXISTS push_user ON push(username);
@@ -1022,6 +1025,19 @@ async def ws_session(reader, writer, req):
                 mid = str(d.get("id", ""))[:64]
                 if not mid:
                     continue
+                at = d.get("at")
+                if isinstance(at, (int, float)) and not d.get("ctl"):
+                    now = time.time()
+                    if at < now + 20 or at > now + 90 * 86400:
+                        await ws.send_json({"type": "sched_err", "id": mid, "why": "range"})
+                        continue
+                    if db.execute("SELECT COUNT(*) FROM sched WHERE from_user=?", (user,)).fetchone()[0] >= 300:
+                        await ws.send_json({"type": "sched_err", "id": mid, "why": "limit"})
+                        continue
+                    db.execute("INSERT OR IGNORE INTO sched VALUES(?,?,?,?,?,?)", (mid, user, to, ct, iv, float(at)))
+                    db.commit()
+                    await ws.send_json({"type": "sched_ok", "id": mid, "at": at})
+                    continue
                 STATS["msgs"] += 1
                 ctl = bool(d.get("ctl"))  # control messages (read receipts, deletes, group info) never ring or push
                 extra = {"ctl": True} if ctl else {}
@@ -1032,6 +1048,13 @@ async def ws_session(reader, writer, req):
                 if not await send_to(to, {"type": "msg", "id": mid, "from": user, "ts": time.time(), "ct": ct, "iv": iv, **extra}):
                     if not ctl:
                         asyncio.create_task(push_user(to, {"t": "msg", "from": user}, ttl=86400))
+            elif t == "sched_del":
+                ids = d.get("ids")
+                if isinstance(ids, list):
+                    for sid in ids[:200]:
+                        db.execute("DELETE FROM sched WHERE id=? AND from_user=?", (str(sid)[:80], user))
+                    db.commit()
+                    await ws.send_json({"type": "sched_deleted", "ids": ids[:200]})
             elif t == "ping":
                 await ws.send_json({"type": "pong"})
             elif t == "ack":
@@ -1164,6 +1187,27 @@ async def handle(reader, writer):
             pass
 
 
+async def sched_loop():
+    """پیام‌های زمان‌بندی‌شده (رمزنگاری‌شده؛ سرور فقط تا زمان ارسال نگه می‌دارد)."""
+    while True:
+        await asyncio.sleep(10)
+        try:
+            rows = db.execute("SELECT id, from_user, to_user, ct, iv FROM sched WHERE at<=? ORDER BY at LIMIT 100", (time.time(),)).fetchall()
+            for mid, frm, to, ct, iv in rows:
+                db.execute("DELETE FROM sched WHERE id=?", (mid,))
+                if not db.execute("SELECT 1 FROM users WHERE username=?", (to,)).fetchone():
+                    continue
+                STATS["msgs"] += 1
+                db.execute("INSERT OR IGNORE INTO pending VALUES(?,?,?,?,?)", (mid, to, frm, json.dumps({"ct": ct, "iv": iv}), time.time()))
+                db.commit()
+                await send_to(frm, {"type": "sched_sent", "id": mid})
+                if not await send_to(to, {"type": "msg", "id": mid, "from": frm, "ts": time.time(), "ct": ct, "iv": iv}):
+                    asyncio.create_task(push_user(to, {"t": "msg", "from": frm}, ttl=86400))
+            db.commit()
+        except Exception as e:  # never let the scheduler die
+            print("sched error:", e, flush=True)
+
+
 async def cleanup_loop():
     while True:
         await asyncio.sleep(3600)
@@ -1183,6 +1227,7 @@ async def cleanup_loop():
 async def serve(host=HOST, port=PORT):
     server = await asyncio.start_server(handle, host, port, limit=2 ** 20)
     asyncio.create_task(cleanup_loop())
+    asyncio.create_task(sched_loop())
     asyncio.create_task(bots.scheduler(db, bot_deliver))
     async with server:
         await server.serve_forever()
