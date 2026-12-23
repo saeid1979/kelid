@@ -1253,7 +1253,7 @@ function ring(on, mode, peer) {
 }
 /* اتصال دوباره بدون قطع تماس (مثلاً وقتی وای‌فای و موبایل عوض می‌شود) */
 async function restartCall(msg) {
-  const c = call; if (!c || !c.pc || !c.t0) return;
+  const c = call; if (!c || !c.pc) return;
   if (msg) toast(msg);
   if (c.role !== 'caller') return sendSignal(c.peer, { k: 'rreq', id: c.id }).catch(() => {});
   if (c.restarting && Date.now() - c.restarting < 4000) return; c.restarting = c.reconn = Date.now();
@@ -1387,12 +1387,22 @@ async function makePC() {
     if (st === 'connected') { call.rst = 0; el.state.classList.remove('weak'); }
     if (st === 'failed' || st === 'disconnected') {
       if (call.t0) { restartCall('شبکه تغییر کرد؛ در حال اتصال دوباره…'); setTimeout(() => { if (call && call.id === id && call.pc === pc && pc.connectionState !== 'connected') endCall('ارتباط قطع شد', true); }, 25000); }
-      else if (st === 'failed') endCall('اتصال برقرار نشد', true);
+      else if (st === 'failed') {
+        if (!call.preRetry && call.role === 'caller') { call.preRetry = 1; clog('ice-fail-retry', 'turn=' + turnN + ' r=' + dbg.l.relay); restartCall('در حال تلاش دوباره برای اتصال…'); setTimeout(() => { if (call && call.id === id && call.pc === pc && pc.connectionState !== 'connected') endCall(turnN ? 'اتصال برقرار نشد' : 'اتصال برقرار نشد (سرور رله TURN فعال نیست؛ بین دو شبکهٔ دیتا یا Wi-Fi مختلف معمولاً لازم است)', true); }, 15000); }
+        else endCall(turnN ? 'اتصال برقرار نشد' : 'اتصال برقرار نشد (سرور رله TURN فعال نیست؛ بین دو شبکهٔ دیتا یا Wi-Fi مختلف معمولاً لازم است)', true);
+      }
       else setTimeout(() => { if (call && call.id === id && pc.connectionState === 'disconnected') endCall('ارتباط قطع شد', true); }, 8000);
     }
   };
 }
 let statT = null;
+/* تغییر شبکه (Wi-Fi ↔ دیتا) حین تماس یا حین اتصال: بدون انتظار برای قطع‌شدن، ICE را دوباره راه بینداز */
+(() => {
+  let last = '';
+  const kick = () => { const c = call; if (!c || !c.pc || c.pc.connectionState === 'closed') return; clog('net-change', (navigator.connection && navigator.connection.type) || ''); if (c.t0 || c.role === 'caller') restartCall('شبکه تغییر کرد؛ در حال اتصال دوباره…'); };
+  window.addEventListener('online', () => setTimeout(kick, 800));
+  try { const cn = navigator.connection; if (cn) cn.addEventListener('change', () => { const k = (cn.type || '') + '|' + (cn.effectiveType || ''); if (k !== last) { last = k; setTimeout(kick, 1200); } }); } catch {}
+})();
 function startStats(pc) {
   clearInterval(statT); let prev = null, pl = 0, pr = 0; const q = $('#callQ');
   statT = setInterval(async () => {
