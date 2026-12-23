@@ -447,6 +447,7 @@ async function onControl(d, b) {
   } else if (b.k === 'nf') { XT6.onCtl(d, b);
   } else if (b.k === 'ch') { XT7.chCtl(d, b);
   } else if (b.k === 'mf') { XT8.onCtl(d, b);
+  } else if (b.k === 'pg') { XT9.recv(d, b);
   } else if (b.k === 'story' || b.k === 'sdel' || b.k === 'sview') { await XT5.onCtl(d, b);
   } else if (b.k === 'cs' || b.k === 'mu') { await XT3.onCtl(d, b);
   } else if (b.k === 'gmv' || b.k === 'loc') { await XT.onCtl(d, b);

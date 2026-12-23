@@ -489,6 +489,7 @@ const XT = (() => {
       { label: '🏷️ استیکرها', fn: openStk },
       { label: '🔤 اسم و فامیل (گروهی)', fn: () => XT6.start(S.cur) },
       { label: '🎭 مافیا (گروهی، حداقل ۴ نفر)', fn: () => XT8.start(S.cur) },
+      { label: '🎲 بازی‌های گروهی (۲۱ بازی)', fn: () => XT9.menu(S.cur) },
       { label: '⚡ چالش ۶۰ ثانیه‌ای (گروهی)', fn: () => XT7.challenge(S.cur) },
       { label: '❓ سوال روز', fn: () => XT7.qotd(S.cur) },
       { label: '⏰ پیام زمان‌بندی‌شده', fn: () => XT7.schedMenu(S.cur) },
