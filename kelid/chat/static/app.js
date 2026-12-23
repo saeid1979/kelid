@@ -289,7 +289,7 @@ function msgEl(m, prev) {
   if (m.f) d.append(mediaEl(m));
   if (m.tr) { const tr = document.createElement('div'); tr.className = 'tr'; tr.dir = 'auto'; tr.textContent = '📝 ' + m.tr; d.append(tr); }
   if (m.t) d.append(XT2.richText(m.t));
-  XT2.extras(d, m);
+  XT2.extras(d, m); { const dl = XT10.btn(m); if (dl) d.append(dl); }
   if (!m.sys) {
     const meta = document.createElement('span'); meta.className = 'meta'; meta.textContent = fmtTime(m.ts); XT2.metaMarks(meta, m);
     if (m.me) { const tk = document.createElement('span'); tk.className = 'tk' + (m.st === 3 ? ' read' : ''); tk.textContent = ['⏳', '✓', '✓✓', '✓✓'][m.st || 0]; meta.append(tk); }
