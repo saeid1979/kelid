@@ -460,7 +460,6 @@ const XT = (() => {
       { head: '💬 گفتگو', acc: true },
       { label: '👥 گروه جدید', fn: () => $('#btnGroup').click() },
       { label: '📢 کانال جدید', fn: () => XT2.createChannel() },
-      { label: '😂 کلیپ‌های خنده‌دار (خودکار از یوتیوب)', fn: () => XT10.open() },
       { label: '👤 پروفایل من', fn: () => openProfile() },
       { head: '🧰 ابزارها', acc: true },
       { label: '⭐ پیام‌های ستاره‌دار', fn: () => XT2.showStarred() },

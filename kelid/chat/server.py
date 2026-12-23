@@ -25,7 +25,7 @@ from collections import defaultdict, deque
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import bots, clips, preview, webpush
+from . import bots, preview, webpush
 
 BASE = Path(__file__).parent
 STATIC = BASE / "static"
@@ -107,7 +107,6 @@ CREATE TABLE IF NOT EXISTS seen(
         except sqlite3.OperationalError:
             pass
     bots.init(db)
-    clips.init(db)
     db.commit()
 
 
@@ -492,49 +491,6 @@ async def h_bot(req):
     return jresp({"reply": reply})
 
 
-_clip_busy = [0.0]
-
-
-async def h_clips(req):
-    u = user_from_token(req.bearer())
-    if not u:
-        return err("unauthorized", 401)
-    q = req.query
-
-    def one(k, d=""):
-        return (q.get(k, [d])[0] or d)
-
-    try:
-        after, before, n = float(one("after", "0")), float(one("before", "0")), max(1, min(20, int(one("n", "8"))))
-    except ValueError:
-        return err("پارامتر نامعتبر")
-    langs = [l for l in one("langs").split(",") if l]
-    items = clips.pick(db, langs, after, before, n)
-    total = db.execute("SELECT COUNT(*) FROM clips").fetchone()[0]
-    if total == 0 and time.time() - _clip_busy[0] > 120:   # اولین بار: همین حالا بساز
-        _clip_busy[0] = time.time()
-        asyncio.create_task(asyncio.to_thread(clips.refresh_sync, db, None, 0.3))
-    return jresp({"items": items, "total": total, "busy": time.time() - _clip_busy[0] < 120})
-
-
-async def h_clips_refresh(req):
-    u = user_from_token(req.bearer())
-    if not u:
-        return err("unauthorized", 401)
-    if time.time() - _clip_busy[0] < 600:
-        return jresp({"started": False, "msg": "تازه‌سازی اخیراً انجام شده؛ چند دقیقه بعد دوباره امتحان کن"})
-    _clip_busy[0] = time.time()
-    asyncio.create_task(asyncio.to_thread(clips.refresh_sync, db))
-    return jresp({"started": True})
-
-
-async def h_clips_status(req):
-    u = user_from_token(req.bearer())
-    if not u:
-        return err("unauthorized", 401)
-    return jresp({"lines": clips.report(), "total": db.execute("SELECT COUNT(*) FROM clips").fetchone()[0]})
-
-
 async def bot_deliver(user, text):
     ts = time.time()
     if not await send_to(user, {"type": "bot", "ts": ts, "text": text}):
@@ -878,9 +834,6 @@ ROUTES = {
     ("GET", "/api/ai/status"): h_ai_status,
     ("POST", "/api/ai/transcribe"): h_transcribe,
     ("POST", "/api/bot"): h_bot,
-    ("GET", "/api/clips"): h_clips,
-    ("POST", "/api/clips/refresh"): h_clips_refresh,
-    ("GET", "/api/clips/status"): h_clips_status,
     ("GET", "/api/status"): h_status,
     ("POST", "/api/preview"): h_preview,
     ("GET", "/api/ice"): h_ice,
@@ -1283,7 +1236,6 @@ async def serve(host=HOST, port=PORT):
     asyncio.create_task(cleanup_loop())
     asyncio.create_task(sched_loop())
     asyncio.create_task(bots.scheduler(db, bot_deliver))
-    asyncio.create_task(clips.loop(db))
     async with server:
         await server.serve_forever()
 
