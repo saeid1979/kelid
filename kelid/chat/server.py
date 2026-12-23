@@ -1094,7 +1094,8 @@ async def ws_session(reader, writer, req):
                     elif not delivered:
                         held.pop(to, None)
                         print(f"[call] {user} -> {to}: callee offline and has no push subscription", flush=True)
-                        await ws.send_json({"type": "unavailable", "to": to})
+                        row = db.execute("SELECT ts FROM seen WHERE username=?", (to,)).fetchone()
+                        await ws.send_json({"type": "unavailable", "to": to, "seen": (row[0] if row and not is_hidden(to) else None), "push": False})
                 elif kind == "cand":
                     h = held.get(to)
                     if h and h["from"] == user and len(h["cands"]) < 60:

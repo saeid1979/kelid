@@ -727,7 +727,7 @@ async function onWs(d) {
     }
     case 'no_such_user': toast('کاربر پیدا نشد'); break;
     case 'calling': if (call && call.peer === d.to && call.role === 'caller') { call.ack = true; if (call.ph !== 'ringing' && call.ph !== 'connecting') call.ph = 'calling'; callStatus(); } break;
-    case 'unavailable': if (call && call.peer === d.to) endCall('در دسترس نیست؛ گوشی او خاموش است یا اینترنت ندارد', true); else if (g && g.members.includes(d.to)) toast(d.to + ' آنلاین نیست'); break;
+    case 'unavailable': if (call && call.peer === d.to) endCall(d.seen ? 'در دسترس نیست؛ اپ چت او بسته است یا از سرور قطع است (آخرین حضور: ' + lastSeenText(d.seen * 1000) + ')' : 'در دسترس نیست؛ اپ چت او بسته است یا از سرور قطع است', true); else if (g && g.members.includes(d.to)) toast(d.to + ' آنلاین نیست'); break;
     case 'msg': await onMsg(d); break;
     case 'bot': XT.onBot(d); break;
     case 'signal': await onSignal(d); break;
