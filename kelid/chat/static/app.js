@@ -1287,9 +1287,10 @@ function svcCodecOK() {
   try { const pc = new RTCPeerConnection(); const t = pc.addTransceiver('video', { sendEncodings: [{ scalabilityMode: 'L1T3' }] }); _svcOK = (t.sender.getParameters().encodings || []).some((e) => e.scalabilityMode === 'L1T3'); pc.close(); } catch { _svcOK = false; }
   return _svcOK;
 }
-function addTracksSvc(pc, stream) {
+/* SVC فقط برای تماس‌گیرنده: روی طرف پاسخ‌دهنده addTransceiver یک m-line جدا می‌سازد که در answer نمی‌آید و تصویرش هرگز به مقابل نمی‌رسد */
+function addTracksSvc(pc, stream, caller) {
   stream.getTracks().forEach((t) => {
-    if (t.kind === 'video' && svcOn() && svcCodecOK() && pc.addTransceiver) {
+    if (caller && t.kind === 'video' && svcOn() && svcCodecOK() && pc.addTransceiver) {
       try { pc.addTransceiver(t, { direction: 'sendrecv', streams: [stream], sendEncodings: [{ scalabilityMode: 'L1T3' }] }); window.__svc = 1; return; } catch (e) { console.warn('svc', e); }
     }
     pc.addTrack(t, stream);
@@ -1376,7 +1377,7 @@ async function makePC() {
   pc.onicecandidateerror = (e) => { dbg.err = (e.errorCode || '') + ' ' + String(e.url || '').slice(0, 40); };
   const dt = setInterval(() => { const d = $('#callDbg'); if (!call || call.pc !== pc) { clearInterval(dt); if (d) d.textContent = ''; return; }
     if (d) d.textContent = `ice:${pc.iceConnectionState} sig:${pc.signalingState} local h${dbg.l.host} s${dbg.l.srflx} r${dbg.l.relay} remote ${dbg.r} turn-urls:${turnN}${dbg.err ? ' err:' + dbg.err : ''}`; }, 700);
-  addTracksSvc(pc, call.stream); prefCodecs(pc);
+  addTracksSvc(pc, call.stream, call.role === 'caller'); prefCodecs(pc);
   pc.onicecandidate = (e) => { if (e.candidate && call) { const t = e.candidate.type; if (t in dbg.l) dbg.l[t]++; } if (e.candidate && call) sendSignal(call.peer, { k: 'cand', id: call.id, c: e.candidate.toJSON() }).catch(() => {}); };
   pc.ontrack = (e) => { el.rv.srcObject = e.streams[0]; el.rv.play().catch(() => {}); };
   pc.onconnectionstatechange = () => {
