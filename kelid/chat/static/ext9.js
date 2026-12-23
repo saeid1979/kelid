@@ -58,7 +58,7 @@ const XT9 = (() => {
 
   /* ---------- ساخت و ورود ---------- */
   function build() {
-    if (ov) return; ov = el('div'); ov.id = 'pgv'; ov.className = 'mfv'; ov.hidden = true; document.body.append(ov);
+    if (ov) return; ov = el('div'); ov.id = 'pgv'; ov.className = 'mfv'; ov.style.cssText = 'position:fixed;inset:0;z-index:30;overflow-y:auto;color:#fff;background:#10242e'; ov.hidden = true; document.body.append(ov);
     fab = el('button', 'mfFab', '🎲 بازگشت به بازی'); fab.type = 'button'; fab.hidden = true; fab.onclick = () => { fab.hidden = true; ov.hidden = false; document.body.classList.add('nfOpen'); render(); }; document.body.append(fab);
   }
   function open() { build(); ov.hidden = false; fab.hidden = true; document.body.classList.add('nfOpen'); render(); }
