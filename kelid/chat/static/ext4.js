@@ -12,63 +12,27 @@ const XT4 = (() => {
   const say = (txt, cls) => { ui(); if (!sig) return; sig.hidden = !txt; sig.textContent = txt || ''; sig.className = 'callSig ' + (cls || ''); };
   const ban = (txt) => { ui(); if (!banner) return; banner.hidden = !txt; banner.textContent = txt || ''; };
 
-  async function tuneAudio(pc, lvl) {
-    const br = { good: 0, mid: 32000, bad: 20000 }[lvl];
-    for (const s of pc.getSenders()) {
-      if (!s.track || s.track.kind !== 'audio') continue;
-      try { const p = s.getParameters(); if (!p.encodings || !p.encodings.length) p.encodings = [{}]; p.encodings[0].maxBitrate = br || QUAL().abr; await s.setParameters(p); } catch {}
-    }
-    const jb = { good: 0, mid: 150, bad: 350 }[lvl];
-    for (const r of pc.getReceivers()) { if (r.track && r.track.kind === 'audio' && 'jitterBufferTarget' in r) { try { r.jitterBufferTarget = jb || null; } catch {} } }
-  }
-  const autoPauseOn = () => { try { return localStorage.getItem('vauto') === '1'; } catch { return false; } };
   const vpause = (on) => { try { if (call) sendSignal(call.peer, { k: 'vpause', id: call.id, on: !!on }).catch(() => {}); } catch {} };
   function peerVideo(on) { const c = document.getElementById('call'); if (c) c.classList.toggle('novid', !!on); }
-  async function limitVideo(pc, mode) {
-    for (const s of pc.getSenders()) {
-      if (!s.track || s.track.kind !== 'video') continue;
-      try {
-        const p = s.getParameters(); if (!p.encodings || !p.encodings.length) p.encodings = [{}]; const e = p.encodings[0];
-        if (mode === 'mid') { e.maxBitrate = 350000; e.maxFramerate = 15; e.scaleResolutionDownBy = 2; }
-        else if (mode === 'ok') { delete e.scaleResolutionDownBy; }
-        await s.setParameters(p);
-      } catch {}
-    }
-  }
   function videoTrack() { return call && call.stream && call.stream.getVideoTracks()[0]; }
   function setVideo(on) {
     const t = videoTrack(); if (!t) return; t.enabled = on; const b = document.getElementById('cCam'); if (b) b.className = on ? '' : 'off';
   }
 
-  /* هر ۲ ثانیه از startStats صدا زده می‌شود */
+  /* هر ۲ ثانیه از startStats صدا زده می‌شود؛ فقط نشانگر وضعیت شبکه را نشان می‌دهد و هیچ‌چیز را خودکار کم‌کیفیت یا قطع نمی‌کند */
   function onStats(info) {
-    const c = call; if (!c || !c.t0 || !info) return; const n = c.nq || (c.nq = { bad: 0, mid: 0, good: 0, lvl: 'good', lim: false, auto: false });
+    const c = call; if (!c || !c.t0 || !info) return; const n = c.nq || (c.nq = { bad: 0, mid: 0, good: 0, lvl: 'good' });
     const loss = info.lossRatio || 0, rtt = info.rtt || 0;
     const lvl = loss > 0.12 || rtt > 0.9 ? 'bad' : loss > 0.04 || rtt > 0.45 ? 'mid' : 'good';
     if (lvl === 'bad') { n.bad++; n.mid++; n.good = 0; } else if (lvl === 'mid') { n.mid++; n.bad = 0; n.good = 0; } else { n.good++; n.bad = 0; n.mid = 0; }
-    /* پیش‌بینی افت: اگر RTT یا اتلاف در چند نمونهٔ اخیر روند صعودی دارد، پیش از خراب‌شدن کیفیت را کم کن */
-    (n.h || (n.h = [])).push({ loss, rtt }); if (n.h.length > 4) n.h.shift();
-    if (n.h.length === 4 && lvl === 'good' && !n.lim) {
-      const a0 = n.h[0], a3 = n.h[3];
-      if ((a3.rtt > 0.2 && a3.rtt > a0.rtt * 1.5) || (a3.loss > 0.02 && a3.loss > a0.loss + 0.02)) { n.lim = true; n.preA = true; limitVideo(c.pc, 'mid'); tuneAudio(c.pc, 'mid'); say('🟡 افت پیش‌بینی شد؛ کیفیت از قبل کم شد', 'mid'); }
-    }
     const shown = n.bad >= 1 ? 'bad' : n.mid >= 2 ? 'mid' : n.good >= 1 ? 'good' : n.lvl;
-    if (shown !== n.lvl || sig === null || sig.hidden) { n.lvl = shown; tuneAudio(c.pc, shown); say(shown === 'good' ? '🟢 اتصال خوب' : shown === 'mid' ? '🟡 اتصال متوسط' : '🔴 اتصال ضعیف', shown); }
-    if (c.video && !c.manualOff) {
-      if (n.mid >= 2 && !n.lim) { n.lim = true; limitVideo(c.pc, 'mid'); }
-      if (autoPauseOn() && n.bad >= 6 && !n.auto && videoTrack() && videoTrack().enabled) { n.auto = true; setVideo(false); vpause(true); ban('📶 شبکه ضعیف است؛ ویدیو موقتاً متوقف شد تا صدا قطع نشود'); }
-      if (n.good >= 4) {
-        if (n.preA) { n.preA = false; tuneAudio(c.pc, 'good'); }
-        if (n.lim) { n.lim = false; limitVideo(c.pc, 'ok'); tuneSenders(c.pc); }
-        if (n.auto) { n.auto = false; setVideo(true); vpause(false); ban(''); toast('شبکه بهتر شد؛ ویدیو دوباره روشن شد'); }
-      }
-    }
+    if (shown !== n.lvl || sig === null || sig.hidden) { n.lvl = shown; say(shown === 'good' ? '🟢 اتصال خوب' : shown === 'mid' ? '🟡 اتصال متوسط' : '🔴 اتصال ضعیف', shown); }
     if (c.reconn && c.pc && c.pc.connectionState === 'connected') c.reconn = 0;
   }
 
   function audioOnly() {
     if (!call || !call.video) return toast('این گزینه برای تماس تصویری است');
-    call.manualOff = !call.manualOff; const n = call.nq; if (n) { n.auto = false; }
+    call.manualOff = !call.manualOff;
     setVideo(!call.manualOff); vpause(call.manualOff); ban(call.manualOff ? '🎧 حالت فقط صدا؛ برای برگشت دوباره همین دکمه را بزن' : '');
     const b = document.getElementById('cAudio'); if (b) b.className = call.manualOff ? 'off' : '';
   }

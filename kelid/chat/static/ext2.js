@@ -379,7 +379,6 @@ const XT2 = (() => {
       ...(window.XT3 ? XT3.roomItems(key) : []),
       { label: isMuted(key) ? '🔔 روشن کردن صدای این گفتگو' : '🔕 بی‌صدا کردن این گفتگو', fn: () => (isMuted(key) ? (async () => { c.mute = 0; await saveContacts(); toast('صدا روشن شد'); })() : muteMenu(key)) },
       ...(isGroup(key) ? [] : [{ label: '🎵 زنگ مخصوص این مخاطب' + (c.rt ? ': ' + (MELODIES.find((m) => m.id === c.rt) || {}).name : ''), fn: () => ringMenu(key) }]),
-      { label: '⏰ ارسال زمان‌بندی‌شده', fn: () => schedSend(key) },
       ...(isGroup(key) ? [] : [{ label: '📺 تماشا با هم (تلویزیون)', fn: () => wtInvite(key) }, { label: '🖍️ تخته‌ی سفید مشترک', fn: () => wbInvite(key) }]),
       { label: '🧠 خلاصهٔ گفتگو با هوش مصنوعی', fn: () => summarize(key) },
       { label: c.pinned ? '📌 برداشتن سنجاق گفتگو' : '📌 سنجاق گفتگو (بالای فهرست)', fn: () => togglePinChat(key) },

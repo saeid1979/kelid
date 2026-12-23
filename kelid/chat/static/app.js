@@ -987,11 +987,10 @@ function settingsMenu(cat) {
     { label: '🧪 گزارش فنی تماس (برای عیب‌یابی)', fn: () => { const t = window.clogText() || 'هنوز رویدادی ثبت نشده'; openSheet('گزارش فنی تماس', [{ label: '📋 کپی گزارش', fn: () => { try { navigator.clipboard.writeText(t); toast('کپی شد'); } catch { toast('کپی نشد'); } } }, { label: t.split('\n').slice(-12).join('\n'), fn: () => {} }]); } },
   ];
   items.push({ label: '🎤 بلندی صدای میکروفون من: ' + Math.round(micG() * 100) + '٪ (از تماس بعدی)', fn: () => openSheet('بلندی صدای میکروفون من', [1.2, 1.8, 2.5, 3.5].map((v) => ({ label: Math.round(v * 100) + '٪' + (v === 1.8 ? ' (پیشنهادی)' : ''), fn: () => { try { localStorage.setItem('micg', String(v)); } catch {} toast('از تماس بعدی اعمال می‌شود'); } }))) });
-  items.push({ label: '📶 توقف خودکار ویدیو در شبکه ضعیف: ' + (localStorage.getItem('vauto') === '1' ? 'روشن' : 'خاموش (ویدیو فقط کم‌کیفیت می‌شود)') + ' — تغییر', fn: () => { try { localStorage.setItem('vauto', localStorage.getItem('vauto') === '1' ? '0' : '1'); } catch {} toast(localStorage.getItem('vauto') === '1' ? 'روشن شد' : 'خاموش شد'); } });
   items.push({ label: '🎞️ لایه‌های پایداری تصویر (SVC): ' + (svcOn() ? 'روشن' : 'خاموش') + ' — تغییر (از تماس بعدی)', fn: () => { try { localStorage.setItem('svc', svcOn() ? '0' : '1'); } catch {} toast(svcOn() ? 'روشن شد' : 'خاموش شد'); } });
   const iAcc = items.push({ label: '🎨 رنگ برنامه: ' + ACCENTS[curAccent()][0], fn: () => openSheet('رنگ برنامه', Object.entries(ACCENTS).map(([id, v]) => ({ label: (id === curAccent() ? '✓ ' : '🎨 ') + v[0], fn: () => applyAccent(id) }))) }) - 1;
   const iSt = S.admin ? items.push({ label: '📊 وضعیت سرور', fn: serverStatus }) - 1 : -1;
-  const sets = { look: [0, iAcc, 1, 8, 10, ...(iSt >= 0 ? [iSt] : [])], call: [2, 3, 13, 11, 14, 15, 17, 18, 19, 20], backup: [4, 5, 6, 7], priv: [12, 9, 16] }, titles = { look: '🎨 ظاهر و پروفایل', call: '📞 تماس', backup: '☁️ پشتیبان‌گیری', priv: '🔒 حریم خصوصی', app: '🔄 برنامه' };
+  const sets = { look: [0, iAcc, 1, 8, 10, ...(iSt >= 0 ? [iSt] : [])], call: [2, 3, 13, 11, 14, 15, 17, 18, 19], backup: [4, 5, 6, 7], priv: [12, 9, 16] }, titles = { look: '🎨 ظاهر و پروفایل', call: '📞 تماس', backup: '☁️ پشتیبان‌گیری', priv: '🔒 حریم خصوصی', app: '🔄 برنامه' };
   const upd = window.AndroidApp && AndroidApp.checkUpdate ? [{ label: '🔄 بررسی نسخه جدید برنامه', fn: () => AndroidApp.checkUpdate() }] : [];
   if (cat === 'entries') return Object.keys(titles).filter((k) => k !== 'app' || upd.length).flatMap((k) => [{ head: titles[k], acc: true }, ...(k === 'app' ? upd : sets[k].map((i) => items[i]))]);
   if (cat) return openSheet(titles[cat].replace(/^\S+\s/, ''), cat === 'app' ? upd : sets[cat].map((i) => items[i]));
@@ -1274,7 +1273,7 @@ const QUAL = () => QP[qLevel()];
 const dnOn = () => { try { return localStorage.getItem('dn') !== '0'; } catch { return true; } };
 function tuneSdp(sdp) {
   const m = sdp.match(/a=rtpmap:(\d+) opus\/48000\/2/); if (!m) return sdp;
-  const pt = m[1], want = { minptime: '10', useinbandfec: '1', usedtx: '1', stereo: '0', 'sprop-stereo': '0', maxaveragebitrate: String(QUAL().abr), maxplaybackrate: '48000', cbr: '0' };
+  const pt = m[1], want = { minptime: '10', useinbandfec: '1', usedtx: '0', stereo: '0', 'sprop-stereo': '0', maxaveragebitrate: String(QUAL().abr), maxplaybackrate: '48000', cbr: '0' };
   const re = new RegExp('a=fmtp:' + pt + ' ([^\\r\\n]*)');
   const join = (o) => Object.entries(o).map(([k, v]) => (v === undefined ? k : k + '=' + v)).join(';');
   if (re.test(sdp)) return sdp.replace(re, (_, p) => { const o = {}; p.split(';').forEach((kv) => { const [k, v] = kv.split('='); if (k) o[k] = v; }); return 'a=fmtp:' + pt + ' ' + join({ ...o, ...want }); });
