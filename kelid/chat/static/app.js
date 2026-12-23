@@ -107,7 +107,7 @@ async function safetyNumber(peer) {
 const USERNAME = /^[a-z0-9_]{3,20}$/;
 const isGroup = (k) => !!k && k.startsWith('g:');
 const isNotes = (k) => k === 'b:notes';
-const isBot = (k) => k === 'b:bot' || k === 'b:notes';
+const isBot = (k) => k === 'b:bot' || k === 'b:notes' || k === 'b:clips';
 const logical = (id) => String(id).split(':')[0];
 const fmtTime = (ts) => new Date(ts).toLocaleTimeString(LOC(), { hour: '2-digit', minute: '2-digit' });
 const fmtDate = (ts) => new Date(ts).toLocaleDateString(LOC(), { month: 'short', day: 'numeric' }) + ' ' + fmtTime(ts);
@@ -120,7 +120,7 @@ const dayKey = (ts) => { const d = new Date(ts); return d.getFullYear() + '-' + 
 const dayLabel = (ts) => (dayKey(ts) === dayKey(Date.now()) ? 'امروز' : dayKey(ts) === dayKey(Date.now() - 864e5) ? 'دیروز' : new Date(ts).toLocaleDateString(LOC(), { weekday: 'long', month: 'long', day: 'numeric' }));
 const fmtWhen = (ts) => (dayKey(ts) === dayKey(Date.now()) ? fmtTime(ts) : dayKey(ts) === dayKey(Date.now() - 864e5) ? 'دیروز' : new Date(ts).toLocaleDateString(LOC(), { month: 'short', day: 'numeric' }));
 const sameGroup = (a, b) => !!(a && b && !a.sys && !b.sys && a.me === b.me && (a.from || '') === (b.from || '') && b.ts - a.ts < 300000 && dayKey(a.ts) === dayKey(b.ts));
-const sumOf = (m) => (m.pl ? '📊 ' + m.pl.q : m.f && m.f.rd ? '🎥 ویدیو پیام' : m.gm ? '🎮 بازی ' + XT.gameName(m.gm.type) : m.loc ? '📍 موقعیت مکانی' : m.f && m.f.kind === 'sticker' ? '🏷️ استیکر' : m.f ? (m.f.kind === 'image' ? '📷 عکس' : m.f.kind === 'voice' ? '🎤 پیام صوتی' : m.f.kind === 'audio' ? '🎵 ' + m.f.name : m.f.kind === 'video' ? '🎬 ' + m.f.name : '📎 ' + m.f.name) : m.t || '');
+const sumOf = (m) => (m.clip ? '🎬 ' + m.clip.title : m.pl ? '📊 ' + m.pl.q : m.f && m.f.rd ? '🎥 ویدیو پیام' : m.gm ? '🎮 بازی ' + XT.gameName(m.gm.type) : m.loc ? '📍 موقعیت مکانی' : m.f && m.f.kind === 'sticker' ? '🏷️ استیکر' : m.f ? (m.f.kind === 'image' ? '📷 عکس' : m.f.kind === 'voice' ? '🎤 پیام صوتی' : m.f.kind === 'audio' ? '🎵 ' + m.f.name : m.f.kind === 'video' ? '🎬 ' + m.f.name : '📎 ' + m.f.name) : m.t || '');
 async function kvDel(k) { const db = await idb; return new Promise((res) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').delete(k); t.oncomplete = res; t.onerror = res; }); }
 async function loadChat(name) { if (!S.chats.has(name)) S.chats.set(name, (await kvGet('chat:' + name)) || []); return S.chats.get(name); }
 async function saveContacts() { await kvSet('contacts', S.contacts); renderContacts(); }
@@ -131,7 +131,7 @@ function loadProf(u, force) {
   if (!u || isGroup(u) || isBot(u) || (PROF_TRY[u] && !force) || !S.token) return; PROF_TRY[u] = 1;
   api('/api/user/' + encodeURIComponent(u)).then((i) => { const n = { dn: i.dn || '', photo: i.photo || '', bio: i.bio || '' }, o = PROF[u]; PROF[u] = n; if (u === S.me) paintMe(); if (!o || o.dn !== n.dn || o.photo !== n.photo || o.bio !== n.bio) { renderContacts(); renderCalls(); if (S.cur) { $('#peerName').textContent = titleOf(S.cur); paintAv($('#peerAv'), S.cur); } paintAv($('#meAv'), S.me); } }).catch(() => {});
 }
-const titleOf = (k) => { if (isNotes(k)) return '📝 یادداشت‌های من'; if (isBot(k)) return '🤖 ربات'; if (isGroup(k)) return (findC(k) || {}).title || 'گروه'; loadProf(k); return (PROF[k] && PROF[k].dn) || k; };
+const titleOf = (k) => { if (isNotes(k)) return '📝 یادداشت‌های من'; if (isBot(k)) return k === 'b:clips' ? '😂 کلیپ‌های خنده‌دار' : '🤖 ربات'; if (isGroup(k)) return (findC(k) || {}).title || 'گروه'; loadProf(k); return (PROF[k] && PROF[k].dn) || k; };
 const recipients = (k) => (isBot(k) ? [] : isGroup(k) ? ((findC(k) || {}).members || []).filter((m) => m !== S.me) : [k]);
 
 function renderContacts() {
@@ -284,6 +284,7 @@ function msgEl(m, prev) {
   }
   if (m.f && m.f.kind === 'sticker') d.classList.add('stk');
   XT2.decorate(d, m);
+  if (m.clip) d.append(XT10.cardEl(m));
   if (m.gm) d.append(XT.gameEl(m));
   if (m.loc) d.append(XT.locEl(m));
   if (m.f) d.append(mediaEl(m));
@@ -363,7 +364,7 @@ async function openChat(name) {
   $('#sendForm').hidden = !!(c && (c.left || (c.channel && c.admin !== S.me))); XT2.enterRoom(name);
   await loadChat(name); renderMsgs();
   if (c) { c.unread = 0; await saveContacts(); }
-  XT.roomUi(name); XT2.roomUi(name);
+  XT.roomUi(name); XT2.roomUi(name); XT10.roomUi(name);
   if (!g && !isBot(name)) { try { const p = await getPeer(name); $('#keyWarn').hidden = !p.changed; } catch (e) { toast(e.message); } }
   markRead(name);
 }
@@ -782,7 +783,7 @@ function presText(key, short) {
   return 'آخرین بازدید: نامشخص';
 }
 function statusText(key) {
-  if (isNotes(key)) return 'فقط روی همین دستگاه می‌ماند'; if (isBot(key)) return 'آب‌وهوا و نتیجهٔ فوتبال';
+  if (isNotes(key)) return 'فقط روی همین دستگاه می‌ماند'; if (key === 'b:clips') return 'کمدی · کارتون · فیلم — فارسی، ترکی، آذری، انگلیسی'; if (isBot(key)) return 'آب‌وهوا و نتیجهٔ فوتبال';
   if (isGroup(key)) { const c = findC(key); return c ? c.members.join('، ') : ''; }
   return presText(key, true);
 }
