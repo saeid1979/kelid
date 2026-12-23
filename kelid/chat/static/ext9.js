@@ -73,11 +73,11 @@ const XT9 = (() => {
     openSheet('🎲 بازی گروهی (' + N(members.length) + ' نفر در گفتگو)', GAMES.map((g) => ({ label: g.ico + ' ' + g.name + (g.min > members.length ? ' — حداقل ' + N(g.min) + ' نفر' : ''), fn: () => { if (g.min > members.length) return toast('این بازی حداقل ' + N(g.min) + ' نفر می‌خواهد'); create(key, g, members); } })));
   }
   function create(key, g, members) {
-    G = { sid: rid(), gk: key, host: S.me, title: titleOf(key), invited: members, players: [S.me], stage: 'lobby', gid: g.id, gname: g.ico + ' ' + g.name, gd: g.d, min: g.min, sc: {}, n: 0, queue: [] }; open();
+    G = { sid: rid(), gk: key, host: S.me, title: titleOf(key), invited: members, players: [S.me], stage: 'lobby', gid: g.id, gname: g.ico + ' ' + g.name, gd: g.d, min: g.min, sc: {}, n: 0, queue: [], born: Date.now(), acks: {} }; open();
   }
-  function invite() {
-    G.stage = 'wait'; for (const p of G.invited) if (p !== S.me) sendCtl(p, { k: 'pg', sid: G.sid, t: 'inv', gk: isGroup(G.gk) ? G.gk : '', title: G.title, host: S.me, gname: G.gname, gd: G.gd });
-    try { sendMessage(G.gk, { t: '🎲 بازی گروهی: ' + G.gname + ' — اگر اپ باز است پنجرهٔ پیوستن را ببین.' }); } catch {} render();
+  function invite(again) {
+    G.stage = 'wait'; G.acks = {}; for (const p of G.invited) if (p !== S.me) sendCtl(p, { k: 'pg', sid: G.sid, t: 'inv', gk: isGroup(G.gk) ? G.gk : '', title: G.title, host: S.me, gname: G.gname, gd: G.gd });
+    if (!again) { try { sendMessage(G.gk, { t: '🎲 بازی گروهی: ' + G.gname + '\nپنجرهٔ پیوستن خودش باز می‌شود؛ اگر باز نشد اپ چت را کامل ببند و دوباره باز کن (باید نسخهٔ جدید باشد).' }); } catch {} } render();
   }
   function startGame() {
     const g = GAMES.find((x) => x.id === G.gid); if (G.players.length < g.min) return toast('حداقل ' + N(g.min) + ' نفر لازم است');
@@ -159,10 +159,11 @@ const XT9 = (() => {
   /* ---------- دریافت پیام‌ها ---------- */
   function recv(d, b) {
     if (b.k !== 'pg') return;
-    if (b.t === 'inv') { if (G) return; if (!findC(d.from) && !(b.gk && findC(b.gk))) return; G = { sid: String(b.sid), gk: b.gk || d.from, host: d.from, title: String(b.title || '').slice(0, 60), players: [d.from], stage: 'invited', gname: String(b.gname || '').slice(0, 60), gd: String(b.gd || '').slice(0, 200), sc: {}, n: 0 }; try { if (document.visibilityState !== 'visible') notify(d.from, { body: '🎲 دعوت به ' + G.gname }); } catch {} return open(); }
+    if (b.t === 'inv') { if (G && G.stage !== 'round' && G.stage !== 'result' && G.host !== S.me && G.stage !== 'wait' && G.stage !== 'lobby') { clearTimeout(tm); clearInterval(tick); G = null; } else if (G && G.sid !== String(b.sid) && Date.now() - (G.born || 0) > 20 * 60000 && G.host !== S.me) { G = null; } if (G) return; if (!findC(d.from) && !(b.gk && findC(b.gk))) return; G = { sid: String(b.sid), gk: b.gk || d.from, host: d.from, title: String(b.title || '').slice(0, 60), players: [d.from], stage: 'invited', gname: String(b.gname || '').slice(0, 60), gd: String(b.gd || '').slice(0, 200), sc: {}, n: 0, born: Date.now() }; sendCtl(d.from, { k: 'pg', sid: G.sid, t: 'ack' }); try { if (document.visibilityState !== 'visible') notify(d.from, { body: '🎲 دعوت به ' + G.gname }); } catch {} return open(); }
     if (!G || b.sid !== G.sid) return; const host = G.host === S.me, fromHost = d.from === G.host;
     switch (b.t) {
       case 'join': if (!host || !G.invited.includes(d.from) || G.players.includes(d.from) || G.stage !== 'wait') return; G.players.push(d.from); bc({ t: 'lob', players: G.players }); render(); break;
+      case 'ack': if (!host) return; G.acks = G.acks || {}; G.acks[d.from] = 1; render(); break;
       case 'lob': if (!fromHost) return; G.players = b.players.map(String); render(); break;
       case 'quit': if (!fromHost) return; toast('میزبان بازی را بست'); leave(false); break;
       case 'go': if (!fromHost) return; G.players = b.players.map(String); G.players.forEach((p) => { G.sc[p] = 0; }); G.stage = 'round'; break;
@@ -192,8 +193,8 @@ const XT9 = (() => {
     } else if (st === 'invited') {
       box.append(el('div', 'nfBig', '🎲'), el('p', 'nfT', nm(G.host) + ' شما را به «' + G.gname + '» دعوت کرده'), el('p', 'nfS', G.gd), btn('✅ می‌آیم', () => { G.stage = 'joined'; sendCtl(G.host, { k: 'pg', sid: G.sid, t: 'join' }); render(); }), btn('نه', () => leave(false), 'ghost'));
     } else if (st === 'wait' || st === 'joined') {
-      box.append(el('p', 'nfT', G.gname), el('p', 'nfS', st === 'wait' ? 'در انتظار پیوستن بازیکن‌ها…' : 'منتظر شروع از طرف میزبان…')); const pl = el('div', 'nfPl'); G.players.forEach((p) => pl.append(el('span', '', (p === G.host ? '👑 ' : '') + nm(p)))); box.append(pl);
-      if (host) box.append(btn('▶️ شروع (' + N(G.players.length) + ' نفر)', startGame));
+      box.append(el('p', 'nfT', G.gname), el('p', 'nfS', st === 'wait' ? 'در انتظار پیوستن بازیکن‌ها…' : 'منتظر شروع از طرف میزبان…')); const pl = el('div', 'nfPl'); if (host && st === 'wait') G.invited.forEach((p) => pl.append(el('span', '', (p === G.host ? '👑 ' : G.players.includes(p) ? '✅ ' : (G.acks || {})[p] ? '📨 ' : '⏳ ') + nm(p)))); else G.players.forEach((p) => pl.append(el('span', '', (p === G.host ? '👑 ' : '') + nm(p)))); box.append(pl);
+      if (host) { box.append(el('p', 'nfS', '✅ پیوسته · 📨 دعوت را دیده · ⏳ هنوز نرسیده (اپ او باید باز و به‌روز باشد)'), btn('▶️ شروع (' + N(G.players.length) + ' نفر)', startGame), btn('📨 ارسال دوبارهٔ دعوت', () => { const keep = G.players.slice(); invite(true); G.players = keep; toast('دعوت دوباره فرستاده شد'); }, 'ghost')); }
     } else if (st === 'round') {
       const rd = G.rd; if (!rd) return; box.append(el('p', 'nfS', 'مرحلهٔ ' + N(G.n) + ' از ' + N(G.total)));
       if (rd.label) box.append(el('div', 'nfBig', rd.label));
