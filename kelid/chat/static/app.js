@@ -1280,7 +1280,7 @@ function tuneSdp(sdp) {
   return sdp.replace(m[0], m[0] + '\r\na=fmtp:' + pt + ' ' + join(want));
 }
 /* لایه‌های زمانی SVC (L1T3): با افت شبکه فقط فریم‌های لایهٔ بالا از دست می‌روند و تصویر پایه سالم می‌ماند */
-const svcOn = () => { try { return localStorage.getItem('svc') !== '0'; } catch { return true; } };
+const svcOn = () => { try { return localStorage.getItem('svc') === '1'; } catch { return false; } };
 let _svcOK = null;
 function svcCodecOK() {
   if (_svcOK !== null) return _svcOK;
@@ -1301,7 +1301,7 @@ async function mkAnswer(pc) { const o = await pc.createAnswer(); o.sdp = tuneSdp
 function prefCodecs(pc) {
   try {
     const caps = RTCRtpSender.getCapabilities('video'); if (!caps) return;
-    const mobile = /Android|iPhone|iPad/i.test(navigator.userAgent), order = mobile ? ['video/h264', 'video/vp8', 'video/vp9', 'video/av1'] : ['video/vp9', 'video/vp8', 'video/h264', 'video/av1'];
+    const mobile = /Android|iPhone|iPad/i.test(navigator.userAgent), order = mobile ? ['video/vp8', 'video/h264', 'video/vp9', 'video/av1'] : ['video/vp9', 'video/vp8', 'video/h264', 'video/av1'];
     const rank = (c) => { const m = c.mimeType.toLowerCase(); let i = order.indexOf(m); if (i < 0) i = 9; if (m === 'video/h264' && c.sdpFmtpLine && !/profile-level-id=42/.test(c.sdpFmtpLine)) i += 0.5; return i; };
     const codecs = [...caps.codecs].sort((a, b) => rank(a) - rank(b));
     try { const ac = RTCRtpSender.getCapabilities('audio'); if (ac) { const red = ac.codecs.filter((c) => /audio\/red/i.test(c.mimeType)), rest = ac.codecs.filter((c) => !/audio\/red/i.test(c.mimeType)); if (red.length) pc.getTransceivers().forEach((t) => { if (t.sender && t.sender.track && t.sender.track.kind === 'audio' && t.setCodecPreferences) t.setCodecPreferences([...red, ...rest]); }); } } catch {}
