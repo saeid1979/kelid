@@ -1414,7 +1414,7 @@ function showCall(video, state) {
   el.call.hidden = false; el.call.className = (video ? 'video' : 'audio') + ' calling'; el.name.textContent = call.peer; el.state.textContent = state;
   paintAv($('#callAvatar'), call.peer); el.name.textContent = titleOf(call.peer); { const [a, b] = hueOf(call.peer); el.call.style.setProperty('--a', a); el.call.style.setProperty('--b', b); }
   el.lv.srcObject = call.stream; el.lv.hidden = !video;
-  $('#cMute').className = ''; $('#cCam').className = ''; $('#cCam').hidden = !video; $('#cAudio').hidden = !video;
+  $('#cMute').className = ''; $('#cCam').className = ''; $('#cCam').hidden = !video;
 }
 function onConnected() {
   if (call.t0) return; uiPoke($('#call'), () => call && call.t0 && call.video);
