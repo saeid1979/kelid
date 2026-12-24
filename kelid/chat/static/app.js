@@ -120,7 +120,7 @@ const dayKey = (ts) => { const d = new Date(ts); return d.getFullYear() + '-' + 
 const dayLabel = (ts) => (dayKey(ts) === dayKey(Date.now()) ? 'امروز' : dayKey(ts) === dayKey(Date.now() - 864e5) ? 'دیروز' : new Date(ts).toLocaleDateString(LOC(), { weekday: 'long', month: 'long', day: 'numeric' }));
 const fmtWhen = (ts) => (dayKey(ts) === dayKey(Date.now()) ? fmtTime(ts) : dayKey(ts) === dayKey(Date.now() - 864e5) ? 'دیروز' : new Date(ts).toLocaleDateString(LOC(), { month: 'short', day: 'numeric' }));
 const sameGroup = (a, b) => !!(a && b && !a.sys && !b.sys && a.me === b.me && (a.from || '') === (b.from || '') && b.ts - a.ts < 300000 && dayKey(a.ts) === dayKey(b.ts));
-const sumOf = (m) => (m.pl ? '📊 ' + m.pl.q : m.f && m.f.rd ? '🎥 ویدیو پیام' : m.gm ? '🎮 بازی ' + XT.gameName(m.gm.type) : m.loc ? '📍 موقعیت مکانی' : m.f && m.f.kind === 'sticker' ? '🏷️ استیکر' : m.f ? (m.f.kind === 'image' ? '📷 عکس' : m.f.kind === 'voice' ? '🎤 پیام صوتی' : m.f.kind === 'audio' ? '🎵 ' + m.f.name : m.f.kind === 'video' ? '🎬 ' + m.f.name : '📎 ' + m.f.name) : m.t || '');
+const sumOf = (m) => (m.cap && Date.now() < m.cap ? '⏳ کپسول زمان' : m.pl ? '📊 ' + m.pl.q : m.f && m.f.rd ? '🎥 ویدیو پیام' : m.gm ? '🎮 بازی ' + XT.gameName(m.gm.type) : m.loc ? '📍 موقعیت مکانی' : m.f && m.f.kind === 'sticker' ? '🏷️ استیکر' : m.f ? (m.f.kind === 'image' ? '📷 عکس' : m.f.kind === 'voice' ? '🎤 پیام صوتی' : m.f.kind === 'audio' ? '🎵 ' + m.f.name : m.f.kind === 'video' ? '🎬 ' + m.f.name : '📎 ' + m.f.name) : m.t || '');
 async function kvDel(k) { const db = await idb; return new Promise((res) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').delete(k); t.oncomplete = res; t.onerror = res; }); }
 async function loadChat(name) { if (!S.chats.has(name)) S.chats.set(name, (await kvGet('chat:' + name)) || []); return S.chats.get(name); }
 async function saveContacts() { await kvSet('contacts', S.contacts); renderContacts(); }
@@ -137,7 +137,7 @@ const recipients = (k) => (isBot(k) ? [] : isGroup(k) ? ((findC(k) || {}).member
 function renderContacts() {
   const ul = $('#contacts'); ul.textContent = ''; try { XT5.bar(); } catch {}
   if (!S.contacts.length) { const li = document.createElement('li'); li.className = 'none'; li.textContent = 'هنوز گفتگویی نیست. با نام کاربری یک مخاطب اضافه کن.'; ul.append(li); return; }
-  [...S.contacts].filter((c) => !!c.arch === !!S.showArch).sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.ts - a.ts).forEach((c) => {
+  [...S.contacts].filter((c) => !!c.arch === !!S.showArch && XT11.kidOk(c.name)).sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.ts - a.ts).forEach((c) => {
     const li = document.createElement('li'); if (c.name === S.cur) li.className = 'on';
     const ci = document.createElement('div'); ci.className = 'ci';
     const b = document.createElement('b'); b.textContent = (c.pinned ? '📌 ' : '') + titleOf(c.name); if (!c.group && !isBot(c.name) && !(PROF[c.name] && PROF[c.name].dn)) b.style.direction = 'ltr';
@@ -278,6 +278,7 @@ function msgEl(m, prev) {
   const d = document.createElement('div'), cont = sameGroup(prev, m);
   d.className = 'msg ' + (m.sys ? 'sys' : m.me ? 'me' : 'peer') + (cont ? ' cont' : ''); d.dataset.id = m.id || '';
   if (isGroup(S.cur) && !m.me && !m.sys && m.from && !cont) { const w = document.createElement('b'); w.className = 'who'; w.textContent = m.from; d.append(w); }
+  if (XT11.locked(m)) { XT11.fillLocked(d, m); const mt = document.createElement('span'); mt.className = 'meta'; mt.textContent = fmtTime(m.ts); d.append(mt); if (m.id) attachMenu(d, m); return d; }
   if (m.r) {
     const q = document.createElement('div'); q.className = 'quote'; const qb = document.createElement('b'); qb.textContent = m.r.who; const qt = document.createElement('span'); qt.textContent = m.r.t;
     q.append(qb, qt); q.onclick = (e) => { e.stopPropagation(); scrollToMsg(m.r.id); }; d.append(q);
@@ -355,6 +356,7 @@ async function removeMsgs(key, ids) {
 }
 
 async function openChat(name) {
+  if (!XT11.kidOk(name)) return toast('در حالت کودک این گفتگو بسته است');
   if (S.cur && S.cur !== name) XT2.leaveRoom(S.cur);
   S.cur = name; document.body.classList.add('inroom');
   const g = isGroup(name), c = findC(name);
@@ -425,6 +427,7 @@ async function markRead(key) {
   for (const [to, ids] of by) sendCtl(to, { k: 'read', ids: ids.slice(-100) });
 }
 async function onControl(d, b) {
+  if (b.k === 'alb' || b.k === 'cal') { await XT11.onCtl(d, b); return; }
   if (b.k === 'read') { for (const id of (b.ids || []).slice(0, 200)) await setStatus(String(id), 3); }
   else if (b.k === 'del') {
     const key = b.g ? 'g:' + b.g : d.from, arr = await loadChat(key), ids = new Set((b.ids || []).map(String));
@@ -505,7 +508,7 @@ function msgMenu(m) {
   if (m.t) items.push({ label: '📋 کپی متن', fn: () => { (navigator.clipboard ? navigator.clipboard.writeText(m.t) : Promise.reject()).then(() => toast('کپی شد'), () => toast('کپی ممکن نشد')); } });
   if (m.f && window.AndroidApp && AndroidApp.openFile) items.push({ label: '↗️ باز کردن با برنامه دیگر', fn: async () => { try { await openExternal(await loadFile(m), m.f.name); } catch { toast('فایل در دسترس نیست'); } } });
   if (m.f) items.push({ label: '💾 ذخیره فایل', fn: async () => { try { await saveBlob(await loadFile(m), m.f.name); } catch { toast('فایل در دسترس نیست'); } } });
-  XT.menuItems(m, items); XT2.menuItems(m, items);
+  XT.menuItems(m, items); XT2.menuItems(m, items); XT11.menuItems(m, items);
   items.push({ label: '🗑️ حذف برای من', fn: () => removeMsgs(key, [m.id]) });
   if (m.me) items.push({ label: '🗑️ حذف برای همه', danger: true, fn: async () => {
     if (!(await ask('حذف برای همه', { msg: 'این پیام از دستگاه گیرنده‌ها هم پاک می‌شود.', ok: 'حذف' }))) return;
@@ -538,7 +541,7 @@ function roomMenu() {
     if (!(await ask('پاک کردن تاریخچه', { msg: 'همه پیام‌های این گفتگو از این دستگاه پاک می‌شود.', ok: 'پاک کن' }))) return;
     const arr = await loadChat(key); await removeMsgs(key, arr.map((m) => m.id).filter(Boolean)); arr.length = 0; await kvSet('chat:' + key, arr); renderMsgs(); updateLast(key);
   } });
-  XT2.roomItems(key, items);
+  XT2.roomItems(key, items); items.unshift(...XT11.roomItems(key));
   openSheet(titleOf(key), items);
 }
 function ask(title, o = {}) {
@@ -756,8 +759,9 @@ async function onMsg(d) {
   const fresh = await pushMsg(key, m);
   wsSend({ type: 'ack', id: d.id });
   if (!fresh) return;
+  XT11.autoTr(key, m);
   if (m.f && ['image', 'voice', 'sticker'].includes(m.f.kind)) loadFile(m).catch(() => {});
-  if (document.visibilityState !== 'visible' && !XT2.isMuted(key)) notify(titleOf(key), { body: m.mn ? 'شما را منشن کرد 🔒' : 'پیام جدید 🔒', tag: 'msg-' + key });
+  if (document.visibilityState !== 'visible' && !XT2.isMuted(key) && XT11.kidOk(key)) notify(titleOf(key), { body: m.mn ? 'شما را منشن کرد 🔒' : 'پیام جدید 🔒', tag: 'msg-' + key });
   else if (S.cur === key) markRead(key);
 }
 
@@ -1504,6 +1508,7 @@ function clog(ev, extra) {
 }
 window.clogText = () => 'build=' + (window.BUILD || '?') + ' js=53 ua=' + navigator.userAgent.slice(-60) + '\n' + CLOG.join('\n');
 async function onSignal(d) {
+  if (XT11.kidOn() && !XT11.kidOk(d.from)) return;
   let s; try { s = await decryptWithRetry(d.from, d); } catch (e) { toast('پیام تماس از ' + d.from + ' رمزگشایی نشد؛ شاید کلید عوض شده. هر دو از حساب خارج و دوباره وارد شوید'); return; }
   if (typeof s.k === 'string' && s.k[0] === 'g') return onGSignal(d, s);
   if (s.k === 'offer') {

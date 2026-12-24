@@ -456,7 +456,9 @@ const XT = (() => {
   const openTV = () => openPanel('tv'), openKelid = () => openPanel('kelid');
 
   function mainMenu() {
+    if (XT11.kidOn()) return XT11.kidMenu();
     openSheet('منو', [
+      ...XT11.menuGroup(),
       { head: '💬 گفتگو', acc: true },
       { label: '👥 گروه جدید', fn: () => $('#btnGroup').click() },
       { label: '📢 کانال جدید', fn: () => XT2.createChannel() },
@@ -493,6 +495,8 @@ const XT = (() => {
       { label: '⚡ چالش ۶۰ ثانیه‌ای (گروهی)', fn: () => XT7.challenge(S.cur) },
       { label: '❓ سوال روز', fn: () => XT7.qotd(S.cur) },
       { label: '⏰ پیام زمان‌بندی‌شده', fn: () => XT7.schedMenu(S.cur) },
+      { label: '⏳ کپسول زمان (قفل تا تاریخ دلخواه)', fn: () => XT11.capsuleNew() },
+      { label: '🌐 ترجمهٔ متن نوشته‌شده (فارسی/اسپانیایی/انگلیسی)', fn: () => XT11.draftTr() },
       { label: '🎮 بازی دو نفره', fn: () => openSheet('بازی', [{ label: '❌ دوز', fn: () => startGame('ttt') }, { label: '🔴 چهار در ردیف', fn: () => startGame('c4') }, { label: '✊ سنگ، کاغذ، قیچی', fn: () => startGame('rps') }, { label: '♟️ شطرنج', fn: () => startGame('chess') }, { label: '⚫ اتللو', fn: () => startGame('rev') }, { label: '🧠 بازی حافظه', fn: () => startGame('mem') }]) },
       { label: '📍 موقعیت مکانی', fn: () => openSheet('موقعیت مکانی', [{ label: '📍 فقط موقعیت فعلی', fn: () => shareLoc(0) }, { label: '🔴 زنده — ۱۵ دقیقه', fn: () => shareLoc(15) }, { label: '🔴 زنده — ۱ ساعت', fn: () => shareLoc(60) }, { label: '🔴 زنده — ۸ ساعت', fn: () => shareLoc(480) }]) },
     ]);
