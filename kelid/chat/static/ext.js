@@ -212,6 +212,20 @@ const XT = (() => {
     if (!g.apply(m.gm.s, me, mv)) return;
     await refreshMsg(key, m); sendCtl(key, { k: 'gmv', gid: m.id, mv });
   }
+  function gamesHub() {
+    const two = [['ttt', '❌ دوز'], ['c4', '🔴 چهار در ردیف'], ['rps', '✊ سنگ، کاغذ، قیچی'], ['chess', '♟️ شطرنج'], ['rev', '⚫ اتللو'], ['mem', '🧠 بازی حافظه']];
+    openSheet('🎮 بازی‌ها و قصه‌ها', [
+      { label: '👫 بازی‌های دو نفرهٔ کلاسیک', fn: () => openSheet('👫 دو نفره', two.map(([id, l]) => ({ label: l, fn: () => startGame(id) }))) },
+      { label: '🧒 بازی‌های کودکان (۶ تا ۱۲ سال) — ۳۸ بازی', fn: () => kidMenu() },
+      { label: '👥 بازی‌های گروهی', fn: () => openSheet('👥 گروهی', [
+        { label: '🎲 مجموعهٔ ۲۱ بازی گروهی', fn: () => XT9.menu(S.cur) },
+        { label: '🔤 اسم و فامیل', fn: () => XT6.start(S.cur) },
+        { label: '🎭 مافیا (حداقل ۴ نفر)', fn: () => XT8.start(S.cur) },
+        { label: '⚡ چالش ۶۰ ثانیه‌ای', fn: () => XT7.challenge(S.cur) },
+      ]) },
+      { label: '🌙 قصه‌های صوتی آرام‌بخش کودکان (۶ تا ۹ سال)', fn: () => XTS.menu() },
+    ]);
+  }
   function kidMenu() {
     if (!window.KIDG) return;
     const { games, cats } = KIDG;
@@ -495,16 +509,11 @@ const XT = (() => {
       { label: '📊 نظرسنجی', fn: () => XT2.newPoll() },
       { label: '🎥 ویدیو پیام گرد', fn: () => XT2.recVideo() },
       { label: '🏷️ استیکرها', fn: openStk },
-      { label: '🔤 اسم و فامیل (گروهی)', fn: () => XT6.start(S.cur) },
-      { label: '🎭 مافیا (گروهی، حداقل ۴ نفر)', fn: () => XT8.start(S.cur) },
-      { label: '🎲 بازی‌های گروهی (۲۱ بازی)', fn: () => XT9.menu(S.cur) },
-      { label: '⚡ چالش ۶۰ ثانیه‌ای (گروهی)', fn: () => XT7.challenge(S.cur) },
       { label: '❓ سوال روز', fn: () => XT7.qotd(S.cur) },
       { label: '⏰ پیام زمان‌بندی‌شده', fn: () => XT7.schedMenu(S.cur) },
       { label: '⏳ کپسول زمان (قفل تا تاریخ دلخواه)', fn: () => XT11.capsuleNew() },
+      { label: '🎮 بازی‌ها و قصه‌ها', fn: () => gamesHub() },
       { label: '🌐 ترجمهٔ متن نوشته‌شده (فارسی/اسپانیایی/انگلیسی)', fn: () => XT11.draftTr() },
-      { label: '🎮 بازی دو نفره', fn: () => openSheet('بازی', [{ label: '❌ دوز', fn: () => startGame('ttt') }, { label: '🔴 چهار در ردیف', fn: () => startGame('c4') }, { label: '✊ سنگ، کاغذ، قیچی', fn: () => startGame('rps') }, { label: '♟️ شطرنج', fn: () => startGame('chess') }, { label: '⚫ اتللو', fn: () => startGame('rev') }, { label: '🧠 بازی حافظه', fn: () => startGame('mem') }]) },
-      { label: '🧒 بازی‌های کودکان (۶ تا ۱۲ سال)', fn: () => kidMenu() },
       { label: '📍 موقعیت مکانی', fn: () => openSheet('موقعیت مکانی', [{ label: '📍 فقط موقعیت فعلی', fn: () => shareLoc(0) }, { label: '🔴 زنده — ۱۵ دقیقه', fn: () => shareLoc(15) }, { label: '🔴 زنده — ۱ ساعت', fn: () => shareLoc(60) }, { label: '🔴 زنده — ۸ ساعت', fn: () => shareLoc(480) }]) },
     ]);
   }

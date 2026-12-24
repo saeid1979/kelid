@@ -407,7 +407,7 @@ const XT2 = (() => {
       { id: 'pnl', open: () => !!document.querySelector('.pnl:not([hidden])'), close: () => XT.closePanels() },
       byEl('#viewer', () => $('#viewClose').click()), byEl('#prof', () => $('#profNo').click()), byEl('#cprof', () => $('#cpClose').click()),
       byEl('#modal', () => $('#modalClose').click()), byEl('#fxPanel', () => $('#fxClose').click()),
-      byEl('#rsBar', () => closeSearch()), byEl('#sheet', () => { $('#sheet').hidden = true; }), byEl('#fmv', () => XT11.close()), byEl('#ask', () => $('#askNo').click()),
+      byEl('#rsBar', () => closeSearch()), byEl('#sheet', () => { $('#sheet').hidden = true; }), byEl('#fmv', () => XT11.close()), byEl('#stv', () => XTS.close()), byEl('#ask', () => $('#askNo').click()),
     ];
     const stack = []; let skip = 0, raf = 0, tm = 0; window.__nav = () => [stack.map((l) => l.id), skip];
     const sync = () => {
