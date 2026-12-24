@@ -87,8 +87,8 @@ const XTS = (() => {
   const nst = () => { try { return NA() ? NA().ttsReady() : null; } catch (e) { return null; } };
   window.__ttsDone = (id, ok) => { if (id === 's' + gen && playing) { if (ok) { idx++; const my = gen; setTimeout(() => { if (my === gen && playing) speakPara(); }, 900); } else { playing = false; ambStop(); paint('خواندن با خطا مواجه شد.'); } } };
   let au = null, auOk = true, robotOn = false, rec = {}, mr = null, recIdx = -1;
-  const idb = () => new Promise((ok, no) => { const r = indexedDB.open('storyrec', 1); r.onupgradeneeded = () => r.result.createObjectStore('r'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
-  const dbOp = async (mode, f) => { const d = await idb(); return new Promise((ok, no) => { const t = d.transaction('r', mode), q = f(t.objectStore('r')); t.oncomplete = () => ok(q && q.result); t.onerror = () => no(t.error); }); };
+  const idb = () => new Promise((ok, no) => { const r = indexedDB.open('storyrec', 2); r.onupgradeneeded = () => { const d = r.result; if (!d.objectStoreNames.contains('r')) d.createObjectStore('r'); if (!d.objectStoreNames.contains('u')) d.createObjectStore('u', { keyPath: 'id' }); }; r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+  const dbOp = async (mode, f, st = 'r') => { const d = await idb(); return new Promise((ok, no) => { const t = d.transaction(st, mode), q = f(t.objectStore(st)); t.oncomplete = () => ok(q && q.result); t.onerror = () => no(t.error); }); };
   const loadRecs = async () => { rec = {}; const c = cur; for (let i = 0; i < ST[c].p.length; i++) { try { const b = await dbOp('readonly', (o) => o.get('s' + c + '_' + i)); if (b && c === cur) rec[i] = URL.createObjectURL(b); } catch (e) { /* ignore */ } } paint(); };
   async function recToggle(i) {
     if (mr) { mr.stop(); return; }
@@ -152,10 +152,44 @@ const XTS = (() => {
     ov.hidden = false; return ov;
   }
   function head(title) { const h = el('div'); h.style.cssText = 'display:flex;align-items:center;gap:10px;margin-bottom:10px'; const b = el('button', '', '✕'); b.type = 'button'; b.style.cssText = 'font-size:20px;background:#ffffff1f;color:#fff;border:0;border-radius:12px;padding:6px 14px'; b.onclick = close; const t = el('b', '', title); t.style.cssText = 'font-size:19px;flex:1'; h.append(t, b); return h; }
-  function list() {
-    stop(); const o = shell(); o.replaceChildren(head('🌙 قصه‌های صوتی کودکان (۶ تا ۹ سال)'));
+  async function list() {
+    stop(); await loadU(); const o = shell(); o.replaceChildren(head('🌙 قصه‌های صوتی کودکان (۶ تا ۹ سال)'));
     const n = el('div', '', 'قصه‌های آرام و کوتاه برای قبل از خواب. بهترین صدا برای بچه‌ها صدای مادر و پدر است: داخل هر قصه کنار هر پاراگراف دکمهٔ 🎙️ را بزن و با صدای خودت بخوان؛ بعد با ▶️ پخش می‌شود. موسیقی ملایم و تایمر خواب هم هست.'); n.style.cssText = 'opacity:.8;font-size:14px;line-height:1.8;margin-bottom:10px'; o.append(n);
     ST.forEach((s, i) => { const b = el('button'); b.type = 'button'; b.style.cssText = 'display:flex;gap:12px;align-items:center;width:100%;text-align:right;font:inherit;color:#fff;background:#ffffff14;border:1px solid #ffffff22;border-radius:16px;padding:14px;margin:7px 0'; const ic = el('span', '', s.ico); ic.style.fontSize = '30px'; const tx = el('span', '', s.t); tx.style.flex = '1'; const mn = el('small', '', '≈ ' + FA(Math.max(2, Math.round(s.p.join(' ').split(/\s+/).length / 110))) + ' دقیقه'); mn.style.opacity = '.7'; b.append(ic, tx, mn); b.onclick = () => open(i); o.append(b); });
+    const h2 = el('div', '', '📚 قصه‌های من'); h2.style.cssText = 'font-size:17px;font-weight:bold;margin:18px 0 6px'; o.append(h2);
+    ulist.forEach((u) => { const b = el('button'); b.type = 'button'; b.style.cssText = 'display:flex;gap:12px;align-items:center;width:100%;text-align:right;font:inherit;color:#fff;background:#ffffff14;border:1px solid #ffffff22;border-radius:16px;padding:14px;margin:7px 0'; const ic = el('span', '', u.ico); ic.style.fontSize = '30px'; const tx = el('span', '', u.title); tx.style.flex = '1'; const k = el('small', '', u.kind === 'video' ? '🎬 ویدیو' : u.kind === 'audio' ? (u.text ? '🎧 صوت + متن' : '🎧 صوتی') : '📝 متن'); k.style.opacity = '.7'; b.append(ic, tx, k); b.onclick = () => openUser(u.id); o.append(b); });
+    o.append(btn0('➕ افزودن قصهٔ خودم (صوتی، صوتی+متن یا ویدیو)', addForm, '#7c5cff')); o.dataset.m = 'l';
+  }
+  /* ---------- قصه‌های خودت (صوتی / صوتی+متن / ویدیو) ---------- */
+  let ulist = [], uurl = null;
+  const loadU = async () => { try { ulist = (await dbOp('readonly', (o) => o.getAll(), 'u')) || []; } catch (e) { ulist = []; } ulist.sort((a, b) => b.ts - a.ts); };
+  const btn0 = (x, f, bg) => { const b = el('button', '', x); b.type = 'button'; b.style.cssText = 'font:inherit;color:#fff;border:0;border-radius:14px;padding:10px 18px;margin:6px 4px;background:' + (bg || '#ffffff24'); b.onclick = f; return b; };
+  function addForm() {
+    stop(); const o = shell(); o.dataset.m = 'a'; o.replaceChildren(head('➕ افزودن قصه'));
+    const inp = (ph) => { const i = el('input'); i.placeholder = ph; i.style.cssText = 'width:100%;box-sizing:border-box;font:inherit;font-size:17px;padding:12px;margin:6px 0;border-radius:12px;border:1px solid #ffffff44;background:#0004;color:#fff'; return i; };
+    const lab = (t) => { const d = el('div', '', t); d.style.cssText = 'font-size:14px;opacity:.85;margin-top:10px'; return d; };
+    const ti = inp('نام قصه'), ic = inp('یک ایموجی (مثلاً 🐻)'); ic.value = '📖'; ic.style.width = '80px';
+    const f1 = el('input'); f1.type = 'file'; f1.accept = 'audio/*,video/*'; f1.style.cssText = 'width:100%;margin:6px 0;color:#fff';
+    const f2 = el('input'); f2.type = 'file'; f2.accept = '.txt,text/plain'; f2.style.cssText = 'width:100%;margin:6px 0;color:#fff';
+    const ta = el('textarea'); ta.placeholder = 'یا متن قصه را اینجا بچسبان (اختیاری)'; ta.rows = 5; ta.style.cssText = 'width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:12px;border-radius:12px;border:1px solid #ffffff44;background:#0004;color:#fff';
+    const msg = el('div'); msg.style.cssText = 'margin-top:8px;font-size:14px;color:#ffd27a';
+    o.append(lab('نام قصه'), ti, lab('آیکون'), ic, lab('فایل صوتی یا ویدیوی قصه (اختیاری اگر فقط متن می‌خواهی)'), f1, lab('فایل متنی قصه (txt) — اختیاری'), f2, ta, msg);
+    o.append(btn0('💾 ذخیره', async () => {
+      const t = ti.value.trim(); if (!t) return (msg.textContent = 'اسم قصه را بنویس.');
+      const m = f1.files[0]; let text = ta.value.trim(); if (f2.files[0]) { try { text = (await f2.files[0].text()).trim(); } catch (e) { /* ignore */ } }
+      if (!m && !text) return (msg.textContent = 'یک فایل صوتی/ویدیویی یا متن بده.');
+      if (m && m.size > 400 * 1048576) return (msg.textContent = 'فایل بیشتر از ۴۰۰ مگابایت است.');
+      const kind = m ? (m.type.startsWith('video') ? 'video' : 'audio') : 'text';
+      try { await dbOp('readwrite', (st) => st.put({ id: 'u' + Date.now(), title: t.slice(0, 80), ico: (ic.value.trim() || '📖').slice(0, 4), kind, blob: m || null, mime: m ? m.type : '', text: text.slice(0, 40000), ts: Date.now() }), 'u'); } catch (e) { return (msg.textContent = 'ذخیره نشد (جای گوشی کم است؟).'); }
+      list();
+    }, '#7c5cff'), btn0('انصراف', () => list()));
+  }
+  async function openUser(id) {
+    stop(); const u = ulist.find((x) => x.id === id); if (!u) return; const o = shell(); o.dataset.m = 'u'; o.replaceChildren(head(u.ico + ' ' + u.title));
+    if (uurl) { URL.revokeObjectURL(uurl); uurl = null; }
+    if (u.blob) { uurl = URL.createObjectURL(u.blob); const m = el(u.kind === 'video' ? 'video' : 'audio'); m.src = uurl; m.controls = true; m.setAttribute('playsinline', ''); m.style.cssText = 'width:100%;border-radius:14px;margin:10px 0;background:#000'; if (u.kind === 'video') m.style.maxHeight = '55vh'; o.append(m); }
+    if (u.text) { const t = el('div', '', u.text); t.style.cssText = 'white-space:pre-wrap;font-size:19px;line-height:2.1;padding:6px 4px'; o.append(t); }
+    o.append(btn0('📚 قصه‌های دیگر', () => { if (uurl) { URL.revokeObjectURL(uurl); uurl = null; } list(); }), btn0('🗑️ حذف این قصه', async () => { if (!window.confirm('این قصه حذف شود؟')) return; try { await dbOp('readwrite', (st) => st.delete(id), 'u'); } catch (e) { /* ignore */ } list(); }, '#7a2e2e'));
   }
   function paint(note) {
     if (!ov || ov.dataset.m !== 'p') return; const s = ST[cur], o = ov; o.replaceChildren(head(s.ico + ' ' + s.t));
