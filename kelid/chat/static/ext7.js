@@ -160,6 +160,8 @@ const XT7 = (() => {
 
   document.addEventListener('visibilitychange', () => { if (!document.hidden) scDue().catch(() => {}); });
   setInterval(() => { scDue().catch(() => {}); }, 20000); setTimeout(() => scDue().catch(() => {}), 4000);
-  return { schedMenu, qotd, challenge, chCtl, onWs, scDue, chClose, chOpen: () => !!(cov && !cov.hidden) };
+  const addSched = async (ent) => { await scLoad(); SC.push(ent); await scSave(); };
+  const cancelSched = async (ids) => { await scLoad(); const set = new Set(ids); wsSend({ type: 'sched_del', ids }); SC = SC.filter((z) => !z.ids.some((i) => set.has(i))); await scSave(); };
+  return { addSched, cancelSched, schedMenu, qotd, challenge, chCtl, onWs, scDue, chClose, chOpen: () => !!(cov && !cov.hidden) };
 })();
 window.XT7 = XT7;

@@ -142,7 +142,14 @@ const XT11 = (() => {
         const r = el('div', 'ev'), d = el('div', 'd'); d.append(el('b', '', fa(t, { day: 'numeric' })), document.createTextNode(fa(t, { month: 'long' })));
         const tt = el('div', 't', (e.rep === 'yearly' ? '🎂 ' : '📌 ') + e.t); tt.append(el('small', '', relDay(t) + (e.allDay ? '' : ' · ' + faT(t)) + ' · ' + REP[e.rep || 'none'] + (e.by && e.by !== S.me ? ' · ' + e.by : '')));
         r.append(d, tt);
-        if (e.by === S.me || (findC(key) || {}).admin === S.me) r.append(bt('🗑️', async () => { if (!(await ask('حذف رویداد', { msg: '«' + e.t + '» برای همه حذف شود؟', ok: 'حذف' }))) return; await calDel(key, e.id); calOpen(key); }));
+        if (e.am) tt.append(el('small', '', '📨 پیام خودکار به ' + titleOf(e.am.to) + ': ' + e.am.text.slice(0, 40)));
+        r.append(bt('🗑️ حذف', () => {
+          const all = e.by === S.me || (findC(key) || {}).admin === S.me;
+          openSheet('حذف «' + e.t + '»', [
+            ...(all ? [{ label: '🗑️ حذف برای همه (و لغو پیام‌های خودکار)', fn: async () => { await calDel(key, e.id); calOpen(key); } }] : []),
+            { label: '🙈 حذف فقط از تقویم من', fn: async () => { await calSave(key, (await calLoad(key)).filter((x) => x.id !== e.id)); await cancelSch(e); calOpen(key); } },
+          ]);
+        }));
         b.append(r);
       });
     });
@@ -156,10 +163,17 @@ const XT11 = (() => {
       const rem = el('select'); [['0', 'همان روز (ساعت ۹ صبح)'], ['1', 'یک روز قبل و همان روز'], ['-1', 'بدون یادآوری']].forEach(([k, v]) => rem.append(new Option(v, k)));
       const note = el('small'); const upd = () => { const v = +new Date(d.value + 'T12:00'); note.textContent = isFinite(v) ? 'تاریخ شمسی: ' + fa(v) : ''; }; d.oninput = upd; upd();
       b.append(lab('عنوان'), t, lab('تاریخ'), d, note, allL, lab('ساعت'), tm, lab('تکرار'), rep, lab('یادآوری'), rem);
+      const amOn = el('input'); amOn.type = 'checkbox'; const amL = el('label', 'row'); amL.append(amOn, el('span', '', '📨 در همان تاریخ و ساعت، خودکار یک پیام بفرست'));
+      const amTo = el('select'); S.contacts.filter((c) => !isBot(c.name) && !c.left && (!c.channel || c.admin === S.me)).sort((a, b) => b.ts - a.ts).forEach((c) => amTo.append(new Option((c.group ? '👥 ' : '') + titleOf(c.name), c.name))); amTo.value = key;
+      const amT = el('textarea'); amT.rows = 3; amT.placeholder = 'متن پیام؛ مثلاً تولدت مبارک! 🎂'; amT.maxLength = 1000;
+      const amBox = el('div'); amBox.hidden = true; amBox.append(lab('به چه کسی؟'), amTo, lab('متن پیام'), amT, el('small', '', 'ساعت ارسال همان ساعت رویداد است (اگر «همهٔ روز» روشن باشد، ساعت ۹ صبح). برای ساعت دقیق، «همهٔ روز» را خاموش کن. پیام از سمت خودت می‌رود و در «⏰ زمان‌بندی‌ها» هم دیده و لغو می‌شود.'));
+      amOn.onchange = () => { amBox.hidden = !amOn.checked; };
+      b.append(amL, amBox);
       b.append(bt('💾 ذخیره و ارسال برای اعضا', async () => {
         const title = t.value.trim().slice(0, 60); if (!title) return toast('عنوان را بنویس'); if (!d.value) return toast('تاریخ را انتخاب کن');
         const at = +new Date(d.value + 'T' + (all.checked ? '09:00' : tm.value || '18:00')); if (!isFinite(at)) return toast('تاریخ نامعتبر');
         const ev = { id: uid10(), t: title, at, rep: rep.value, allDay: all.checked, rem: +rem.value, by: S.me };
+        if (amOn.checked) { const tx = amT.value.trim(); if (!tx) return toast('متن پیام خودکار را بنویس'); if (!amTo.value) return toast('گیرنده را انتخاب کن'); ev.am = { to: amTo.value, text: tx.slice(0, 1000) }; }
         await calAdd(key, ev, true); calOpen(key);
       }, 'pri'));
     });
@@ -173,7 +187,10 @@ const XT11 = (() => {
     const l = await calLoad(key); const i = l.findIndex((x) => x.id === ev.id); if (i >= 0) l[i] = { ...l[i], ...ev }; else l.push(ev); await calSave(key, l);
     if (send) { const msg = { k: 'cal', op: 'add', ev: { id: ev.id, t: ev.t, at: ev.at, rep: ev.rep, allDay: ev.allDay, rem: ev.rem } }; if (isGroup(key)) msg.g = key.slice(2); recipients(key).forEach((r) => sendCtl(r, msg)); toast('رویداد ذخیره و برای اعضا فرستاده شد'); calPlan(); }
   }
+  const schIds = (e) => Object.values(e.sch || {}).flat().filter((x) => typeof x === 'string');
+  async function cancelSch(e) { const ids = schIds(e); if (!ids.length) return; try { if (typeof XT7 !== 'undefined' && XT7.cancelSched) await XT7.cancelSched(ids); else wsSend({ type: 'sched_del', ids }); } catch {} }
   async function calDel(key, id) {
+    const old = (await calLoad(key)).find((x) => x.id === id); if (old && old.by === S.me) await cancelSch(old);
     await calSave(key, (await calLoad(key)).filter((x) => x.id !== id));
     const msg = { k: 'cal', op: 'del', id }; if (isGroup(key)) msg.g = key.slice(2); recipients(key).forEach((r) => sendCtl(r, msg));
   }
@@ -186,9 +203,9 @@ const XT11 = (() => {
       for (const c of S.contacts) {
         if (c.left || isBot(c.name)) continue; const l = await calLoad(c.name); if (!l.length) continue; let lchg = false;
         for (const e of l) {
-          const t = nextOcc(e, now - 3 * 3600e3); if (!t || e.rem < 0) continue;
+          const t = nextOcc(e, now - 3 * 3600e3); if (!t) continue;
           const at = (ts) => { const d = new Date(ts); return +new Date(d.getFullYear(), d.getMonth(), d.getDate(), e.allDay ? 9 : d.getHours(), e.allDay ? 0 : d.getMinutes()); };
-          const marks = [[at(t), 'd']]; if (e.rem === 1) marks.push([at(t) - DAY, 'b']);
+          const marks = e.rem < 0 ? [] : [[at(t), 'd']]; if (e.rem === 1) marks.push([at(t) - DAY, 'b']);
           for (const [when, kind] of marks) {
             const fk = e.id + '@' + t + kind;
             if (when <= now && when > now - 12 * 3600e3 && !fired[fk]) {
@@ -198,7 +215,16 @@ const XT11 = (() => {
               pushMsg(c.name, { id: '', me: false, sys: true, t: txt, ts: now });
             }
             if (e.by === S.me && when > now + 60e3 && when < now + 80 * DAY && !(e.sch || {})[fk] && recipients(c.name).length) {
-              try { await sendMessage(c.name, { t: (kind === 'b' ? '📅 فردا: ' : '📅 امروز: ') + e.t + (kind === 'd' && !e.allDay ? ' — ساعت ' + faT(t) : '') }, { at: when, noReply: true }); e.sch = e.sch || {}; e.sch[fk] = 1; lchg = true; } catch {}
+              try { const r = await sendMessage(c.name, { t: (kind === 'b' ? '📅 فردا: ' : '📅 امروز: ') + e.t + (kind === 'd' && !e.allDay ? ' — ساعت ' + faT(t) : '') }, { at: when, noReply: true }); e.sch = e.sch || {}; e.sch[fk] = (r && r.ids) || [1]; lchg = true; } catch {}
+            }
+          }
+          if (e.am && e.by === S.me) {
+            const ak = 'am@' + t, w = at(t);
+            if (w > now + 30e3 && w < now + 80 * DAY && !(e.sch || {})[ak] && findC(e.am.to) && !findC(e.am.to).left) {
+              try {
+                const r = await sendMessage(e.am.to, { t: e.am.text }, { at: w, noReply: true });
+                if (r && r.ids) { e.sch = e.sch || {}; e.sch[ak] = r.ids; lchg = true; if (typeof XT7 !== 'undefined' && XT7.addSched) await XT7.addSched({ id: r.id, ids: r.ids, key: e.am.to, title: titleOf(e.am.to), text: e.am.text, at: w, shown: false, ok: false }); }
+              } catch {}
             }
           }
         }
