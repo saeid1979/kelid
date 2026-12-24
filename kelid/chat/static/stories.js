@@ -86,7 +86,20 @@ const XTS = (() => {
   const NA = () => (window.AndroidApp && AndroidApp.ttsReady ? AndroidApp : null);
   const nst = () => { try { return NA() ? NA().ttsReady() : null; } catch (e) { return null; } };
   window.__ttsDone = (id, ok) => { if (id === 's' + gen && playing) { if (ok) { idx++; const my = gen; setTimeout(() => { if (my === gen && playing) speakPara(); }, 900); } else { playing = false; ambStop(); paint('خواندن با خطا مواجه شد.'); } } };
-  let au = null, auOk = true;
+  let au = null, auOk = true, robotOn = false, rec = {}, mr = null, recIdx = -1;
+  const idb = () => new Promise((ok, no) => { const r = indexedDB.open('storyrec', 1); r.onupgradeneeded = () => r.result.createObjectStore('r'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+  const dbOp = async (mode, f) => { const d = await idb(); return new Promise((ok, no) => { const t = d.transaction('r', mode), q = f(t.objectStore('r')); t.oncomplete = () => ok(q && q.result); t.onerror = () => no(t.error); }); };
+  const loadRecs = async () => { rec = {}; const c = cur; for (let i = 0; i < ST[c].p.length; i++) { try { const b = await dbOp('readonly', (o) => o.get('s' + c + '_' + i)); if (b && c === cur) rec[i] = URL.createObjectURL(b); } catch (e) { /* ignore */ } } paint(); };
+  async function recToggle(i) {
+    if (mr) { mr.stop(); return; }
+    pause(); let st;
+    try { st = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) { return paint('اجازهٔ میکروفن داده نشد.'); }
+    const ch = []; const c = cur; mr = new MediaRecorder(st); recIdx = i;
+    mr.ondataavailable = (e) => { if (e.data && e.data.size) ch.push(e.data); };
+    mr.onstop = async () => { st.getTracks().forEach((t) => t.stop()); const b = new Blob(ch, { type: mr.mimeType || 'audio/webm' }); mr = null; recIdx = -1; if (b.size > 1500) { try { await dbOp('readwrite', (o) => o.put(b, 's' + c + '_' + i)); if (rec[i]) URL.revokeObjectURL(rec[i]); rec[i] = URL.createObjectURL(b); } catch (e) { /* ignore */ } } paint(); };
+    mr.start(); paint();
+  }
+  async function recDel(i) { try { await dbOp('readwrite', (o) => o.delete('s' + cur + '_' + i)); } catch (e) { /* ignore */ } delete rec[i]; paint(); }
   const auRate = () => (rate <= 0.7 ? 0.88 : rate < 0.9 ? 1 : 1.15);
   const syn = () => window.speechSynthesis;
   const voice = () => { try { const v = syn().getVoices(); return v.find((x) => /^fa/i.test(x.lang)) || v.find((x) => /persian|farsi|فارسی/i.test(x.name)) || null; } catch (e) { return null; } };
@@ -104,6 +117,14 @@ const XTS = (() => {
   function speakPara() {
     const my = ++gen; if (!playing) return; const s = ST[cur]; if (idx >= s.p.length) { playing = false; ambStop(); paint(); return; }
     paint();
+    if (rec[idx]) {
+      if (!au) au = new Audio();
+      au.onended = () => { if (my !== gen || !playing) return; idx++; setTimeout(() => { if (my === gen && playing) speakPara(); }, 1000); };
+      au.onerror = () => { if (my !== gen) return; idx++; speakPara(); };
+      au.src = rec[idx]; au.playbackRate = 1; const pr0 = au.play(); if (pr0 && pr0.catch) pr0.catch(() => { if (my === gen) { playing = false; ambStop(); paint('پخش شروع نشد.'); } });
+      return;
+    }
+    if (!robotOn) { const any = Object.keys(rec).length; if (!any) { playing = false; ambStop(); paint('این قصه هنوز با صدای خودت ضبط نشده. کنار هر پاراگراف دکمهٔ 🎙️ را بزن و بخوان، یا «صدای رباتی» را روشن کن.'); return; } setTimeout(() => { if (my === gen && playing) { idx++; speakPara(); } }, 1500 + ST[cur].p[idx].length * 45); return; }
     if (auOk) {
       if (!au) au = new Audio();
       au.onended = () => { if (my !== gen || !playing) return; idx++; setTimeout(() => { if (my === gen && playing) speakPara(); }, 800); };
@@ -121,7 +142,7 @@ const XTS = (() => {
       syn().speak(u);
     } catch (e) { playing = false; paint('خواندنِ صوتی در این دستگاه ممکن نیست.'); }
   }
-  function play() { if (auOk) { playing = true; if (idx >= ST[cur].p.length) idx = 0; ambStart(); return speakPara(); } if (NA()) { nst(); playing = true; if (idx >= ST[cur].p.length) idx = 0; ambStart(); return speakPara(); } if (!syn()) return paint('خواندنِ صوتی در این دستگاه پشتیبانی نمی‌شود.'); playing = true; if (idx >= ST[cur].p.length) idx = 0; ambStart(); speakPara(); }
+  function play() { if (!robotOn) { playing = true; if (idx >= ST[cur].p.length) idx = 0; ambStart(); return speakPara(); } if (auOk) { playing = true; if (idx >= ST[cur].p.length) idx = 0; ambStart(); return speakPara(); } if (NA()) { nst(); playing = true; if (idx >= ST[cur].p.length) idx = 0; ambStart(); return speakPara(); } if (!syn()) return paint('خواندنِ صوتی در این دستگاه پشتیبانی نمی‌شود.'); playing = true; if (idx >= ST[cur].p.length) idx = 0; ambStart(); speakPara(); }
   function pause() { gen++; playing = false; try { if (au) au.pause(); } catch (e) { /* ignore */ } try { if (NA()) NA().ttsStop(); else syn().cancel(); } catch (e) { /* ignore */ } ambStop(); paint(); }
   function go(d) { const was = playing; gen++; try { if (au) au.pause(); } catch (e) { /* ignore */ } try { if (NA()) NA().ttsStop(); else syn().cancel(); } catch (e) { /* ignore */ } idx = Math.max(0, Math.min(ST[cur].p.length - 1, idx + d)); if (was) { playing = true; speakPara(); } else paint(); }
   function setSleep(min) { sleepAt = min ? Date.now() + min * 60000 : 0; clearInterval(tmr); if (min) tmr = setInterval(() => { if (Date.now() >= sleepAt) { stop(); sleepAt = 0; paint('🌙 تایمر خواب تمام شد. شب‌به‌خیر!'); } else if (ov) { const t = ov.querySelector('.stsl'); if (t) t.textContent = '🌙 خاموشی تا ' + FA(Math.ceil((sleepAt - Date.now()) / 60000)) + ' دقیقهٔ دیگر'; } }, 5000); paint(); }
@@ -133,23 +154,23 @@ const XTS = (() => {
   function head(title) { const h = el('div'); h.style.cssText = 'display:flex;align-items:center;gap:10px;margin-bottom:10px'; const b = el('button', '', '✕'); b.type = 'button'; b.style.cssText = 'font-size:20px;background:#ffffff1f;color:#fff;border:0;border-radius:12px;padding:6px 14px'; b.onclick = close; const t = el('b', '', title); t.style.cssText = 'font-size:19px;flex:1'; h.append(t, b); return h; }
   function list() {
     stop(); const o = shell(); o.replaceChildren(head('🌙 قصه‌های صوتی کودکان (۶ تا ۹ سال)'));
-    const n = el('div', '', 'قصه‌های آرام و کوتاه برای قبل از خواب. با صدای دستگاه خوانده می‌شوند و موسیقی ملایم دارند. تایمر خواب هم هست.'); n.style.cssText = 'opacity:.8;font-size:14px;line-height:1.8;margin-bottom:10px'; o.append(n);
+    const n = el('div', '', 'قصه‌های آرام و کوتاه برای قبل از خواب. بهترین صدا برای بچه‌ها صدای مادر و پدر است: داخل هر قصه کنار هر پاراگراف دکمهٔ 🎙️ را بزن و با صدای خودت بخوان؛ بعد با ▶️ پخش می‌شود. موسیقی ملایم و تایمر خواب هم هست.'); n.style.cssText = 'opacity:.8;font-size:14px;line-height:1.8;margin-bottom:10px'; o.append(n);
     ST.forEach((s, i) => { const b = el('button'); b.type = 'button'; b.style.cssText = 'display:flex;gap:12px;align-items:center;width:100%;text-align:right;font:inherit;color:#fff;background:#ffffff14;border:1px solid #ffffff22;border-radius:16px;padding:14px;margin:7px 0'; const ic = el('span', '', s.ico); ic.style.fontSize = '30px'; const tx = el('span', '', s.t); tx.style.flex = '1'; const mn = el('small', '', '≈ ' + FA(Math.max(2, Math.round(s.p.join(' ').split(/\s+/).length / 110))) + ' دقیقه'); mn.style.opacity = '.7'; b.append(ic, tx, mn); b.onclick = () => open(i); o.append(b); });
   }
   function paint(note) {
     if (!ov || ov.dataset.m !== 'p') return; const s = ST[cur], o = ov; o.replaceChildren(head(s.ico + ' ' + s.t));
-    const box = el('div'); box.style.cssText = 'font-size:19px;line-height:2.1;padding:6px 2px'; s.p.forEach((t, i) => { const p = el('p', '', t); p.style.cssText = 'margin:8px 0;padding:8px 10px;border-radius:12px;transition:background .4s;' + (i === idx ? 'background:#ffffff26' : 'opacity:.65'); p.onclick = () => { const was = playing; gen++; try { if (au) au.pause(); } catch (e) { /* ignore */ } try { if (NA()) NA().ttsStop(); else syn().cancel(); } catch (e) { /* ignore */ } idx = i; if (was) { playing = true; speakPara(); } else paint(); }; box.append(p); }); o.append(box);
+    const box = el('div'); box.style.cssText = 'font-size:19px;line-height:2.1;padding:6px 2px'; s.p.forEach((t, i) => { const p = el('p', '', t); p.style.cssText = 'margin:8px 0;padding:8px 10px;border-radius:12px;transition:background .4s;' + (i === idx ? 'background:#ffffff26' : 'opacity:.65'); p.onclick = () => { const was = playing; gen++; try { if (au) au.pause(); } catch (e) { /* ignore */ } try { if (NA()) NA().ttsStop(); else syn().cancel(); } catch (e) { /* ignore */ } idx = i; if (was) { playing = true; speakPara(); } else paint(); }; box.append(p); const rw = el('div'); rw.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;font-size:14px;margin:-2px 6px 6px'; const sb = (x, f) => { const b = el('button', '', x); b.type = 'button'; b.style.cssText = 'font:inherit;border:1px solid #ffffff33;border-radius:14px;padding:3px 10px;color:#fff;background:#ffffff14'; b.onclick = (e) => { e.stopPropagation(); f(); }; return b; }; if (recIdx === i) { const r = sb('⏹ توقف ضبط', () => recToggle(i)); r.style.background = '#c0392b'; rw.append(r); } else { rw.append(sb(rec[i] ? '🎙️ ضبط دوباره' : '🎙️ ضبط با صدای من', () => recToggle(i))); if (rec[i]) rw.append(sb('🗑️', () => recDel(i)), el('span', '', '✅')); } box.append(rw); }); o.append(box);
     const ctl = el('div'); ctl.style.cssText = 'display:flex;gap:10px;justify-content:center;margin:12px 0'; const mk = (x, f, big) => { const b = el('button', '', x); b.type = 'button'; b.style.cssText = 'font-size:' + (big ? 30 : 22) + 'px;min-width:' + (big ? 74 : 54) + 'px;min-height:54px;border-radius:30px;border:0;background:' + (big ? '#7c5cff' : '#ffffff22') + ';color:#fff'; b.onclick = f; return b; };
     ctl.append(mk('⏮', () => go(-1)), mk(playing ? '⏸' : '▶️', () => (playing ? pause() : play()), true), mk('⏭', () => go(1))); o.append(ctl);
     const opt = el('div'); opt.style.cssText = 'display:flex;gap:8px;justify-content:center;flex-wrap:wrap;font-size:14px'; const chip = (x, on, f) => { const b = el('button', '', x); b.type = 'button'; b.style.cssText = 'font:inherit;border-radius:20px;border:1px solid #ffffff33;padding:6px 12px;color:#fff;background:' + (on ? '#7c5cff' : '#ffffff14'); b.onclick = f; return b; };
-    opt.append(chip('🐌 خیلی آهسته', rate <= 0.7, () => { rate = 0.7; paint(); }), chip('🙂 آهسته', rate > 0.7 && rate < 0.9, () => { rate = 0.8; paint(); }), chip('🚶 عادی', rate >= 0.9, () => { rate = 1; paint(); }), chip(ambOn ? '🎵 موسیقی روشن' : '🔇 موسیقی خاموش', ambOn, () => { ambOn = !ambOn; if (!ambOn) ambStop(); else if (playing) ambStart(); paint(); })); o.append(opt);
+    opt.append(chip(robotOn ? '🤖 صدای رباتی روشن' : '🤖 صدای رباتی خاموش', robotOn, () => { robotOn = !robotOn; paint(); }), chip('🐌 خیلی آهسته', rate <= 0.7, () => { rate = 0.7; paint(); }), chip('🙂 آهسته', rate > 0.7 && rate < 0.9, () => { rate = 0.8; paint(); }), chip('🚶 عادی', rate >= 0.9, () => { rate = 1; paint(); }), chip(ambOn ? '🎵 موسیقی روشن' : '🔇 موسیقی خاموش', ambOn, () => { ambOn = !ambOn; if (!ambOn) ambStop(); else if (playing) ambStart(); paint(); })); o.append(opt);
     const sl = el('div'); sl.style.cssText = 'display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:10px;font-size:14px'; [0, 10, 20, 30].forEach((m) => sl.append(chip(m ? '🌙 ' + FA(m) + ' دقیقه' : 'بدون تایمر', (m === 0 && !sleepAt) || (m && sleepAt && Math.abs((sleepAt - Date.now()) / 60000 - m) < 0.5), () => setSleep(m)))); o.append(sl);
     const st2 = el('div', 'stsl', sleepAt ? '🌙 تایمر خواب فعال است' : ''); st2.style.cssText = 'text-align:center;margin-top:8px;font-size:13px;opacity:.8'; o.append(st2);
     const nx = el('button', '', '📚 قصه‌های دیگر'); nx.type = 'button'; nx.style.cssText = 'display:block;margin:14px auto 0;font:inherit;color:#fff;background:#ffffff1f;border:0;border-radius:14px;padding:10px 20px'; nx.onclick = () => { ov.dataset.m = 'l'; list(); ov.dataset.m = 'l'; }; o.append(nx);
     const nat = auOk ? null : nst(); if (nat === 'nolang' || nat === 'none') { const ib = el('button', '', '🔊 نصب صدای فارسی'); ib.type = 'button'; ib.style.cssText = 'display:block;margin:12px auto 0;font:inherit;color:#fff;background:#7c5cff;border:0;border-radius:14px;padding:10px 20px'; ib.onclick = () => AndroidApp.ttsInstall(); o.append(ib); }
     const warn = (auOk || NA() ? '' : !voice()) ? 'ℹ️ اگر صدا نیامد: در تنظیمات گوشی ← «تبدیل متن به گفتار» ← Google ← «نصب دادهٔ صوتی» زبان فارسی را اضافه کن. تا آن موقع می‌توانی متن را بخوانی.' : ''; const msg = note || warn; if (msg) { const w = el('div', '', msg); w.style.cssText = 'margin-top:12px;font-size:13px;line-height:1.8;opacity:.85;text-align:center'; o.append(w); }
   }
-  function open(i) { stop(); cur = i; idx = 0; shell().dataset.m = 'p'; paint(); try { syn().getVoices(); } catch (e) { /* ignore */ } }
+  function open(i) { stop(); cur = i; idx = 0; rec = {}; loadRecs(); shell().dataset.m = 'p'; paint(); try { syn().getVoices(); } catch (e) { /* ignore */ } }
   function menu() { shell().dataset.m = 'l'; list(); ov.dataset.m = 'l'; }
   function close() { stop(); sleepAt = 0; if (ov) ov.hidden = true; }
   const isOpen = () => !!ov && !ov.hidden;
