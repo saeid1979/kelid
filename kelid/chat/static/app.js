@@ -753,7 +753,7 @@ async function onMsg(d) {
   if (body.r && typeof body.r === 'object') m.r = { id: String(body.r.id || '').slice(0, 64), who: String(body.r.who || '').slice(0, 30), t: String(body.r.t || '').slice(0, 100) };
   const f = body.f;
   if (f && typeof f === 'object') m.f = { fid: String(f.fid || ''), key: String(f.key || ''), name: String(f.name || 'file').slice(0, 120), mime: String(f.mime || ''), size: +f.size || 0, kind: ['image', 'voice', 'file', 'audio', 'video', 'sticker'].includes(f.kind) ? f.kind : 'file', dur: +f.dur || 0, rd: f.kind === 'video' && !!f.rd, vo: f.kind === 'image' && !!f.vo };
-  if (body.gm && body.gm.type && XT.validGame(body.gm.type)) m.gm = { type: String(body.gm.type), s: XT.initGame(body.gm.type) };
+  if (body.gm && body.gm.type && XT.validGame(body.gm.type)) m.gm = { type: String(body.gm.type), s: XT.initGame(body.gm.type, body.gm.s) };
   if (body.loc && typeof body.loc === 'object') m.loc = XT.cleanLoc(body.loc);
   if (!XT2.inFields(body, m, key, d)) { wsSend({ type: 'ack', id: d.id }); return; }
   const fresh = await pushMsg(key, m);

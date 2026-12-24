@@ -172,9 +172,10 @@ const XT = (() => {
       },
     },
   };
+  if (window.KIDG) Object.assign(GAMES, KIDG.games);
   const gameName = (t) => (GAMES[t] ? GAMES[t].name : 'بازی');
   const validGame = (t) => !!GAMES[t] && Object.prototype.hasOwnProperty.call(GAMES, t);
-  const initGame = (t) => GAMES[t].init();
+  const initGame = (t, s) => { if (t.startsWith('k_') && s && typeof s === 'object' && !Array.isArray(s) && s.w == null) { try { if (JSON.stringify(s).length < 9000) return JSON.parse(JSON.stringify(s)); } catch (e) { /* ignore */ } } return GAMES[t].init(); };
 
   function gameEl(m) {
     const g = GAMES[m.gm.type], s = m.gm.s || (m.gm.s = g.init()), box = el('div', 'game'), me = m.me ? 'h' : 'g', peer = S.cur || '';
@@ -182,7 +183,7 @@ const XT = (() => {
     const st = el('div', 'gmS'); box.append(st);
     const say = () => (s.w ? (s.w === 'draw' ? '🤝 مساوی شد' : s.w === me ? '🏆 شما بردید!' : '😅 ' + titleOf(peer) + ' برد') : null);
     const mv = (x) => playMove(m, x);
-    if (g.render) g.render({ m, s, box, st, me, say, mv });
+    if (g.render) { try { g.render({ m, s, box, st, me, say, mv }); } catch (err) { st.textContent = 'بازی قابل نمایش نیست'; } }
     else if (m.gm.type === 'ttt') {
       st.textContent = say() || (s.turn === me ? 'نوبت شماست' : 'منتظر ' + titleOf(peer));
       const grid = el('div', 'ttt');
@@ -210,6 +211,11 @@ const XT = (() => {
     const key = S.cur, g = GAMES[m.gm.type], me = m.me ? 'h' : 'g';
     if (!g.apply(m.gm.s, me, mv)) return;
     await refreshMsg(key, m); sendCtl(key, { k: 'gmv', gid: m.id, mv });
+  }
+  function kidMenu() {
+    if (!window.KIDG) return;
+    const { games, cats } = KIDG;
+    openSheet('🧒 بازی‌های کودکان — دسته را انتخاب کن', cats.map(([c, t]) => ({ label: t + ' (' + Object.values(games).filter((g) => g.cat === c).length + ')', fn: () => openSheet(t, Object.keys(games).filter((id) => games[id].cat === c).map((id) => ({ label: games[id].name + ' · ' + games[id].age + ' سال', fn: () => startGame(id) }))) })));
   }
   function startGame(type) {
     if (!S.cur || isBot(S.cur)) return;
@@ -498,6 +504,7 @@ const XT = (() => {
       { label: '⏳ کپسول زمان (قفل تا تاریخ دلخواه)', fn: () => XT11.capsuleNew() },
       { label: '🌐 ترجمهٔ متن نوشته‌شده (فارسی/اسپانیایی/انگلیسی)', fn: () => XT11.draftTr() },
       { label: '🎮 بازی دو نفره', fn: () => openSheet('بازی', [{ label: '❌ دوز', fn: () => startGame('ttt') }, { label: '🔴 چهار در ردیف', fn: () => startGame('c4') }, { label: '✊ سنگ، کاغذ، قیچی', fn: () => startGame('rps') }, { label: '♟️ شطرنج', fn: () => startGame('chess') }, { label: '⚫ اتللو', fn: () => startGame('rev') }, { label: '🧠 بازی حافظه', fn: () => startGame('mem') }]) },
+      { label: '🧒 بازی‌های کودکان (۶ تا ۱۲ سال)', fn: () => kidMenu() },
       { label: '📍 موقعیت مکانی', fn: () => openSheet('موقعیت مکانی', [{ label: '📍 فقط موقعیت فعلی', fn: () => shareLoc(0) }, { label: '🔴 زنده — ۱۵ دقیقه', fn: () => shareLoc(15) }, { label: '🔴 زنده — ۱ ساعت', fn: () => shareLoc(60) }, { label: '🔴 زنده — ۸ ساعت', fn: () => shareLoc(480) }]) },
     ]);
   }
@@ -513,6 +520,6 @@ const XT = (() => {
     document.body.classList.toggle('botroom', bot);
     $('#msgIn').placeholder = bot ? '/help یا /weather سالامانکا' : 'پیام';
   }
-  return { openStk, sttBlob, closePanels, mainMenu, openTV, openKelid, attach: attachSheet, gameEl, gameName, validGame, initGame, locEl, cleanLoc, onCtl, onBot, botAsk, ensureBot, menuItems, roomUi };
+  return { _g: GAMES, _play: playMove, openStk, sttBlob, closePanels, mainMenu, openTV, openKelid, attach: attachSheet, gameEl, gameName, validGame, initGame, locEl, cleanLoc, onCtl, onBot, botAsk, ensureBot, menuItems, roomUi };
 })();
 window.XT = XT;
