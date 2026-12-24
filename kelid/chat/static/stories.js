@@ -83,6 +83,9 @@ const XTS = (() => {
   ];
 
   let ov = null, cur = 0, idx = 0, playing = false, tmr = 0, sleepAt = 0, amb = null, rate = 0.8, ambOn = true, gen = 0;
+  const NA = () => (window.AndroidApp && AndroidApp.ttsReady ? AndroidApp : null);
+  const nst = () => { try { return NA() ? NA().ttsReady() : null; } catch (e) { return null; } };
+  window.__ttsDone = (id, ok) => { if (id === 's' + gen && playing) { if (ok) { idx++; const my = gen; setTimeout(() => { if (my === gen && playing) speakPara(); }, 900); } else { playing = false; ambStop(); paint('خواندن با خطا مواجه شد.'); } } };
   const syn = () => window.speechSynthesis;
   const voice = () => { try { const v = syn().getVoices(); return v.find((x) => /^fa/i.test(x.lang)) || v.find((x) => /persian|farsi|فارسی/i.test(x.name)) || null; } catch (e) { return null; } };
 
@@ -95,10 +98,12 @@ const XTS = (() => {
   }
   function ambStop() { if (!amb) return; const a = amb; amb = null; try { a.g.gain.linearRampToValueAtTime(0, a.c.currentTime + 1); setTimeout(() => { try { a.oscs.flat().forEach((o) => o.stop()); a.c.close(); } catch (e) { /* ignore */ } }, 1200); } catch (e) { /* ignore */ } }
 
-  function stop() { gen++; playing = false; try { syn().cancel(); } catch (e) { /* ignore */ } ambStop(); clearInterval(tmr); }
+  function stop() { gen++; playing = false; try { if (NA()) NA().ttsStop(); else syn().cancel(); } catch (e) { /* ignore */ } ambStop(); clearInterval(tmr); }
   function speakPara() {
     const my = ++gen; if (!playing) return; const s = ST[cur]; if (idx >= s.p.length) { playing = false; ambStop(); paint(); return; }
     paint();
+    const na = NA();
+    if (na) { const st0 = nst(); if (st0 === 'wait') { setTimeout(() => { if (my === gen && playing) speakPara(); }, 700); return; } if (st0 !== 'ok') { playing = false; ambStop(); paint(st0 === 'nolang' ? 'صدای فارسی روی گوشی نصب نیست. دکمهٔ «نصب صدای فارسی» را بزن.' : 'موتور خواندن متن در این گوشی فعال نیست.'); return; } if (!na.ttsSpeak(s.p[idx], rate, 's' + my)) { playing = false; ambStop(); paint('خواندن شروع نشد.'); } return; }
     try {
       syn().cancel(); const u = new SpeechSynthesisUtterance(s.p[idx]); const v = voice(); if (v) u.voice = v; u.lang = v ? v.lang : 'fa-IR'; u.rate = rate; u.pitch = 0.95; u.volume = 1;
       u.onend = () => { if (my !== gen || !playing) return; idx++; setTimeout(() => { if (my === gen && playing) speakPara(); }, 900); };
@@ -106,9 +111,9 @@ const XTS = (() => {
       syn().speak(u);
     } catch (e) { playing = false; paint('خواندنِ صوتی در این دستگاه ممکن نیست.'); }
   }
-  function play() { if (!syn()) return paint('خواندنِ صوتی در این دستگاه پشتیبانی نمی‌شود.'); playing = true; if (idx >= ST[cur].p.length) idx = 0; ambStart(); speakPara(); }
-  function pause() { gen++; playing = false; try { syn().cancel(); } catch (e) { /* ignore */ } ambStop(); paint(); }
-  function go(d) { const was = playing; gen++; try { syn().cancel(); } catch (e) { /* ignore */ } idx = Math.max(0, Math.min(ST[cur].p.length - 1, idx + d)); if (was) { playing = true; speakPara(); } else paint(); }
+  function play() { if (NA()) { nst(); playing = true; if (idx >= ST[cur].p.length) idx = 0; ambStart(); return speakPara(); } if (!syn()) return paint('خواندنِ صوتی در این دستگاه پشتیبانی نمی‌شود.'); playing = true; if (idx >= ST[cur].p.length) idx = 0; ambStart(); speakPara(); }
+  function pause() { gen++; playing = false; try { if (NA()) NA().ttsStop(); else syn().cancel(); } catch (e) { /* ignore */ } ambStop(); paint(); }
+  function go(d) { const was = playing; gen++; try { if (NA()) NA().ttsStop(); else syn().cancel(); } catch (e) { /* ignore */ } idx = Math.max(0, Math.min(ST[cur].p.length - 1, idx + d)); if (was) { playing = true; speakPara(); } else paint(); }
   function setSleep(min) { sleepAt = min ? Date.now() + min * 60000 : 0; clearInterval(tmr); if (min) tmr = setInterval(() => { if (Date.now() >= sleepAt) { stop(); sleepAt = 0; paint('🌙 تایمر خواب تمام شد. شب‌به‌خیر!'); } else if (ov) { const t = ov.querySelector('.stsl'); if (t) t.textContent = '🌙 خاموشی تا ' + FA(Math.ceil((sleepAt - Date.now()) / 60000)) + ' دقیقهٔ دیگر'; } }, 5000); paint(); }
 
   function shell() {
@@ -123,7 +128,7 @@ const XTS = (() => {
   }
   function paint(note) {
     if (!ov || ov.dataset.m !== 'p') return; const s = ST[cur], o = ov; o.replaceChildren(head(s.ico + ' ' + s.t));
-    const box = el('div'); box.style.cssText = 'font-size:19px;line-height:2.1;padding:6px 2px'; s.p.forEach((t, i) => { const p = el('p', '', t); p.style.cssText = 'margin:8px 0;padding:8px 10px;border-radius:12px;transition:background .4s;' + (i === idx ? 'background:#ffffff26' : 'opacity:.65'); p.onclick = () => { const was = playing; gen++; try { syn().cancel(); } catch (e) { /* ignore */ } idx = i; if (was) { playing = true; speakPara(); } else paint(); }; box.append(p); }); o.append(box);
+    const box = el('div'); box.style.cssText = 'font-size:19px;line-height:2.1;padding:6px 2px'; s.p.forEach((t, i) => { const p = el('p', '', t); p.style.cssText = 'margin:8px 0;padding:8px 10px;border-radius:12px;transition:background .4s;' + (i === idx ? 'background:#ffffff26' : 'opacity:.65'); p.onclick = () => { const was = playing; gen++; try { if (NA()) NA().ttsStop(); else syn().cancel(); } catch (e) { /* ignore */ } idx = i; if (was) { playing = true; speakPara(); } else paint(); }; box.append(p); }); o.append(box);
     const ctl = el('div'); ctl.style.cssText = 'display:flex;gap:10px;justify-content:center;margin:12px 0'; const mk = (x, f, big) => { const b = el('button', '', x); b.type = 'button'; b.style.cssText = 'font-size:' + (big ? 30 : 22) + 'px;min-width:' + (big ? 74 : 54) + 'px;min-height:54px;border-radius:30px;border:0;background:' + (big ? '#7c5cff' : '#ffffff22') + ';color:#fff'; b.onclick = f; return b; };
     ctl.append(mk('⏮', () => go(-1)), mk(playing ? '⏸' : '▶️', () => (playing ? pause() : play()), true), mk('⏭', () => go(1))); o.append(ctl);
     const opt = el('div'); opt.style.cssText = 'display:flex;gap:8px;justify-content:center;flex-wrap:wrap;font-size:14px'; const chip = (x, on, f) => { const b = el('button', '', x); b.type = 'button'; b.style.cssText = 'font:inherit;border-radius:20px;border:1px solid #ffffff33;padding:6px 12px;color:#fff;background:' + (on ? '#7c5cff' : '#ffffff14'); b.onclick = f; return b; };
@@ -131,13 +136,14 @@ const XTS = (() => {
     const sl = el('div'); sl.style.cssText = 'display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:10px;font-size:14px'; [0, 10, 20, 30].forEach((m) => sl.append(chip(m ? '🌙 ' + FA(m) + ' دقیقه' : 'بدون تایمر', (m === 0 && !sleepAt) || (m && sleepAt && Math.abs((sleepAt - Date.now()) / 60000 - m) < 0.5), () => setSleep(m)))); o.append(sl);
     const st2 = el('div', 'stsl', sleepAt ? '🌙 تایمر خواب فعال است' : ''); st2.style.cssText = 'text-align:center;margin-top:8px;font-size:13px;opacity:.8'; o.append(st2);
     const nx = el('button', '', '📚 قصه‌های دیگر'); nx.type = 'button'; nx.style.cssText = 'display:block;margin:14px auto 0;font:inherit;color:#fff;background:#ffffff1f;border:0;border-radius:14px;padding:10px 20px'; nx.onclick = () => { ov.dataset.m = 'l'; list(); ov.dataset.m = 'l'; }; o.append(nx);
-    const warn = !voice() ? 'ℹ️ اگر صدا نیامد: در تنظیمات گوشی ← «تبدیل متن به گفتار» ← Google ← «نصب دادهٔ صوتی» زبان فارسی را اضافه کن. تا آن موقع می‌توانی متن را بخوانی.' : ''; const msg = note || warn; if (msg) { const w = el('div', '', msg); w.style.cssText = 'margin-top:12px;font-size:13px;line-height:1.8;opacity:.85;text-align:center'; o.append(w); }
+    const nat = nst(); if (nat === 'nolang' || nat === 'none') { const ib = el('button', '', '🔊 نصب صدای فارسی'); ib.type = 'button'; ib.style.cssText = 'display:block;margin:12px auto 0;font:inherit;color:#fff;background:#7c5cff;border:0;border-radius:14px;padding:10px 20px'; ib.onclick = () => AndroidApp.ttsInstall(); o.append(ib); }
+    const warn = (NA() ? '' : !voice()) ? 'ℹ️ اگر صدا نیامد: در تنظیمات گوشی ← «تبدیل متن به گفتار» ← Google ← «نصب دادهٔ صوتی» زبان فارسی را اضافه کن. تا آن موقع می‌توانی متن را بخوانی.' : ''; const msg = note || warn; if (msg) { const w = el('div', '', msg); w.style.cssText = 'margin-top:12px;font-size:13px;line-height:1.8;opacity:.85;text-align:center'; o.append(w); }
   }
   function open(i) { stop(); cur = i; idx = 0; shell().dataset.m = 'p'; paint(); try { syn().getVoices(); } catch (e) { /* ignore */ } }
   function menu() { shell().dataset.m = 'l'; list(); ov.dataset.m = 'l'; }
   function close() { stop(); sleepAt = 0; if (ov) ov.hidden = true; }
   const isOpen = () => !!ov && !ov.hidden;
-  if (window.speechSynthesis) try { speechSynthesis.getVoices(); } catch (e) { /* ignore */ }
+  if (NA()) nst(); else if (window.speechSynthesis) try { speechSynthesis.getVoices(); } catch (e) { /* ignore */ }
   return { menu, close, isOpen, stories: ST, _t: { open, play, pause } };
 })();
 window.XTS = XTS;
