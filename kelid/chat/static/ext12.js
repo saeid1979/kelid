@@ -454,6 +454,6 @@ const XT12 = (() => {
     else if (a === 'ic') { const c = b.c; if (c && typeof c === 'object') { if (P.pc && P.pc.remoteDescription) P.pc.addIceCandidate(c).catch(() => {}); else P.pend.push(c); } }
     else if (a === 've') { vStop(false); toast('صدا قطع شد'); }
   }
-  return { invite, onCtl, end, isOpen: () => !!P, close: () => end(true), _t: { P: () => P, CUSTOM, EMO, G } };
+  return { invite, onCtl, end, isOpen: () => !!P, close: () => end(true), lib: { C, G, EMO, BGS, bgDraw, opDraw }, _t: { P: () => P, CUSTOM, EMO, G } };
 })();
 window.XT12 = XT12;

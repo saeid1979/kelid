@@ -430,6 +430,7 @@ async function onControl(d, b) {
   if (b.k === 'alb' || b.k === 'cal') { await XT11.onCtl(d, b); return; }
   if (b.k === 'pt') { XT12.onCtl(d, b); return; }
   if (b.k === 'pz') { XT13.onCtl(d, b); return; }
+  if (b.k === 'sy') { XT15.onCtl(d, b); return; }
   if (b.k === 'read') { for (const id of (b.ids || []).slice(0, 200)) await setStatus(String(id), 3); }
   else if (b.k === 'del') {
     const key = b.g ? 'g:' + b.g : d.from, arr = await loadChat(key), ids = new Set((b.ids || []).map(String));
@@ -510,7 +511,7 @@ function msgMenu(m) {
   if (m.t) items.push({ label: '📋 کپی متن', fn: () => { (navigator.clipboard ? navigator.clipboard.writeText(m.t) : Promise.reject()).then(() => toast('کپی شد'), () => toast('کپی ممکن نشد')); } });
   if (m.f && window.AndroidApp && AndroidApp.openFile) items.push({ label: '↗️ باز کردن با برنامه دیگر', fn: async () => { try { await openExternal(await loadFile(m), m.f.name); } catch { toast('فایل در دسترس نیست'); } } });
   if (m.f) items.push({ label: '💾 ذخیره فایل', fn: async () => { try { await saveBlob(await loadFile(m), m.f.name); } catch { toast('فایل در دسترس نیست'); } } });
-  XT.menuItems(m, items); XT2.menuItems(m, items); XT11.menuItems(m, items); XTS.menuItems(m, items); XT13.menuItems(m, items);
+  XT.menuItems(m, items); XT2.menuItems(m, items); XT11.menuItems(m, items); XTS.menuItems(m, items); XT13.menuItems(m, items); XT15.menuItems(m, items);
   items.push({ label: '🗑️ حذف برای من', fn: () => removeMsgs(key, [m.id]) });
   if (m.me) items.push({ label: '🗑️ حذف برای همه', danger: true, fn: async () => {
     if (!(await ask('حذف برای همه', { msg: 'این پیام از دستگاه گیرنده‌ها هم پاک می‌شود.', ok: 'حذف' }))) return;
