@@ -290,7 +290,7 @@ function msgEl(m, prev) {
   if (m.f) d.append(mediaEl(m));
   if (m.tr) { const tr = document.createElement('div'); tr.className = 'tr'; tr.dir = 'auto'; tr.textContent = '📝 ' + m.tr; d.append(tr); }
   if (m.t) d.append(XT2.richText(m.t));
-  XT2.extras(d, m); { const dl = XT10.btn(m); if (dl) d.append(dl); }
+  XT2.extras(d, m); { const dl = XT10.btn(m); if (dl) d.append(dl); } { const sb = XTS.btn(m); if (sb) d.append(sb); }
   if (!m.sys) {
     const meta = document.createElement('span'); meta.className = 'meta'; meta.textContent = fmtTime(m.ts); XT2.metaMarks(meta, m);
     if (m.me) { const tk = document.createElement('span'); tk.className = 'tk' + (m.st === 3 ? ' read' : ''); tk.textContent = ['⏳', '✓', '✓✓', '✓✓'][m.st || 0]; meta.append(tk); }
@@ -413,7 +413,7 @@ async function sendFile(file, opts = {}) {
     const body = new Uint8Array(12 + ct.length); body.set(iv); body.set(ct, 12);
     const r = await fetch('/api/blob?to=' + encodeURIComponent(to.join(',')), { method: 'POST', headers: { Authorization: 'Bearer ' + S.token, 'Content-Type': 'application/octet-stream' }, body });
     const j = await r.json().catch(() => ({})); if (!r.ok) return toast(j.error || 'ارسال فایل ناموفق بود');
-    await sendMessage(key, { t: '', f: { fid: j.id, key: toB64(raw), name, mime, size: blob.size, kind, dur: opts.dur || 0, ...(opts.rd ? { rd: 1 } : {}), ...(opts.vo ? { vo: 1 } : {}) }, ...(opts.fw ? { fw: opts.fw } : {}) }, { blob, noReply: !!opts.fw });
+    await sendMessage(key, { t: '', f: { fid: j.id, key: toB64(raw), name, mime, size: blob.size, kind, dur: opts.dur || 0, ...(opts.rd ? { rd: 1 } : {}), ...(opts.vo ? { vo: 1 } : {}) }, ...(opts.fw ? { fw: opts.fw } : {}), ...(opts.sty ? { sty: opts.sty } : {}) }, { blob, noReply: !!opts.fw });
   } catch (e) { toast('ارسال فایل ناموفق بود: ' + (e.message || '')); }
 }
 
@@ -508,7 +508,7 @@ function msgMenu(m) {
   if (m.t) items.push({ label: '📋 کپی متن', fn: () => { (navigator.clipboard ? navigator.clipboard.writeText(m.t) : Promise.reject()).then(() => toast('کپی شد'), () => toast('کپی ممکن نشد')); } });
   if (m.f && window.AndroidApp && AndroidApp.openFile) items.push({ label: '↗️ باز کردن با برنامه دیگر', fn: async () => { try { await openExternal(await loadFile(m), m.f.name); } catch { toast('فایل در دسترس نیست'); } } });
   if (m.f) items.push({ label: '💾 ذخیره فایل', fn: async () => { try { await saveBlob(await loadFile(m), m.f.name); } catch { toast('فایل در دسترس نیست'); } } });
-  XT.menuItems(m, items); XT2.menuItems(m, items); XT11.menuItems(m, items);
+  XT.menuItems(m, items); XT2.menuItems(m, items); XT11.menuItems(m, items); XTS.menuItems(m, items);
   items.push({ label: '🗑️ حذف برای من', fn: () => removeMsgs(key, [m.id]) });
   if (m.me) items.push({ label: '🗑️ حذف برای همه', danger: true, fn: async () => {
     if (!(await ask('حذف برای همه', { msg: 'این پیام از دستگاه گیرنده‌ها هم پاک می‌شود.', ok: 'حذف' }))) return;

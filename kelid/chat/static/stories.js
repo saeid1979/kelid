@@ -193,7 +193,36 @@ const XTS = (() => {
     if (uurl) { URL.revokeObjectURL(uurl); uurl = null; }
     if (u.blob) { uurl = URL.createObjectURL(u.blob); const m = el(u.kind === 'video' ? 'video' : 'audio'); m.src = uurl; m.controls = true; m.setAttribute('playsinline', ''); m.style.cssText = 'width:100%;border-radius:14px;margin:10px 0;background:#000'; if (u.kind === 'video') m.style.maxHeight = '55vh'; o.append(m); }
     if (u.text) { const t = el('div', '', u.text); t.style.cssText = 'white-space:pre-wrap;font-size:19px;line-height:2.1;padding:6px 4px'; o.append(t); }
-    o.append(btn0('📚 قصه‌های دیگر', () => { if (uurl) { URL.revokeObjectURL(uurl); uurl = null; } list(); }), btn0('🗑️ حذف این قصه', async () => { if (!window.confirm('این قصه حذف شود؟')) return; try { await dbOp('readwrite', (st) => st.delete(id), 'u'); } catch (e) { /* ignore */ } list(); }, '#7a2e2e'));
+    o.append(btn0('📤 ارسال برای دیگران', () => shareUser(u), '#2f6f5e'), btn0('📚 قصه‌های دیگر', () => { if (uurl) { URL.revokeObjectURL(uurl); uurl = null; } list(); }), btn0('🗑️ حذف این قصه', async () => { if (!window.confirm('این قصه حذف شود؟')) return; try { await dbOp('readwrite', (st) => st.delete(id), 'u'); } catch (e) { /* ignore */ } list(); }, '#7a2e2e'));
+  }
+  /* ---------- اشتراک قصه با بقیه ---------- */
+  const cleanSty = (x) => { if (!x || typeof x !== 'object') return null; const t = String(x.title || '').trim().slice(0, 80); if (!t) return null; return { title: t, ico: String(x.ico || '📖').slice(0, 4), kind: ['audio', 'video', 'text'].includes(x.kind) ? x.kind : 'audio', text: String(x.text || '').slice(0, 8000) }; };
+  const inFields = (body, m) => { const y = cleanSty(body.sty); if (y) m.sty = y; };
+  const outFields = (body, full, m) => { const y = cleanSty(body.sty); if (y) { m.sty = y; full.sty = y; } };
+  async function saveFromMsg(m, title) {
+    const y = m.sty || { title, ico: '📖', kind: 'audio', text: '' }; let blob = null, mime = '';
+    if (m.f) { try { blob = await loadFile(m); mime = m.f.mime || blob.type || ''; } catch (e) { return toast('فایل در دسترس نیست'); } }
+    const kind = m.f ? ((m.f.kind === 'video' || /^video/.test(mime)) ? 'video' : 'audio') : 'text';
+    try { await dbOp('readwrite', (st) => st.put({ id: 'r' + m.id, title: y.title, ico: y.ico, kind, blob, mime, text: y.text || '', ts: Date.now() }), 'u'); toast('✅ به قصه‌های تو اضافه شد'); } catch (e) { toast('ذخیره نشد (جای گوشی کم است؟)'); }
+  }
+  function btn(m) {
+    if (!m.sty) return null; const b = el('button', '', '🌙 افزودن «' + m.sty.title + '» به قصه‌های من'); b.type = 'button'; b.className = 'dlbtn'; b.style.cssText = 'display:block;margin:6px 0 2px;font:inherit;font-size:14px;border-radius:12px;border:1px solid #8886;padding:6px 12px;background:#7c5cff;color:#fff'; b.onclick = (e) => { e.stopPropagation(); saveFromMsg(m); }; return b;
+  }
+  function menuItems(m, items) {
+    if (m.sty || !m.f || !['audio', 'voice', 'video'].includes(m.f.kind)) return;
+    items.push({ label: '🌙 افزودن به قصه‌های من', fn: async () => { const t = await ask('نام قصه', { input: true, ok: 'افزودن' }); if (t && String(t).trim()) saveFromMsg(m, String(t).trim().slice(0, 80)); } });
+  }
+  async function shareUser(u) {
+    const list = S.contacts.filter((c) => !isBot(c.name) && !c.left && (!c.channel || c.admin === S.me)).sort((a, b) => b.ts - a.ts).slice(0, 40);
+    if (!list.length) return toast('گفتگویی برای ارسال نیست');
+    if (u.blob && u.blob.size > 38 * 1048576) return toast('حداکثر حجم ارسال ۴۰ مگابایت است؛ این قصه بزرگ‌تر است');
+    XT3M.pick('📤 ارسال قصه به…', list, async (keys) => {
+      const sty = { title: u.title, ico: u.ico, kind: u.kind, text: u.text || '' };
+      for (const k of keys) {
+        if (u.blob) { const ext = (u.mime.split('/')[1] || 'bin').split(';')[0].replace('mpeg', 'mp3'); await sendFile(new File([u.blob], u.title.replace(/[^\p{L}\p{N} _-]/gu, '') + '.' + ext, { type: u.mime }), { key: k, sty }); } else await sendMessage(k, { t: '🌙 ' + u.title + '\n\n' + (u.text || '').slice(0, 2000), sty }, {});
+      }
+      toast('قصه فرستاده شد');
+    });
   }
   function paint(note) {
     if (!ov || ov.dataset.m !== 'p') return; const s = ST[cur], o = ov; o.replaceChildren(head(s.ico + ' ' + s.t));
@@ -213,6 +242,6 @@ const XTS = (() => {
   function close() { stop(); sleepAt = 0; if (ov) ov.hidden = true; }
   const isOpen = () => !!ov && !ov.hidden;
   if (NA()) nst(); else if (window.speechSynthesis) try { speechSynthesis.getVoices(); } catch (e) { /* ignore */ }
-  return { menu, close, isOpen, stories: ST, _t: { open, play, pause } };
+  return { btn, menuItems, inFields, outFields, menu, close, isOpen, stories: ST, _t: { open, play, pause, shareUser, saveFromMsg } };
 })();
 window.XTS = XTS;

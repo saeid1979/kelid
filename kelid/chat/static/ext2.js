@@ -36,14 +36,14 @@ const XT2 = (() => {
     if (typeof body.fw === 'string' && body.fw) m.fw = body.fw.slice(0, 40);
     const pl = cleanPoll(body.pl); if (pl) m.pl = pl;
     const lp = cleanLp(body.lp); if (lp) m.lp = lp;
-    XT11.inFields(body, m);
+    XT11.inFields(body, m); XTS.inFields(body, m);
     const ex = +body.ex; if (ex >= 60 && ex <= 31536000) m.exp = Date.now() + ex * 1000;
     if (isGroup(key) && m.t && new RegExp('(^|[^a-z0-9_])@' + S.me + '(?![a-z0-9_])', 'i').test(m.t)) m.mn = true;
     return true;
   }
   function outFields(key, body, full, m) {
     const c = findC(key);
-    XT11.outFields(body, full, m);
+    XT11.outFields(body, full, m); XTS.outFields(body, full, m);
     if (body.fw) m.fw = String(body.fw).slice(0, 40);
     if (body.pl) { const p = cleanPoll(body.pl); if (p) { m.pl = p; full.pl = { q: p.q, o: p.o, mu: p.mu }; } }
     if (body.lp) { const l = cleanLp(body.lp); if (l) m.lp = l; }
