@@ -428,6 +428,7 @@ async function markRead(key) {
 }
 async function onControl(d, b) {
   if (b.k === 'alb' || b.k === 'cal') { await XT11.onCtl(d, b); return; }
+  if (b.k === 'pt') { XT12.onCtl(d, b); return; }
   if (b.k === 'read') { for (const id of (b.ids || []).slice(0, 200)) await setStatus(String(id), 3); }
   else if (b.k === 'del') {
     const key = b.g ? 'g:' + b.g : d.from, arr = await loadChat(key), ids = new Set((b.ids || []).map(String));
