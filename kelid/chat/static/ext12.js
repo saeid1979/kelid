@@ -250,7 +250,7 @@ const XT12 = (() => {
   /* ---------- رابط ---------- */
   function mount() {
     if (P.box) return;
-    const box = el('div'); box.id = 'pnt'; box.style.cssText = 'position:fixed;inset:0;z-index:31;overflow-y:auto;background:#1b2330;color:#fff;display:flex;flex-direction:column;font-size:15px';
+    const box = el('div'); box.id = 'pnt'; box.style.cssText = 'position:fixed;inset:0;z-index:31;overflow:hidden;background:#1b2330;color:#fff;display:flex;flex-direction:column;font-size:15px';
     const hd = el('div'); hd.style.cssText = 'display:flex;align-items:center;gap:8px;padding:8px 10px;background:#111826';
     const ttl = el('b', '', '🎨 نقاشی با ' + titleOf(P.peer)); ttl.style.cssText = 'flex:1;font-size:16px';
     const mkh = (t, f) => { const b = el('button', '', t); b.type = 'button'; b.style.cssText = 'font:inherit;font-size:20px;border:0;border-radius:12px;padding:6px 12px;background:#ffffff1f;color:#fff'; b.onclick = f; return b; };
@@ -258,46 +258,49 @@ const XT12 = (() => {
     P.recBtn = mkh('🔴', () => (P.rec ? recStop() : recStart())); P.recBtn.id = 'pntRec';
     hd.append(ttl, P.mic, P.recBtn, mkh('📤', shareImg), mkh('✕', () => end(true)));
     const lab = (t) => { const d = el('div', '', t); d.style.cssText = 'font-size:12px;opacity:.8;padding:3px 10px;'; return d; };
-    const mkc = () => { const c = el('canvas'); c.width = W; c.height = H; c.style.cssText = 'width:100%;display:block;background:#fff;touch-action:none;border-top:2px solid #0006;border-bottom:2px solid #0006'; return c; };
+    const mkc = () => { const c = el('canvas'); c.width = W; c.height = H; c.style.cssText = 'max-width:100%;max-height:100%;display:block;background:#fff;touch-action:none;border:2px solid #0006;border-radius:6px'; return c; };
+    const wrapc = (c) => { const w = el('div'); w.style.cssText = 'flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:2px 4px'; w.append(c); return w; };
     P.mine = { ops: [], bg: 'day', cv: mkc() }; P.theirs = { ops: [], bg: 'day', cv: mkc() };
     P.mine.cx = P.mine.cv.getContext('2d'); P.theirs.cx = P.theirs.cv.getContext('2d');
     P.lab2 = lab('🎨 تختهٔ ' + titleOf(P.peer) + ' (فقط تماشا)');
-    box.append(hd, lab('✏️ تختهٔ من'), P.mine.cv, P.lab2, P.theirs.cv, tools());
+    box.append(hd, lab('✏️ تختهٔ من'), wrapc(P.mine.cv), P.lab2, wrapc(P.theirs.cv), tools());
     document.body.append(box); P.box = box; render(P.mine); render(P.theirs); bind(P.mine.cv);
   }
   function tools() {
-    const t = el('div'); t.style.cssText = 'position:sticky;bottom:0;max-height:46vh;overflow-y:auto;margin-top:auto;padding:8px 8px 18px;background:#111826;box-shadow:0 -4px 12px #0008;display:flex;flex-direction:column;gap:8px';
-    const row = () => { const r = el('div'); r.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;align-items:center'; return r; };
+    const t = el('div'); t.style.cssText = 'flex:none;max-height:46vh;overflow-y:auto;padding:8px 8px 18px;background:#111826;box-shadow:0 -4px 12px #0008;display:flex;flex-direction:column;gap:8px';
+    const row = () => { const r = el('div'); r.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;align-items:center;flex:none'; return r; };
     const chip = (x, on, f) => { const b = el('button', '', x); b.type = 'button'; b.style.cssText = 'font:inherit;font-size:14px;border-radius:14px;border:1px solid #ffffff33;padding:6px 10px;color:#fff;background:' + (on ? '#7c5cff' : '#ffffff14'); b.onclick = f; return b; };
     const thumb = (id) => { const b = el('button'); b.type = 'button'; b.dataset.st = id; b.style.cssText = 'border-radius:12px;border:2px solid ' + (P.stamp === id ? '#7c5cff' : '#ffffff22') + ';background:#ffffffee;padding:0;width:52px;height:52px'; const c = el('canvas'); c.width = c.height = 52; const x = c.getContext('2d'); x.translate(26, 26); try { C[id](x, id === 'riv' ? 30 : 40); } catch (e) { /* ignore */ } b.append(c); b.onclick = () => { P.stamp = id; P.tool = 'stamp'; refresh(); }; return b; };
-    const r1 = row(), r2 = row(), r3 = row(), r6 = row(), r4 = row(), r5 = row(), hint = el('div');
-    hint.style.cssText = 'font-size:12px;opacity:.75';
+    const r1 = row(), r2 = row(), r3 = row(), r6 = row(), r4 = row(), r5 = row(), hint = el('div'), tabLab = el('div');
+    hint.style.cssText = 'font-size:12px;opacity:.75;flex:none'; tabLab.style.cssText = 'font-size:13px;font-weight:bold;opacity:.9;flex:none;border-top:1px solid #ffffff22;padding-top:6px';
     const desel = () => { P.mine.sel = null; render(P.mine); };
     const sync = (o, force) => { const n = Date.now(); if (force || n - (P.lastMv || 0) > 80) { P.lastMv = n; send('mv', { i: o.i, x: o.x, y: o.y, z: o.z }); } };
     const bump = (d) => { const o = P.mine.sel; if (!o) return; o.z = clamp(o.z + d, 30, 400); render(P.mine); sync(o, true); refresh(); };
     const dup = () => { const o = P.mine.sel; if (!o) return; const n = { ...o, i: rid(), x: clamp(o.x + 50, 0, W), y: clamp(o.y + 40, 0, H) }; addOp(P.mine, n, true); P.mine.sel = n; render(P.mine); refresh(); };
     const delSel = () => { const o = P.mine.sel; if (!o) return; P.mine.ops = P.mine.ops.filter((x) => x !== o); P.mine.sel = null; render(P.mine); send('del', { i: o.i }); refresh(); };
-    const refresh = () => { [r1, r2, r3, r6, r4, r5].forEach((r) => r.replaceChildren()); hint.textContent = '';
+    const refresh = () => { t.style.maxHeight = P.tool === 'stamp' || P.tool === 'sel' ? '44vh' : '38vh'; [r1, r2, r3, r6, r4, r5].forEach((r) => r.replaceChildren()); hint.textContent = ''; tabLab.textContent = '';
       [['pen', '✏️ قلم'], ['fill', '🪣 سطل رنگ'], ['er', '🧽 پاک‌کن'], ['stamp', '🧩 برچسب'], ['sel', '✋ انتخاب و جابجایی']].forEach(([k, l]) => r1.append(chip(l, P.tool === k, () => { P.tool = k; if (k === 'pen' || k === 'er') desel(); refresh(); })));
       r1.append(chip('↩️ برگردان', false, undo), chip('🗑️ پاک‌کردن همه', false, clear));
-      COLORS.forEach((c) => { const b = el('button'); b.type = 'button'; b.style.cssText = 'width:30px;height:30px;border-radius:50%;border:3px solid ' + (P.col === c ? '#fff' : '#ffffff44') + ';background:' + c; b.onclick = () => { P.col = c; if (P.tool !== 'fill') P.tool = 'pen'; desel(); refresh(); }; r2.append(b); });
-      { const b = el('button'); b.type = 'button'; b.title = 'رنگین‌کمانی'; b.style.cssText = 'width:30px;height:30px;border-radius:50%;border:3px solid ' + (P.col === 'rb' ? '#fff' : '#ffffff44') + ';background:conic-gradient(red,orange,yellow,green,cyan,blue,magenta,red)'; b.onclick = () => { P.col = 'rb'; if (P.tool !== 'fill') P.tool = 'pen'; desel(); refresh(); }; r2.append(b); }
+      if (P.tool !== 'stamp' && P.tool !== 'sel') COLORS.forEach((c) => { const b = el('button'); b.type = 'button'; b.style.cssText = 'width:30px;height:30px;border-radius:50%;border:3px solid ' + (P.col === c ? '#fff' : '#ffffff44') + ';background:' + c; b.onclick = () => { P.col = c; if (P.tool !== 'fill') P.tool = 'pen'; desel(); refresh(); }; r2.append(b); });
+      if (P.tool !== 'stamp' && P.tool !== 'sel') { const b = el('button'); b.type = 'button'; b.title = 'رنگین‌کمانی'; b.style.cssText = 'width:30px;height:30px;border-radius:50%;border:3px solid ' + (P.col === 'rb' ? '#fff' : '#ffffff44') + ';background:conic-gradient(red,orange,yellow,green,cyan,blue,magenta,red)'; b.onclick = () => { P.col = 'rb'; if (P.tool !== 'fill') P.tool = 'pen'; desel(); refresh(); }; r2.append(b); }
       if (P.tool === 'pen') [['', '✏️ ساده'], ['s', '⭐ ستاره‌ای'], ['h', '💖 قلبی']].forEach(([k, l]) => r3.append(chip(l, (P.brush || '') === k, () => { P.brush = k; refresh(); })));
       if (P.tool === 'pen' || P.tool === 'er') [4, 9, 18, 32].forEach((w) => r3.append(chip('● ' + w, P.wd === w, () => { P.wd = w; refresh(); })));
       else if (P.tool === 'fill') hint.textContent = '🪣 یک رنگ انتخاب کن و روی هر ناحیهٔ بسته از تخته بزن تا رنگ شود (رنگین‌کمانی هم هست).';
       else if (P.tool !== 'fill') r3.append(...[['کوچک', 70], ['متوسط', 120], ['بزرگ', 200], ['خیلی بزرگ', 320]].map(([l, z]) => chip(l, P.z === z, () => { P.z = z; refresh(); })));
       r3.append(...Object.entries(BGS).map(([k, l]) => chip(l, P.mine && P.mine.bg === k, () => { P.mine.bg = k; render(P.mine); send('bg', { b: k }); refresh(); })));
       if (P.tool === 'stamp' || P.tool === 'sel') {
-        hint.textContent = P.tool === 'stamp' ? '👆 برچسب را بکش و رها کن. بعد از گذاشتن، با دو انگشت روی تخته کوچک و بزرگش کن.' : '👆 روی یک برچسب بزن تا انتخاب شود؛ بکش تا جابجا شود و با دو انگشت اندازه‌اش را عوض کن.';
+        hint.textContent = P.tool === 'stamp' ? '👆 برچسب را روی تخته بگذار؛ با دو انگشت کوچک و بزرگش کن.' : '👆 برچسب را انتخاب کن، بکش و با دو انگشت اندازه بده.';
         const o = P.mine.sel;
         if (o) { const sl = el('input'); sl.type = 'range'; sl.min = 30; sl.max = 400; sl.value = o.z; sl.style.cssText = 'flex:1;min-width:110px'; sl.oninput = () => { o.z = +sl.value; render(P.mine); sync(o, false); }; sl.onchange = () => sync(o, true); P.sl = sl;
           r6.append(chip('➖', false, () => bump(-25)), sl, chip('➕', false, () => bump(25)), chip('📋 کپی', false, dup), chip('🗑️ حذف', false, delSel), chip('✖', false, () => { desel(); refresh(); })); }
-        r4.style.cssText += ';flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px'; r4.append(...Object.keys(G).map((k) => chip(k, P.tab === k, () => { P.tab = k; refresh(); })), ...Object.keys(EMO).map((k) => chip(k, P.tab === k, () => { P.tab = k; refresh(); })));
+        tabLab.textContent = '📂 دسته‌بندی برچسب‌ها (یکی را بزن):'; r4.style.cssText += ';background:#ffffff0d;border-radius:12px;padding:6px'; r4.append(...Object.keys(G).map((k) => { const b = chip(k, P.tab === k, () => { P.tab = k; refresh(); }); b.style.fontWeight = P.tab === k ? 'bold' : 'normal'; b.style.fontSize = '15px'; return b; }), ...Object.keys(EMO).map((k) => chip(k, P.tab === k, () => { P.tab = k; refresh(); })));
         if (G[P.tab]) G[P.tab].forEach((id) => r5.append(thumb(id)));
         else (EMO[P.tab] || []).forEach((e) => { const b = chip(e, P.stamp === e, () => { P.stamp = e; P.tool = 'stamp'; refresh(); }); b.style.fontSize = '24px'; r5.append(b); });
       }
+      hideEmpty();
     };
-    P.refresh = refresh; refresh(); t.append(r1, r2, r3, hint, r6, r4, r5); return t;
+    const hideEmpty = () => [r1, r2, r3, r6, r4, r5, hint, tabLab].forEach((r) => { r.style.display = r.childNodes.length ? (r === hint || r === tabLab ? 'block' : 'flex') : 'none'; });
+    P.refresh = refresh; refresh(); t.append(r1, hint, r6, tabLab, r4, r5, r2, r3); return t;
   }
   function bind(cv) {
     let cur = null, ghost = null, lastSend = 0, sent = 0, sid = 0, drag = null, pinch = null, lastMv = 0;
