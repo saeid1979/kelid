@@ -1368,10 +1368,23 @@ async function aiDenoise(st, tok, noDn) {
 function stopDn(st) { if (st && st._dn) { try { st._dn.raw.stop(); } catch {} try { st._dn.ctx.close(); } catch {} st._dn = null; } }
 async function getMedia(video) {
   const q = QUAL(), dn = dnOn();
-  const st = await navigator.mediaDevices.getUserMedia({
-    audio: { echoCancellation: true, noiseSuppression: !dn, autoGainControl: true, channelCount: 1, sampleRate: 48000, voiceIsolation: !dn },
-    video: video ? { facingMode: 'user', width: { ideal: q.w }, height: { ideal: q.h }, frameRate: { ideal: q.fps, max: 30 } } : false,
-  });
+  const gum = (c) => navigator.mediaDevices.getUserMedia(c);
+  let st;
+  try {
+    st = await gum({
+      audio: { echoCancellation: true, noiseSuppression: !dn, autoGainControl: true, channelCount: 1, sampleRate: 48000, voiceIsolation: !dn },
+      video: video ? { facingMode: 'user', width: { ideal: q.w }, height: { ideal: q.h }, frameRate: { ideal: q.fps, max: 30 } } : false,
+    });
+  } catch (e1) {
+    window.__mediaErr = (e1 && e1.name) + ': ' + (e1 && e1.message);
+    if (e1 && e1.name === 'NotAllowedError') throw e1;
+    try { st = await gum({ audio: true, video: video ? { facingMode: 'user' } : false }); }
+    catch (e2) {
+      window.__mediaErr += ' | ' + (e2 && e2.name);
+      if (!video || (e2 && e2.name === 'NotAllowedError')) throw e2;
+      st = await gum({ audio: true, video: false }); toast('دوربین کار نکرد؛ فقط صدا وصل شد');
+    }
+  }
   const at = st.getAudioTracks()[0], vt = st.getVideoTracks()[0]; if (at) at.contentHint = 'speech'; if (vt) vt.contentHint = 'motion';
   { const tok = { dead: false }; await Promise.race([aiDenoise(st, tok, !dn), new Promise((_, rj) => setTimeout(() => { tok.dead = true; rj(new Error('denoise timeout')); }, 5000))]).catch((e) => console.warn('denoise', e)); }
   return st;
@@ -1482,7 +1495,7 @@ async function startCall(video) {
   let p; try { p = await getPeer(peer); } catch (e) { return toast(e.message); }
   if (p.changed) return toast('اول کلید جدید مخاطب را بپذیرید');
   call = { peer, id: uid(), video, role: 'caller', cand: [], born: Date.now() }; clog('startCall', peer); toast('در حال آماده‌سازی تماس…');
-  try { call.stream = await getMedia(video); } catch (e) { console.warn(e); call = null; return toast('دسترسی به میکروفون/دوربین داده نشد'); }
+  try { call.stream = await getMedia(video); } catch (e) { console.warn(e); call = null; return toast('دسترسی به میکروفون/دوربین داده نشد (' + ((e && e.name) || '?') + ')'); }
   showCall(video, 'در حال برقراری تماس…'); call.ph = 'calling'; callStatus(); ring(true, 'back');
   try {
     if (!netUp() && !(await waitNet(25000))) { try { endCall('اینترنت ندارید؛ تماس برقرار نشد', false, false); } catch {} return; }
@@ -1496,7 +1509,7 @@ async function startCall(video) {
 async function acceptCall() {
   const c = call; if (!c || c.role !== 'callee') return;
   $('#incoming').hidden = true; ring(false);
-  try { c.stream = await getMedia(c.video); } catch { toast('دسترسی به میکروفون/دوربین داده نشد'); clog('callee-getMedia-fail', ''); return endCall('', true, false, 'nomedia'); }
+  try { c.stream = await getMedia(c.video); } catch (e) { toast('دسترسی به میکروفون/دوربین داده نشد (' + ((e && e.name) || '?') + ')'); clog('callee-getMedia-fail', window.__mediaErr || String(e)); return endCall('', true, false, 'nomedia'); }
   showCall(c.video, 'در حال اتصال…');
   await makePC();
   await c.pc.setRemoteDescription(c.offer);
