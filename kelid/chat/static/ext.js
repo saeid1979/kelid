@@ -212,24 +212,31 @@ const XT = (() => {
     if (!g.apply(m.gm.s, me, mv)) return;
     await refreshMsg(key, m); sendCtl(key, { k: 'gmv', gid: m.id, mv });
   }
-  function gamesHub() {
-    const two = [['ttt', '❌ دوز'], ['c4', '🔴 چهار در ردیف'], ['rps', '✊ سنگ، کاغذ، قیچی'], ['chess', '♟️ شطرنج'], ['rev', '⚫ اتللو'], ['mem', '🧠 بازی حافظه']];
-    openSheet('🎮 بازی‌ها و قصه‌ها', [
-      { label: '👫 بازی‌های دو نفرهٔ سه‌بعدی و گرافیکی', fn: () => XT17.menu(() => openSheet('📜 کلاسیک', two.map(([id, l]) => ({ label: l, fn: () => startGame(id) })))) },
+  function classicMenu() { openSheet('📜 بازی‌های کلاسیک دو نفره', [['ttt', '❌ دوز'], ['c4', '🔴 چهار در ردیف'], ['rps', '✊ سنگ، کاغذ، قیچی'], ['chess', '♟️ شطرنج'], ['rev', '⚫ اتللو'], ['mem', '🧠 بازی حافظه']].map(([id, l]) => ({ label: l, fn: () => startGame(id) }))); }
+  function gamesMenu() {
+    if (!S.cur) return toast('اول یک گفتگو را باز کن');
+    openSheet('🎮 بازی‌ها', [
+      { label: '🔤 اسم و فامیل (سه‌بعدی و گرافیکی)', fn: () => XT6.start(S.cur) },
+      { label: '👫 بازی‌های دو نفرهٔ سه‌بعدی و گرافیکی', fn: () => XT17.menu(() => classicMenu()) },
+      { label: '🎨 نقاشی سه‌بعدی دو نفره با صدا', fn: () => XT12.invite(S.cur) },
+      { label: '🧩 پازل مشترک با عکس خودمان', fn: () => XT13.start(S.cur) },
       { label: '🧒 بازی‌های کودکان (۶ تا ۱۲ سال) — ۳۸ بازی', fn: () => kidMenu() },
       { label: '👥 بازی‌های گروهی', fn: () => openSheet('👥 گروهی', [
         { label: '🎲 مجموعهٔ ۲۱ بازی گروهی', fn: () => XT9.menu(S.cur) },
-        { label: '🔤 اسم و فامیل', fn: () => XT6.start(S.cur) },
         { label: '🎭 مافیا (حداقل ۴ نفر)', fn: () => XT8.start(S.cur) },
         { label: '⚡ چالش ۶۰ ثانیه‌ای', fn: () => XT7.challenge(S.cur) },
       ]) },
-      { label: '🎨 نقاشی سه‌بعدی دو نفره با صدا (تخته‌های بزرگ)', fn: () => XT12.invite(S.cur) },
-      { label: '🧩 پازل مشترک با عکس خودمان', fn: () => XT13.start(S.cur) },
-      { label: '🎬 کارتون‌ساز (ساخت فیلم کارتونی خودت)', fn: () => XT14.open() },
-      { label: '📚 درس‌های دوم ابتدایی (ریاضی و…)', fn: () => XT16.open() },
-      { label: '🌙 قصه‌های صوتی آرام‌بخش کودکان (۶ تا ۹ سال)', fn: () => XTS.menu() },
+      { label: '📜 بازی‌های کلاسیک (دوز، شطرنج، اتللو…)', fn: () => classicMenu() },
     ]);
   }
+  function storiesMenu() {
+    openSheet('📖 قصه، درس و کارتون', [
+      { label: '🌙 قصه‌های صوتی آرام‌بخش کودکان (۶ تا ۹ سال)', fn: () => XTS.menu() },
+      { label: '📚 درس‌های دوم ابتدایی (ریاضی و…)', fn: () => XT16.open() },
+      { label: '🎬 کارتون‌ساز (ساخت فیلم کارتونی خودت)', fn: () => XT14.open() },
+    ]);
+  }
+  function gamesHub() { openSheet('🎮 بازی‌ها و قصه‌ها', [{ label: '🎮 بازی‌ها', fn: () => gamesMenu() }, { label: '📖 قصه، درس و کارتون', fn: () => storiesMenu() }]); }
   function kidMenu() {
     if (!window.KIDG) return;
     const { games, cats } = KIDG;
@@ -482,6 +489,9 @@ const XT = (() => {
   function mainMenu() {
     if (XT11.kidOn()) return XT11.kidMenu();
     openSheet('منو', [
+      { head: '🎮 بازی و قصه' },
+      { label: '🎮 بازی‌ها (داخل یک گفتگو)', fn: () => gamesMenu() },
+      { label: '📖 قصه، درس و کارتون', fn: () => storiesMenu() },
       ...XT11.menuGroup(),
       { head: '💬 گفتگو', acc: true },
       { label: '👥 گروه جدید', fn: () => $('#btnGroup').click() },
@@ -511,6 +521,10 @@ const XT = (() => {
     const bot = isBot(S.cur);
     if (bot) return toast('به ربات فقط متن بفرست');
     openSheet('افزودن', [
+      { head: '🎮 بازی و قصه' },
+      { label: '🎮 بازی‌ها (اسم و فامیل، سه‌بعدی، نقاشی…)', fn: () => gamesMenu() },
+      { label: '📖 قصه، درس و کارتون', fn: () => storiesMenu() },
+      { head: '📎 ارسال' },
       { label: '🖼️ عکس و فایل', fn: () => $('#fileIn').click() },
       { label: '👁️ عکس یک‌بار دیدن', fn: () => { window.__vo = true; $('#fileIn').click(); } },
       { label: '📊 نظرسنجی', fn: () => XT2.newPoll() },
@@ -519,10 +533,10 @@ const XT = (() => {
       { label: '🎅 استیکر سه‌بعدی زنده', fn: () => XT22.openChat() },
       { label: (()=>{try{return localStorage.getItem('no3d')==='1'}catch(e){return false}})() ? '🧊 حالت سبک: روشن (سه‌بعدی خاموش) — برای روشن‌کردن سه‌بعدی بزن' : '🧊 حالت سبک: خاموش‌کردن همهٔ سه‌بعدی‌ها (برای عیب‌یابی دوربین)', fn: () => { try { localStorage.setItem('no3d', localStorage.getItem('no3d') === '1' ? '0' : '1'); } catch (e) {} location.reload(); } },
       
+      { head: '🧰 بیشتر' },
       { label: '❓ سوال روز', fn: () => XT7.qotd(S.cur) },
       { label: '⏰ پیام زمان‌بندی‌شده', fn: () => XT7.schedMenu(S.cur) },
       { label: '⏳ کپسول زمان (قفل تا تاریخ دلخواه)', fn: () => XT11.capsuleNew() },
-      { label: '🎮 بازی‌ها و قصه‌ها', fn: () => gamesHub() },
       { label: '🌐 ترجمهٔ متن نوشته‌شده (فارسی/اسپانیایی/انگلیسی)', fn: () => XT11.draftTr() },
       { label: '📍 موقعیت مکانی', fn: () => openSheet('موقعیت مکانی', [{ label: '📍 فقط موقعیت فعلی', fn: () => shareLoc(0) }, { label: '🔴 زنده — ۱۵ دقیقه', fn: () => shareLoc(15) }, { label: '🔴 زنده — ۱ ساعت', fn: () => shareLoc(60) }, { label: '🔴 زنده — ۸ ساعت', fn: () => shareLoc(480) }]) },
     ]);
