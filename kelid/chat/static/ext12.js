@@ -1,7 +1,7 @@
 /* XT12: استودیوی نقاشی دو نفره — دو تختهٔ افقی (من / او)، ابزار و برچسب‌های آماده، همگام زنده، با گفتگوی صوتی */
 const XT12 = (() => {
   const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
-  const W = 1000, H = 600, MAXOPS = 400;
+  let W = 1000, H = 600; const MAXOPS = 400;
   const COLORS = ['#111111', '#e53935', '#fb8c00', '#fdd835', '#43a047', '#1e88e5', '#8e24aa', '#6d4c41', '#ec407a', '#ffffff'];
   const BGS = { white: 'سفید', day: '🌤️ روز', night: '🌙 شب', sea: '🌊 دریا', sunset: '🌅 غروب' };
   const EMO = {
@@ -28,12 +28,14 @@ const XT12 = (() => {
 
   /* ---------- نقاشی ---------- */
   const bgDraw = (cx, k) => {
-    const g = (stops, y0 = 0, y1 = H) => { const gr = cx.createLinearGradient(0, y0, 0, y1); stops.forEach(([o, c]) => gr.addColorStop(o, c)); cx.fillStyle = gr; };
-    if (k === 'day') { g([[0, '#7ec8ff'], [1, '#d6f0ff']], 0, 420); cx.fillRect(0, 0, W, H); cx.fillStyle = '#6cc04a'; cx.fillRect(0, 420, W, H - 420); }
-    else if (k === 'night') { g([[0, '#0b1636'], [1, '#2b3a6b']], 0, 420); cx.fillRect(0, 0, W, H); cx.fillStyle = '#fff'; for (let i = 0; i < 40; i++) cx.fillRect((i * 173) % W, (i * 97) % 400, 3, 3); cx.fillStyle = '#1e3b2a'; cx.fillRect(0, 420, W, H - 420); }
-    else if (k === 'sea') { g([[0, '#9be0ff'], [0.45, '#e6f7ff'], [0.46, '#2f8fd8'], [1, '#12508c']]); cx.fillRect(0, 0, W, H); }
-    else if (k === 'sunset') { g([[0, '#5b3a8c'], [0.5, '#ff8a5c'], [0.75, '#ffd27a']], 0, 440); cx.fillRect(0, 0, W, H); cx.fillStyle = '#3d5a3a'; cx.fillRect(0, 440, W, H - 440); }
-    else { cx.fillStyle = '#fff'; cx.fillRect(0, 0, W, H); }
+    cx.save(); if (W !== 1000 || H !== 600) cx.scale(W / 1000, H / 600);
+    const g = (stops, y0 = 0, y1 = 600) => { const gr = cx.createLinearGradient(0, y0, 0, y1); stops.forEach(([o, c]) => gr.addColorStop(o, c)); cx.fillStyle = gr; };
+    if (k === 'day') { g([[0, '#7ec8ff'], [1, '#d6f0ff']], 0, 420); cx.fillRect(0, 0, 1000, 600); cx.fillStyle = '#6cc04a'; cx.fillRect(0, 420, 1000, 600 - 420); }
+    else if (k === 'night') { g([[0, '#0b1636'], [1, '#2b3a6b']], 0, 420); cx.fillRect(0, 0, 1000, 600); cx.fillStyle = '#fff'; for (let i = 0; i < 40; i++) cx.fillRect((i * 173) % 1000, (i * 97) % 400, 3, 3); cx.fillStyle = '#1e3b2a'; cx.fillRect(0, 420, 1000, 600 - 420); }
+    else if (k === 'sea') { g([[0, '#9be0ff'], [0.45, '#e6f7ff'], [0.46, '#2f8fd8'], [1, '#12508c']]); cx.fillRect(0, 0, 1000, 600); }
+    else if (k === 'sunset') { g([[0, '#5b3a8c'], [0.5, '#ff8a5c'], [0.75, '#ffd27a']], 0, 440); cx.fillRect(0, 0, 1000, 600); cx.fillStyle = '#3d5a3a'; cx.fillRect(0, 440, 1000, 600 - 440); }
+    else { cx.fillStyle = '#fff'; cx.fillRect(0, 0, 1000, 600); }
+    cx.restore();
   };
   const C = {
     tre: (cx, z) => { cx.fillStyle = '#7b4a24'; cx.fillRect(-z * 0.08, 0, z * 0.16, z * 0.5); cx.fillStyle = '#2e9e3f'; [[0, -z * 0.15, 0.4], [-z * 0.25, 0.05 * z, 0.3], [z * 0.25, 0.05 * z, 0.3], [0, -z * 0.4, 0.28]].forEach(([x, y, r]) => { cx.beginPath(); cx.arc(x, y, r * z, 0, 7); cx.fill(); }); },
@@ -205,7 +207,7 @@ const XT12 = (() => {
     if (o.t === 's' && o.k) { const sp = Math.max(12, o.w * 2.4), sz = o.w * 1.3 + 8; let rem = 0, dist = 0, n = 0; const put = (x, y) => { if (n++ > 500) return; cx.fillStyle = o.c === 'rb' ? 'hsl(' + ((dist * 0.7) % 360) + ',90%,55%)' : o.c; if (o.k === 'h') heart(cx, x, y, sz * 0.5); else star5(cx, x, y, sz, sz * 0.45); cx.fill(); }; put(o.p[0][0], o.p[0][1]); for (let i = 1; i < o.p.length; i++) { const [x0, y0] = o.p[i - 1], [x1, y1] = o.p[i], d = Math.hypot(x1 - x0, y1 - y0); let t = sp - rem; while (t <= d) { dist += sp; put(x0 + ((x1 - x0) * t) / d, y0 + ((y1 - y0) * t) / d); t += sp; } rem = d - (t - sp); } return; }
     if (o.t === 's' && o.c === 'rb') { if (!o.p.length) return; cx.lineWidth = o.w; cx.lineCap = 'round'; if (o.p.length === 1) { cx.fillStyle = 'hsl(0,90%,55%)'; cx.beginPath(); cx.arc(o.p[0][0], o.p[0][1], o.w / 2, 0, 7); cx.fill(); return; } for (let i = 1; i < o.p.length; i++) { cx.strokeStyle = 'hsl(' + ((i * 9) % 360) + ',90%,55%)'; cx.beginPath(); cx.moveTo(o.p[i - 1][0], o.p[i - 1][1]); cx.lineTo(o.p[i][0], o.p[i][1]); cx.stroke(); } return; }
     if (o.t === 's') { if (!o.p.length) return; cx.strokeStyle = o.c; cx.lineWidth = o.w; cx.lineCap = 'round'; cx.lineJoin = 'round'; cx.beginPath(); cx.moveTo(o.p[0][0], o.p[0][1]); if (o.p.length === 1) cx.lineTo(o.p[0][0] + 0.1, o.p[0][1]); for (let i = 1; i < o.p.length; i++) cx.lineTo(o.p[i][0], o.p[i][1]); cx.stroke(); return; }
-    cx.save(); cx.translate(o.x, o.y);
+    cx.save(); cx.shadowColor = 'rgba(0,0,0,.32)'; cx.shadowBlur = o.z * 0.07; cx.shadowOffsetX = o.z * 0.025; cx.shadowOffsetY = o.z * 0.035; cx.translate(o.x, o.y);
     if (C[o.id]) C[o.id](cx, o.z); else { cx.font = Math.round(o.z) + 'px "Noto Color Emoji","Apple Color Emoji","Segoe UI Emoji",sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText(o.id, 0, 0); }
     cx.restore();
   };
@@ -227,7 +229,7 @@ const XT12 = (() => {
     cx.putImageData(img, 0, 0);
   }
   const hashOps = (b, n) => { let h = n; for (let i = 0; i <= n; i++) { const o = b.ops[i]; h = (h * 31 + (o.t === 'm' ? o.x * 7 + o.y * 13 + o.z * 17 + o.id.length : o.t === 'f' ? o.x * 3 + o.y : o.p.length * 5 + (o.p[0] ? o.p[0][0] : 0))) | 0; } return h; };
-  const render = (b, ghost) => { const cx = b.cx; cx.clearRect(0, 0, W, H); let li = -1; for (let i = b.ops.length - 1; i >= 0; i--) if (b.ops[i].t === 'f') { li = i; break; }
+  const render = (b, ghost) => { b.dirty = true; const cx = b.cx; cx.clearRect(0, 0, W, H); let li = -1; for (let i = b.ops.length - 1; i >= 0; i--) if (b.ops[i].t === 'f') { li = i; break; }
     let start = 0;
     if (li >= 0) { const key = b.bg + '|' + hashOps(b, li); if (b.cc && b.cc.key === key) cx.drawImage(b.cc.cv, 0, 0); else { bgDraw(cx, b.bg); for (let i = 0; i <= li; i++) { const o = b.ops[i]; if (o.t === 'f') floodFill(cx, o.x, o.y, o.c); else opDraw(cx, o); } const c2 = (b.cc && b.cc.cv) || document.createElement('canvas'); c2.width = W; c2.height = H; c2.getContext('2d').drawImage(cx.canvas, 0, 0); b.cc = { key, cv: c2 }; } start = li + 1; } else bgDraw(cx, b.bg);
     for (let i = start; i < b.ops.length; i++) opDraw(cx, b.ops[i]); if (ghost) { cx.globalAlpha = 0.55; opDraw(cx, ghost); cx.globalAlpha = 1; }
@@ -250,6 +252,7 @@ const XT12 = (() => {
   /* ---------- رابط ---------- */
   function mount() {
     if (P.box) return;
+    if (P.d3 && window.XT12_3D) { window.XT12_3D.mount(API); return; }
     const box = el('div'); box.id = 'pnt'; box.style.cssText = 'position:fixed;inset:0;z-index:31;overflow:hidden;background:#1b2330;color:#fff;display:flex;flex-direction:column;font-size:15px';
     const hd = el('div'); hd.style.cssText = 'display:flex;align-items:center;gap:8px;padding:8px 10px;background:#111826';
     const ttl = el('b', '', '🎨 نقاشی با ' + titleOf(P.peer)); ttl.style.cssText = 'flex:1;font-size:16px';
@@ -305,7 +308,7 @@ const XT12 = (() => {
   function bind(cv) {
     let cur = null, ghost = null, lastSend = 0, sent = 0, sid = 0, drag = null, pinch = null, lastMv = 0;
     const ptrs = new Map();
-    const pt = (e) => { const r = cv.getBoundingClientRect(); return [Math.round(((e.clientX - r.left) / r.width) * W), Math.round(((e.clientY - r.top) / r.height) * H)]; };
+    const pt = (e, down) => { if (cv._pt) return cv._pt(e, down); const r = cv.getBoundingClientRect(); return [Math.round(((e.clientX - r.left) / r.width) * W), Math.round(((e.clientY - r.top) / r.height) * H)]; };
     const flush = (done) => { if (!cur) return; const pts = cur.p.slice(sent); if (pts.length || done) { send('st', { id: sid, c: cur.c, w: cur.w, br: cur.k, p: pts.slice(0, 200), d: done ? 1 : 0 }); sent = cur.p.length; } lastSend = Date.now(); };
     const mv = (o, force) => { if (!force && Date.now() - lastMv < 80) return; lastMv = Date.now(); send('mv', { i: o.i, x: o.x, y: o.y, z: o.z }); };
     const hit = (q) => { for (let n = P.mine.ops.length - 1; n >= 0; n--) { const o = P.mine.ops[n]; if (o.t !== 'm') continue; const [hw, hh] = bb(o); if (Math.abs(q[0] - o.x) <= hw && Math.abs(q[1] - o.y) <= hh) return o; } return null; };
@@ -318,7 +321,7 @@ const XT12 = (() => {
         const [a, b] = [...ptrs.values()]; pinch = { d0: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, z0: s0.z }; render(P.mine); return;
       }
       if (ptrs.size > 1 || pinch) return;
-      const q = pt(e);
+      const q = pt(e, true); if (!q) return;
       if (P.tool === 'sel') { const h = hit(q); P.mine.sel = h; drag = h ? { dx: h.x - q[0], dy: h.y - q[1] } : null; render(P.mine); P.refresh(); return; }
       if (P.tool === 'stamp') { ghost = { t: 'm', id: P.stamp, i: rid(), x: q[0], y: q[1], z: P.z }; render(P.mine, ghost); return; }
       if (P.tool === 'fill') { addOp(P.mine, { t: 'f', x: q[0], y: q[1], c: P.col }, true); return; }
@@ -328,7 +331,7 @@ const XT12 = (() => {
       if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, [e.clientX, e.clientY]);
       if (pinch) { const s = P.mine.sel; if (ptrs.size >= 2 && s) { const [a, b] = [...ptrs.values()]; s.z = clamp(Math.round(pinch.z0 * Math.hypot(a[0] - b[0], a[1] - b[1]) / pinch.d0), 30, 400); render(P.mine); mv(s, false); if (P.sl) P.sl.value = s.z; } return; }
       if (ptrs.size > 1) return;
-      const q = pt(e);
+      const q = pt(e, false); if (!q) return;
       if (drag && P.mine.sel) { const s = P.mine.sel; s.x = clamp(q[0] + drag.dx, 0, W); s.y = clamp(q[1] + drag.dy, 0, H); render(P.mine); mv(s, false); return; }
       if (ghost) { ghost.x = q[0]; ghost.y = q[1]; render(P.mine, ghost); return; }
       if (!cur) return; const l = cur.p[cur.p.length - 1]; if (Math.abs(q[0] - l[0]) + Math.abs(q[1] - l[1]) < 4) return; if (cur.p.length < 600) cur.p.push(q); render(P.mine); if (Date.now() - lastSend > 120) flush(false);
@@ -344,7 +347,7 @@ const XT12 = (() => {
   }
   function undo() { if (!P || !P.mine.ops.length) return; const o = P.mine.ops.pop(); if (o === P.mine.sel) P.mine.sel = null; render(P.mine); send('und'); P.refresh(); }
   function clear() { if (!P || !window.confirm('تختهٔ تو پاک شود؟')) return; P.mine.ops = []; P.mine.sel = null; render(P.mine); send('clr'); P.refresh(); }
-  async function shareImg() { try { const sv = P.mine.sel; P.mine.sel = null; render(P.mine); const out = el('canvas'); out.width = W; out.height = H * 2; const x = out.getContext('2d'); x.drawImage(P.mine.cv, 0, 0); x.drawImage(P.theirs.cv, 0, H); const b = await new Promise((r) => out.toBlob(r, 'image/png')); P.mine.sel = sv; render(P.mine); await sendFile(new File([b], 'painting-' + Date.now() + '.png', { type: 'image/png' }), { key: P.peer }); toast('📤 تصویر در چت فرستاده شد'); } catch (e) { toast('ارسال تصویر ناموفق بود'); } }
+  async function shareImg() { try { const sv = P.mine.sel; P.mine.sel = null; render(P.mine); const out = el('canvas'); const sb = P.d3; out.width = sb ? W * 2 : W; out.height = sb ? H : H * 2; const x = out.getContext('2d'); x.drawImage(P.mine.cv, 0, 0); x.drawImage(P.theirs.cv, sb ? W : 0, sb ? 0 : H); const b = await new Promise((r) => out.toBlob(r, 'image/png')); P.mine.sel = sv; render(P.mine); await sendFile(new File([b], 'painting-' + Date.now() + '.png', { type: 'image/png' }), { key: P.peer }); toast('📤 تصویر در چت فرستاده شد'); } catch (e) { toast('ارسال تصویر ناموفق بود'); } }
 
   /* ---------- گفتگوی صوتی ---------- */
   async function icecfg() { let ice = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] }; try { ice = await api('/api/ice'); } catch (e) { /* ignore */ } return ice; }
@@ -386,7 +389,7 @@ const XT12 = (() => {
     if (!mt) return toast('ضبط ویدیو در این دستگاه پشتیبانی نمی‌شود');
     const Ac = window.AudioContext || window.webkitAudioContext, ac = new Ac(), dest = ac.createMediaStreamDestination();
     const comp = el('canvas'); comp.width = 500; comp.height = 600; const cc = comp.getContext('2d');
-    const draw = () => { cc.fillStyle = '#111826'; cc.fillRect(0, 0, 500, 600); cc.drawImage(P.mine.cv, 0, 0, 500, 300); cc.drawImage(P.theirs.cv, 0, 300, 500, 300); if (Math.floor(Date.now() / 600) % 2) { cc.fillStyle = '#e53935'; cc.beginPath(); cc.arc(18, 18, 7, 0, 7); cc.fill(); } };
+    const fit = (cv, x, y, w, h) => { const k = Math.min(w / cv.width, h / cv.height), dw = cv.width * k, dh = cv.height * k; cc.drawImage(cv, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh); }; const draw = () => { cc.fillStyle = '#111826'; cc.fillRect(0, 0, 500, 600); if (P.d3) { fit(P.mine.cv, 0, 0, 250, 600); fit(P.theirs.cv, 250, 0, 250, 600); } else { cc.drawImage(P.mine.cv, 0, 0, 500, 300); cc.drawImage(P.theirs.cv, 0, 300, 500, 300); } if (Math.floor(Date.now() / 600) % 2) { cc.fillStyle = '#e53935'; cc.beginPath(); cc.arc(18, 18, 7, 0, 7); cc.fill(); } };
     const r = { ac, dest, srcs: [], chunks: [], t0: Date.now() }; P.rec = r; draw(); r.timer = setInterval(() => { if (P) draw(); }, 83);
     recAdd(P.stream); if (P.au && P.au.srcObject) recAdd(P.au.srcObject);
     if (!P.stream) navigator.mediaDevices.getUserMedia({ audio: true }).then((st) => { if (P && P.rec === r) { r.own = st; recAdd(st); } else st.getTracks().forEach((t) => t.stop()); }).catch(() => toast('میکروفن در دسترس نبود؛ فقط تصویر ضبط می‌شود'));
@@ -410,12 +413,14 @@ const XT12 = (() => {
   function recKill(p) { const r = p.rec; if (!r) return; p.rec = null; clearInterval(r.timer); clearTimeout(r.cap); try { r.mr.onstop = null; if (r.mr.state !== 'inactive') r.mr.stop(); } catch (e) { /* ignore */ } if (r.own) r.own.getTracks().forEach((t) => t.stop()); try { r.ac.close(); } catch (e) { /* ignore */ } }
 
   /* ---------- جلسه ---------- */
-  function end(notify) { const p = P; if (!p) return; if (notify) send('end'); recKill(p); vStop(false); P = null; if (p.box) p.box.remove(); toast('نقاشی بسته شد'); }
+  function end(notify) { const p = P; if (!p) return; if (notify) send('end'); recKill(p); vStop(false); P = null; if (p.stop3) p.stop3(); if (p.box) p.box.remove(); setDims(false); toast('نقاشی بسته شد'); }
+  const setDims = (d3) => { W = d3 ? 800 : 1000; H = d3 ? 1000 : 600; };
+  const can3 = () => !!(window.THREE && window.XT12_3D && window.XT12_3D.ok());
   const fresh = (peer, host, joined) => ({ peer, host, joined, tool: 'pen', col: COLORS[0], wd: 9, stamp: 'hse', z: 150, tab: '🏠 خانه‌ها', pend: [] });
   function invite(key) {
     if (isGroup(key) || isBot(key)) return toast('نقاشی دو نفره فقط در گفتگوی دو نفره است');
     if (P) return toast('نقاشی باز است');
-    P = fresh(key, true, false); send('inv'); toast('دعوت فرستاده شد؛ منتظر پیوستن ' + titleOf(key)); mount();
+    P = fresh(key, true, false); P.d3 = can3(); setDims(P.d3); send('inv', { d3: P.d3 ? 1 : 0 }); toast('دعوت فرستاده شد؛ منتظر پیوستن ' + titleOf(key)); mount();
   }
   async function sendAll() {
     if (!P) return; send('bg', { b: P.mine.bg });
@@ -429,7 +434,7 @@ const XT12 = (() => {
       pushMsg(from, { id: uid(), me: false, sys: true, t: '🎨 ' + titleOf(from) + ' تو را به نقاشی دو نفره دعوت کرد', ts: Date.now() });
       if (document.visibilityState !== 'visible') notify(titleOf(from), { body: '🎨 دعوت به نقاشی', tag: 'pt' });
       openSheet('🎨 ' + titleOf(from) + ' تو را به نقاشی دعوت کرد', [
-        { label: '✅ بپیوند', fn: () => { if (P) return; P = fresh(from, false, true); sendCtl(from, { k: 'pt', a: 'acc' }); mount(); sendAll(); } },
+        { label: '✅ بپیوند', fn: () => { if (P) return; const w3 = !!b.d3; if (w3 && !can3()) { sendCtl(from, { k: 'pt', a: 'rej' }); return toast('این گوشی نقاشی سه‌بعدی (WebGL) ندارد'); } P = fresh(from, false, true); P.d3 = w3; setDims(w3); sendCtl(from, { k: 'pt', a: 'acc' }); mount(); sendAll(); } },
         { label: '❌ رد', fn: () => sendCtl(from, { k: 'pt', a: 'rej' }) },
       ]);
       return;
@@ -454,6 +459,7 @@ const XT12 = (() => {
     else if (a === 'ic') { const c = b.c; if (c && typeof c === 'object') { if (P.pc && P.pc.remoteDescription) P.pc.addIceCandidate(c).catch(() => {}); else P.pend.push(c); } }
     else if (a === 've') { vStop(false); toast('صدا قطع شد'); }
   }
+  const API = { P: () => P, el, COLORS, BGS, G, EMO, C, render, bind, send, addOp, undo, clear, shareImg, voiceToggle, recStart, recStop, end, clamp, rid, dims: () => [W, H] };
   return { invite, onCtl, end, isOpen: () => !!P, close: () => end(true), lib: { C, G, EMO, BGS, bgDraw, opDraw }, _t: { P: () => P, CUSTOM, EMO, G } };
 })();
 window.XT12 = XT12;
