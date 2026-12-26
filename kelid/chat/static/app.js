@@ -323,7 +323,11 @@ async function pushMsg(name, m) {
   const seen = S.cur === name && document.visibilityState === 'visible';
   if (!m.me && !m.sys && !seen) c.unread++;
   await saveContacts();
-  if (S.cur === name) { const box = $('#msgs'); appendMsg(box, m, prevM, true); box.scrollTop = box.scrollHeight; }
+  if (S.cur === name) {
+    const box = $('#msgs'), stick = m.me || nearBottom(box, 140); appendMsg(box, m, prevM, true);
+    if (stick) { stickUntil = Date.now() + 2500; pendNew = 0; box.style.scrollBehavior = 'auto'; box.scrollTop = box.scrollHeight; } else if (!m.sys) pendNew++;
+    updDn();
+  }
   return true;
 }
 async function setStatus(id, st) {
@@ -338,13 +342,27 @@ function appendMsg(box, m, prev, isNew) {
   const el = msgEl(m, prev); if (isNew) el.classList.add('new'); box.append(el);
 }
 const MLIM = {};
+/* دکمهٔ «پایین» و حباب پیام‌های جدید (مثل واتساپ) */
+let pendNew = 0, stickUntil = 0, dnBound = false;
+const nearBottom = (box, t) => box.scrollHeight - box.scrollTop - box.clientHeight < (t || 120);
+function updDn() {
+  const box = $('#msgs'); if (!box) return;
+  let b = document.getElementById('dnBtn');
+  if (!b) { b = document.createElement('button'); b.id = 'dnBtn'; b.type = 'button'; b.hidden = true; b.onclick = () => { pendNew = 0; stickUntil = Date.now() + 1500; box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' }); updDn(); }; }
+  if (b.parentElement !== box) box.append(b);
+  if (!dnBound) { dnBound = true; box.addEventListener('scroll', () => { if (nearBottom(box, 60)) pendNew = 0; updDn(); }, { passive: true }); box.addEventListener('load', () => { if (stickUntil > Date.now()) box.scrollTop = box.scrollHeight; }, true); }
+  const far = !nearBottom(box, 260);
+  b.hidden = !(far || pendNew);
+  b.textContent = pendNew ? '⬇ ' + Number(pendNew).toLocaleString('fa-IR') + ' پیام جدید' : '⬇';
+  b.classList.toggle('has', !!pendNew);
+}
 function renderMsgs(keepScroll) {
   const box = $('#msgs'), list = S.chats.get(S.cur) || [], lim = MLIM[S.cur] || 60, start = Math.max(0, list.length - lim);
   const h0 = box.scrollHeight; box.style.scrollBehavior = 'auto'; box.textContent = '';
   if (start > 0) { const b = document.createElement('button'); b.className = 'older'; b.textContent = `نمایش پیام‌های قدیمی‌تر (${start})`; b.onclick = () => { MLIM[S.cur] = lim + 60; renderMsgs(true); }; box.appendChild(b); }
   let prev = start > 0 ? list[start - 1] : null;
   for (let i = start; i < list.length; i++) { appendMsg(box, list[i], prev, false); prev = list[i]; }
-  box.scrollTop = keepScroll ? box.scrollHeight - h0 : box.scrollHeight; box.style.scrollBehavior = '';
+  box.scrollTop = keepScroll ? box.scrollHeight - h0 : box.scrollHeight; box.style.scrollBehavior = ''; if (!keepScroll) { pendNew = 0; stickUntil = Date.now() + 2000; } updDn();
 }
 async function removeMsgs(key, ids) {
   const arr = await loadChat(key), set = new Set(ids);

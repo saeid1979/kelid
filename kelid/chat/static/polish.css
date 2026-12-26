@@ -141,3 +141,9 @@ html.lowfx #auth,html.lowfx #auth::before,html.lowfx #auth::after,html.lowfx .lo
 html.lowfx #auth::before,html.lowfx #auth::after{display:none}
 html.lowfx .box,html.lowfx .nfIn,html.lowfx .nfCard,html.lowfx .nfChips button{box-shadow:none!important}
 html.midfx #msgs ~ *,html.midfx header{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+
+/* دکمهٔ پایین و حباب پیام جدید */
+#dnBtn{position:sticky;bottom:8px;align-self:center;flex:none;z-index:4;margin-top:-34px;min-width:38px;height:38px;padding:0 14px;border-radius:19px;border:0;color:#fff;font:600 14px system-ui;background:linear-gradient(180deg,#3ad8c4,#12958a);box-shadow:0 4px 0 #0a5a52,0 8px 16px #0006,inset 0 1px 0 #ffffff80;animation:dnIn .22s ease-out}
+#dnBtn[hidden]{display:none}#dnBtn.has{animation:dnIn .22s ease-out,dnPulse 1.6s ease-in-out infinite}
+@keyframes dnIn{from{transform:translateY(14px) scale(.8);opacity:0}to{transform:none;opacity:1}}
+@keyframes dnPulse{50%{box-shadow:0 4px 0 #0a5a52,0 8px 16px #0006,0 0 0 6px #3ad8c455,inset 0 1px 0 #ffffff80}}
