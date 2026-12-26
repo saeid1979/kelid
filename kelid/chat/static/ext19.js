@@ -34,11 +34,11 @@
     P.mine.cx = P.mine.cv.getContext('2d'); P.theirs.cx = P.theirs.cv.getContext('2d');
 
     /* ---------- صحنهٔ سه‌بعدی ---------- */
-    const R = new T.WebGLRenderer({ canvas: cv, antialias: true }); R.setPixelRatio(Math.min(2, window.devicePixelRatio || 1)); R.shadowMap.enabled = true; R.shadowMap.type = T.PCFSoftShadowMap; R.outputColorSpace = T.SRGBColorSpace; R.toneMapping = T.ACESFilmicToneMapping; R.toneMappingExposure = 1.05;
-    const scene = new T.Scene(); scene.background = new T.Color(0xd9cdbd); scene.fog = new T.Fog(0xd9cdbd, 60, 140);
+    const R = new T.WebGLRenderer({ canvas: cv, antialias: XTQ.aa() }); R.setPixelRatio(XTQ.dpr(2)); R.shadowMap.enabled = XTQ.shadows(); R.shadowMap.type = T.PCFSoftShadowMap; R.outputColorSpace = T.SRGBColorSpace; R.toneMapping = T.ACESFilmicToneMapping; R.toneMappingExposure = 1.05;
+    const scene = new T.Scene(); scene.background = new T.Color(0xd9cdbd); scene.fog = new T.Fog(0xd9cdbd, 60, 140); XTQ.reg(R, scene, null, { max: 2 });
     const cam = new T.PerspectiveCamera(38, 1, 0.5, 400), BH = 10, BWd = (BH * W) / H, GAP = 3.2, X1 = BWd + GAP;
     scene.add(new T.HemisphereLight(0xfff3e0, 0x6b5848, 1.15));
-    const sun = new T.DirectionalLight(0xfff0d8, 2.4); sun.position.set(-14, 22, 26); sun.target.position.set(X1 / 2, 0, 0); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); const sc = sun.shadow.camera; sc.left = -28; sc.right = 28; sc.top = 20; sc.bottom = -20; sc.near = 5; sc.far = 80; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03; scene.add(sun, sun.target);
+    const sun = new T.DirectionalLight(0xfff0d8, 2.4); sun.position.set(-14, 22, 26); sun.target.position.set(X1 / 2, 0, 0); sun.castShadow = XTQ.shadows(); sun.shadow.mapSize.set(XTQ.sm(2048), XTQ.sm(2048)); const sc = sun.shadow.camera; sc.left = -28; sc.right = 28; sc.top = 20; sc.bottom = -20; sc.near = 5; sc.far = 80; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03; scene.add(sun, sun.target);
     const lamp = new T.PointLight(0xffc27a, 380, 60); lamp.position.set(X1 / 2, 9, 9); scene.add(lamp);
     const floorY = -BH / 2 - 1.3;
     const ft = woodTex('#a9794a', '#5a3a1f'); ft.wrapS = ft.wrapT = T.RepeatWrapping; ft.repeat.set(10, 5);
@@ -166,7 +166,7 @@
       cam.position.set(cur.x, cur.y + cur.z * 0.075, cur.z + 0.5); cam.lookAt(cur.x, cur.y, 0);
       for (let i = 0; i < N; i++) { if (life[i] <= 0) { pos[i * 3 + 1] = -999; continue; } life[i] -= dt; pos[i * 3] += vel[i * 3] * dt; pos[i * 3 + 1] += vel[i * 3 + 1] * dt; pos[i * 3 + 2] += vel[i * 3 + 2] * dt; vel[i * 3 + 1] -= 9 * dt; const a = Math.min(1, life[i] * 2); col[i * 3] = cb[i * 3] * a; col[i * 3 + 1] = cb[i * 3 + 1] * a; col[i * 3 + 2] = cb[i * 3 + 2] * a; }
       geo.attributes.position.needsUpdate = true; geo.attributes.color.needsUpdate = true; dust.rotation.y += dt * 0.01; dust.position.y = Math.sin(n / 3000) * 0.4;
-      R.render(scene, cam);
+      XTQ.frame(performance.now()); R.render(scene, cam);
     };
     P.stop3 = () => { alive = false; cancelAnimationFrame(raf); try { ro.disconnect(); } catch (e) { /* ignore */ } try { scene.traverse((m) => { if (m.geometry) m.geometry.dispose(); }); R.dispose(); if (R.forceContextLoss) R.forceContextLoss(); } catch (e) { /* ignore */ } };
     api.render(P.mine); api.render(P.theirs); api.bind(cv); resize(); cur.x = goal.x; cur.z = goal.z + 12; loop();

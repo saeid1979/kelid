@@ -8,7 +8,7 @@
   function start() {
     if (st || auth.hidden || !glOK()) return;
     const cv = document.createElement('canvas'); cv.id = 'authHero'; form.insertBefore(cv, form.firstChild);
-    const R = new T.WebGLRenderer({ canvas: cv, alpha: true, antialias: true }); R.setPixelRatio(Math.min(2, window.devicePixelRatio || 1)); R.outputColorSpace = T.SRGBColorSpace; R.toneMapping = T.ACESFilmicToneMapping; R.setClearColor(0, 0);
+    const R = new T.WebGLRenderer({ canvas: cv, alpha: true, antialias: XTQ.aa() }); R.setPixelRatio(XTQ.dpr(2)); R.outputColorSpace = T.SRGBColorSpace; R.toneMapping = T.ACESFilmicToneMapping; R.setClearColor(0, 0);
     const sc = new T.Scene(); sc.add(new T.HemisphereLight(0xffffff, 0x8892a6, 1.3)); const d = new T.DirectionalLight(0xfff2de, 2.6); d.position.set(3, 6, 6); sc.add(d); const r = new T.DirectionalLight(0x9fc4ff, 1.5); r.position.set(-5, 3, -3); sc.add(r);
     const cam = new T.PerspectiveCamera(30, 2, 0.1, 100); const cast = [['bear', -2.7, 0.8], ['santa', 0, 1.15], ['cat', 2.7, 0.85]].map(([id, x, s], i) => { const ch = XT20._t.make(id); ch.root.position.set(x, 0, i === 1 ? 0.4 : 0); ch.root.scale.setScalar(s); sc.add(ch.root); ch.phase = i * 1.3; return ch; });
     const modes = ['wave', 'dance', 'love']; st = { R, cv, raf: 0 };

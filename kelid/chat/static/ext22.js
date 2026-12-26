@@ -19,7 +19,7 @@ const XT22 = (() => {
   function boot() {
     if (R) return true; if (gc() && gc().video) return false; if (!glOK() || !X() || !X()._t.lights) return false;
     try {
-      R = new T.WebGLRenderer({ alpha: true, antialias: true }); R.setSize(240, 240, false); R.setPixelRatio(1); R.shadowMap.enabled = true; R.shadowMap.type = T.PCFSoftShadowMap;
+      R = new T.WebGLRenderer({ alpha: true, antialias: XTQ.aa() }); R.setSize(240, 240, false); R.setPixelRatio(1); R.shadowMap.enabled = true; R.shadowMap.type = T.PCFSoftShadowMap;
       R.outputColorSpace = T.SRGBColorSpace; R.toneMapping = T.ACESFilmicToneMapping; R.setClearColor(0x000000, 0);
       sc = new T.Scene(); X()._t.lights(sc); cam = new T.PerspectiveCamera(28, 1, 0.1, 100);
       const gr = new T.Mesh(new T.CircleGeometry(2.2, 40), new T.ShadowMaterial({ opacity: 0.28 })); gr.rotation.x = -Math.PI / 2; gr.receiveShadow = true; sc.add(gr);
@@ -122,8 +122,8 @@ const XT22 = (() => {
     if (av.on || !glOK() || !X() || !X()._t.lights) return; const host = document.getElementById('call'); if (!host) return;
     try {
       const cv = document.createElement('canvas'); cv.id = 'avCv'; host.insertBefore(cv, host.children[2] || null);
-      const R2 = new T.WebGLRenderer({ canvas: cv, alpha: true, antialias: true }); R2.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1)); R2.shadowMap.enabled = true; R2.shadowMap.type = T.PCFSoftShadowMap; R2.outputColorSpace = T.SRGBColorSpace; R2.toneMapping = T.ACESFilmicToneMapping; R2.setClearColor(0x000000, 0);
-      const sc2 = new T.Scene(); X()._t.lights(sc2); const cam2 = new T.PerspectiveCamera(30, 1, 0.1, 100); cam2.position.set(0, 3.6, 14.5); cam2.lookAt(0, 3.4, 0);
+      const R2 = new T.WebGLRenderer({ canvas: cv, alpha: true, antialias: XTQ.aa() }); R2.setPixelRatio(XTQ.dpr(1.5)); R2.shadowMap.enabled = XTQ.shadows(); R2.shadowMap.type = T.PCFSoftShadowMap; R2.outputColorSpace = T.SRGBColorSpace; R2.toneMapping = T.ACESFilmicToneMapping; R2.setClearColor(0x000000, 0);
+      const sc2 = new T.Scene(); XTQ.reg(R2, sc2, null, { max: 1.5 }); X()._t.lights(sc2); const cam2 = new T.PerspectiveCamera(30, 1, 0.1, 100); cam2.position.set(0, 3.6, 14.5); cam2.lookAt(0, 3.4, 0);
       const gr = new T.Mesh(new T.PlaneGeometry(60, 60), new T.ShadowMaterial({ opacity: 0.3 })); gr.rotation.x = -Math.PI / 2; gr.receiveShadow = true; sc2.add(gr);
       Object.assign(av, { on: true, cv, R: R2, sc: sc2, cam: cam2, peerId: peerAv(c), meId: myAv(), t0: performance.now(), lvP: 0, lvM: 0 });
       av.peer = X()._t.make(av.peerId); av.me = X()._t.make(av.meId); sc2.add(av.peer.root, av.me.root); addMouth(av.peer); addMouth(av.me);
@@ -141,13 +141,13 @@ const XT22 = (() => {
     } catch (e) { /* ignore */ }
   }
   function avLoop() {
-    if (!av.on) return; av.raf = requestAnimationFrame(avLoop); if (document.hidden) return; const c = gc(); if (!c) return; const t = (performance.now() - av.t0) / 1000;
+    if (!av.on) return; av.raf = requestAnimationFrame(avLoop); if (document.hidden) return; if (XTQ.tier() === 0 && (av.sk = !av.sk)) return; const c = gc(); if (!c) return; const t = (performance.now() - av.t0) / 1000;
     avAudio(c); av.lvP = av.lvP * 0.55 + level(av.anP, av.bufP) * 0.45; av.lvM = av.lvM * 0.55 + level(av.anM, av.bufM) * 0.45;
     const pv = Math.min(1, av.lvP * 1.4), mv = c.stream && c.stream.getAudioTracks()[0] && c.stream.getAudioTracks()[0].enabled ? Math.min(1, av.lvM * 1.4) : 0;
     const A = X()._t.animate;
     rst(av.peer); rst(av.me); A(av.peer, t, 'idle'); lipSync(av.peer, pv, t); av.peer.root.position.x = av.peer.px; av.peer.root.position.z = 0;
     A(av.me, t + 1.3, 'idle'); lipSync(av.me, mv, t); av.me.root.position.x = av.me.px; av.me.root.position.z = 2;
-    av.R.render(av.sc, av.cam);
+    XTQ.frame(performance.now()); av.R.render(av.sc, av.cam);
   }
   function avStop() {
     if (av.raf) cancelAnimationFrame(av.raf); av.raf = 0; window.removeEventListener('resize', av.rz || (() => {}));

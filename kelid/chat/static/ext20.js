@@ -159,7 +159,7 @@ const XT20 = (() => {
   }
 
   /* ---------- صحنه‌سازی مشترک ---------- */
-  function lights(sc) { sc.add(new T.HemisphereLight(0xffffff, 0x8892a6, 1.25)); const d = new T.DirectionalLight(0xfff2de, 2.8); d.position.set(3, 6, 5); d.castShadow = true; d.shadow.mapSize.set(1024, 1024); d.shadow.camera.left = -4; d.shadow.camera.right = 4; d.shadow.camera.top = 5; d.shadow.camera.bottom = -2; d.shadow.bias = -0.0005; sc.add(d); const r = new T.DirectionalLight(0x9fc4ff, 1.4); r.position.set(-4, 3, -4); sc.add(r); }
+  function lights(sc) { sc.add(new T.HemisphereLight(0xffffff, 0x8892a6, 1.25)); const d = new T.DirectionalLight(0xfff2de, 2.8); d.position.set(3, 6, 5); d.castShadow = XTQ.shadows(); d.shadow.mapSize.set(XTQ.sm(1024), XTQ.sm(1024)); d.shadow.camera.left = -4; d.shadow.camera.right = 4; d.shadow.camera.top = 5; d.shadow.camera.bottom = -2; d.shadow.bias = -0.0005; sc.add(d); const r = new T.DirectionalLight(0x9fc4ff, 1.4); r.position.set(-4, 3, -4); sc.add(r); }
   const make = (id) => { const ch = BUILD[id](); ch.id = id; ch.base = ch.obj ? 0 : -0.35; const bx = new T.Box3().setFromObject(ch.root), sz = bx.getSize(new T.Vector3()); ch.size = sz; return ch; };
 
   /* ---------- عکس سه‌بعدی برای برچسب‌های نقاشی ---------- */
@@ -192,7 +192,7 @@ const XT20 = (() => {
   function overlay() {
     if (ov) return ov;
     const cv = document.createElement('canvas'); cv.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:65'; document.body.append(cv);
-    const R = new T.WebGLRenderer({ canvas: cv, alpha: true, antialias: true }); R.setPixelRatio(Math.min(2, window.devicePixelRatio || 1)); R.shadowMap.enabled = true; R.shadowMap.type = T.PCFSoftShadowMap; R.outputColorSpace = T.SRGBColorSpace; R.toneMapping = T.ACESFilmicToneMapping; R.setClearColor(0x000000, 0);
+    const R = new T.WebGLRenderer({ canvas: cv, alpha: true, antialias: XTQ.aa() }); R.setPixelRatio(XTQ.dpr(2)); R.shadowMap.enabled = XTQ.shadows(); R.shadowMap.type = T.PCFSoftShadowMap; R.outputColorSpace = T.SRGBColorSpace; R.toneMapping = T.ACESFilmicToneMapping; R.setClearColor(0x000000, 0);
     const sc = new T.Scene(); lights(sc); const cam = new T.PerspectiveCamera(30, 1, 0.1, 100); const gr = new T.Mesh(new T.PlaneGeometry(40, 40), new T.ShadowMaterial({ opacity: 0.25 })); gr.rotation.x = -Math.PI / 2; gr.receiveShadow = true; sc.add(gr);
     ov = { cv, R, sc, cam, raf: 0, last: performance.now() }; resize(); window.addEventListener('resize', resize); return ov;
   }
@@ -222,7 +222,7 @@ const XT20 = (() => {
       if (a.act === 'laugh' && Math.random() < dt * 2) spawnPart('heart', a.x + (Math.random() - 0.5) * 1.6, a.h * a.sc * 0.9, 0.6);
     }
     for (let i = parts.length - 1; i >= 0; i--) { const p = parts[i]; p.life -= dt; if (p.life <= 0) { ov.sc.remove(p.m); parts.splice(i, 1); continue; } p.m.position.x += p.vx * dt; p.m.position.y += p.vy * dt; p.m.position.z += p.vz * dt; if (p.kind === 'conf') { p.vy -= 6 * dt; p.m.rotation.x += dt * 6; p.m.rotation.y += dt * 5; } else { p.m.rotation.y += dt * 2; p.m.scale.setScalar(Math.min(0.22, 0.22 * p.life)); } }
-    ov.R.render(ov.sc, ov.cam);
+    XTQ.frame(performance.now()); ov.R.render(ov.sc, ov.cam);
     if (!actors.length && !parts.length) killOverlay();
   }
 

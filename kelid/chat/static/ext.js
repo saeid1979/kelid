@@ -502,6 +502,7 @@ const XT = (() => {
       { label: '🏠 املاک (کلید)', fn: openKelid },
       { label: '🏷️ استیکرهای من', fn: openStk },
       { label: '🎅 استیکر سه‌بعدی زنده', fn: () => XT22.openChat() },
+      { label: '🎚️ کیفیت سه‌بعدی: ' + ['کم (روان‌تر)', 'متوسط', 'بالا (زیباتر)'][XTQ.tier()] + ' — برای تغییر بزن', fn: () => { XTQ.set((XTQ.tier() + 1) % 3); toast('کیفیت عوض شد؛ اپ دوباره باز می‌شود'); setTimeout(() => location.reload(), 700); } },
       { label: (()=>{try{return localStorage.getItem('no3d')==='1'}catch(e){return false}})() ? '🧊 حالت سبک: روشن (سه‌بعدی خاموش) — برای روشن‌کردن سه‌بعدی بزن' : '🧊 حالت سبک: خاموش‌کردن همهٔ سه‌بعدی‌ها (برای عیب‌یابی دوربین)', fn: () => { try { localStorage.setItem('no3d', localStorage.getItem('no3d') === '1' ? '0' : '1'); } catch (e) {} location.reload(); } },
       
       { label: '📝 یادداشت‌های من', fn: () => XT2.openNotes() },

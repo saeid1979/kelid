@@ -130,3 +130,14 @@ input:focus,textarea:focus{box-shadow:inset 0 2px 6px #0000002e,0 0 0 4px color-
 .nfConf i{position:absolute;top:-14px;left:var(--x);width:9px;height:14px;background:var(--c);border-radius:2px;animation:nfCf 3.2s var(--d) ease-in 1 both}
 @keyframes nfCf{to{transform:translateY(105vh) rotate(var(--r)) rotateY(540deg);opacity:.9}}
 @media (prefers-reduced-motion:reduce){#nfv::before,#nfv::after,.nfTrophy,.nfConf i{animation:none}}
+
+/* ===== روانی و عملکرد ===== */
+html{-webkit-tap-highlight-color:transparent}
+button,.msg,li{touch-action:manipulation}
+#msgs{overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.msg{contain:layout style}
+html.lowfx *,html.lowfx *::before,html.lowfx *::after{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+html.lowfx #auth,html.lowfx #auth::before,html.lowfx #auth::after,html.lowfx .logo,html.lowfx #nfv::before,html.lowfx #nfv::after,html.lowfx .nfTrophy,html.lowfx #splash .sh{animation:none!important}
+html.lowfx #auth::before,html.lowfx #auth::after{display:none}
+html.lowfx .box,html.lowfx .nfIn,html.lowfx .nfCard,html.lowfx .nfChips button{box-shadow:none!important}
+html.midfx #msgs ~ *,html.midfx header{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}

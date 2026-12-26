@@ -23,12 +23,12 @@
   // ---------- کیت مشترک ----------
   function kit(env, o) {
     const cv = env.cv; let R = cv._r;
-    if (!R) { R = cv._r = new T.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: 'high-performance' }); R.setPixelRatio(1); R.setSize(W * 2, H * 2, false); R.shadowMap.enabled = true; R.shadowMap.type = T.PCFSoftShadowMap; R.toneMapping = T.ACESFilmicToneMapping; R.toneMappingExposure = 1.15; R.outputColorSpace = T.SRGBColorSpace; }
-    const scene = new T.Scene(); scene.background = new T.Color(o.bg || 0x0b1020); if (o.fog) scene.fog = new T.Fog(o.bg || 0x0b1020, o.fog[0], o.fog[1]);
+    if (!R) { R = cv._r = new T.WebGLRenderer({ canvas: cv, antialias: XTQ.aa(), powerPreference: 'high-performance' }); R.setPixelRatio(1); R.setSize(Math.round(W * [1, 1.4, 2][XTQ.tier()]), Math.round(H * [1, 1.4, 2][XTQ.tier()]), false); R.shadowMap.enabled = XTQ.shadows(); R.shadowMap.type = T.PCFSoftShadowMap; R.toneMapping = T.ACESFilmicToneMapping; R.toneMappingExposure = 1.15; R.outputColorSpace = T.SRGBColorSpace; }
+    const scene = new T.Scene(); XTQ.reg(R, scene, (t) => { const f2 = [1, 1.4, 2][t]; R.setSize(Math.round(W * f2), Math.round(H * f2), false); }); scene.background = new T.Color(o.bg || 0x0b1020); if (o.fog) scene.fog = new T.Fog(o.bg || 0x0b1020, o.fog[0], o.fog[1]);
     const cam = new T.PerspectiveCamera(o.fov || 48, W / H, 1, 4000), sgn = env.host ? 1 : -1, base = o.pos ? new T.Vector3(o.pos[0], o.pos[1], o.pos[2]) : new T.Vector3(0, o.h, sgn * o.d), look = o.look ? new T.Vector3(o.look[0], o.look[1], o.look[2]) : new T.Vector3(0, 0, 0);
     cam.position.copy(base); cam.lookAt(look); cam.updateMatrixWorld(true);
     scene.add(new T.HemisphereLight(0xbfd8ff, 0x20242e, 1.1));
-    const sun = new T.DirectionalLight(0xffffff, 2.6); sun.position.set(-160, 520, 220); sun.castShadow = true; sun.shadow.mapSize.set(1536, 1536); const sc = sun.shadow.camera; sc.left = -330; sc.right = 330; sc.top = 420; sc.bottom = -420; sc.near = 50; sc.far = 1400; sun.shadow.bias = -0.0006; scene.add(sun);
+    const sun = new T.DirectionalLight(0xffffff, 2.6); sun.position.set(-160, 520, 220); sun.castShadow = XTQ.shadows(); sun.shadow.mapSize.set(XTQ.sm(1536), XTQ.sm(1536)); const sc = sun.shadow.camera; sc.left = -330; sc.right = 330; sc.top = 420; sc.bottom = -420; sc.near = 50; sc.far = 1400; sun.shadow.bias = -0.0006; scene.add(sun);
     const rc = new T.Raycaster(), pl = new T.Plane(new T.Vector3(0, 1, 0), 0), v = new T.Vector3();
     const toSim = (x, y) => { rc.setFromCamera({ x: (x / W) * 2 - 1, y: -((y / H) * 2 - 1) }, cam); return rc.ray.intersectPlane(pl, v) ? [v.x + W / 2, v.z + H / 2] : null; };
     // ذرات
@@ -42,7 +42,7 @@
       geo.attributes.position.needsUpdate = true; geo.attributes.color.needsUpdate = true;
       shake = Math.max(0, shake - dt * 2.2); cam.position.set(base.x + (Math.random() - 0.5) * shake * 14, base.y + (Math.random() - 0.5) * shake * 9, base.z); cam.lookAt(look);
     };
-    return { R, scene, cam, sun, toSim, burst, update, shake: (a) => { shake = Math.max(shake, a || 1); }, render: () => R.render(scene, cam), dispose: () => { scene.traverse((m) => { if (m.geometry) m.geometry.dispose(); if (m.material) { (Array.isArray(m.material) ? m.material : [m.material]).forEach((x) => { if (x.map) x.map.dispose(); x.dispose(); }); } }); } };
+    return { R, scene, cam, sun, toSim, burst, update, shake: (a) => { shake = Math.max(shake, a || 1); }, render: () => { XTQ.frame(performance.now()); R.render(scene, cam); }, dispose: () => { scene.traverse((m) => { if (m.geometry) m.geometry.dispose(); if (m.material) { (Array.isArray(m.material) ? m.material : [m.material]).forEach((x) => { if (x.map) x.map.dispose(); x.dispose(); }); } }); } };
   }
   const wx = (x) => x - W / 2, wz = (y) => y - H / 2;
   const clock = () => { let t = performance.now(); return () => { const n = performance.now(), d = Math.min(0.05, (n - t) / 1000); t = n; return d; }; };
