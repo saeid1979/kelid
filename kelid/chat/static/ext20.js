@@ -250,6 +250,6 @@ const XT20 = (() => {
   }
   function hook() { const bt = document.getElementById('cLive'); if (bt && !bt._lv) { bt._lv = 1; bt.onclick = openPicker; } }
   if (typeof document !== 'undefined') { const go = () => { hook(); setTimeout(initStamps, 2500); }; if (document.readyState !== 'loading') go(); else document.addEventListener('DOMContentLoaded', go); }
-  return { onCtl, openPicker, show, initStamps, IDS, NAMES, _t: { SNAP, make, animate, BUILD, actors } };
+  return { onCtl, openPicker, show, initStamps, IDS, NAMES, _t: { SNAP, make, animate, BUILD, actors, lights } };
 })();
 window.XT20 = XT20;

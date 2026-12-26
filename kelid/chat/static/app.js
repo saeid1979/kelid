@@ -120,7 +120,7 @@ const dayKey = (ts) => { const d = new Date(ts); return d.getFullYear() + '-' + 
 const dayLabel = (ts) => (dayKey(ts) === dayKey(Date.now()) ? 'امروز' : dayKey(ts) === dayKey(Date.now() - 864e5) ? 'دیروز' : new Date(ts).toLocaleDateString(LOC(), { weekday: 'long', month: 'long', day: 'numeric' }));
 const fmtWhen = (ts) => (dayKey(ts) === dayKey(Date.now()) ? fmtTime(ts) : dayKey(ts) === dayKey(Date.now() - 864e5) ? 'دیروز' : new Date(ts).toLocaleDateString(LOC(), { month: 'short', day: 'numeric' }));
 const sameGroup = (a, b) => !!(a && b && !a.sys && !b.sys && a.me === b.me && (a.from || '') === (b.from || '') && b.ts - a.ts < 300000 && dayKey(a.ts) === dayKey(b.ts));
-const sumOf = (m) => (m.cap && Date.now() < m.cap ? '⏳ کپسول زمان' : m.pl ? '📊 ' + m.pl.q : m.f && m.f.rd ? '🎥 ویدیو پیام' : m.gm ? '🎮 بازی ' + XT.gameName(m.gm.type) : m.loc ? '📍 موقعیت مکانی' : m.f && m.f.kind === 'sticker' ? '🏷️ استیکر' : m.f ? (m.f.kind === 'image' ? '📷 عکس' : m.f.kind === 'voice' ? '🎤 پیام صوتی' : m.f.kind === 'audio' ? '🎵 ' + m.f.name : m.f.kind === 'video' ? '🎬 ' + m.f.name : '📎 ' + m.f.name) : m.t || '');
+const sumOf = (m) => (m.cap && Date.now() < m.cap ? '⏳ کپسول زمان' : m.pl ? '📊 ' + m.pl.q : m.f && m.f.rd ? '🎥 ویدیو پیام' : m.gm ? '🎮 بازی ' + XT.gameName(m.gm.type) : m.loc ? '📍 موقعیت مکانی' : m.f && m.f.kind === 'sticker' ? '🏷️ استیکر' : m.f ? (m.f.kind === 'image' ? '📷 عکس' : m.f.kind === 'voice' ? '🎤 پیام صوتی' : m.f.kind === 'audio' ? '🎵 ' + m.f.name : m.f.kind === 'video' ? '🎬 ' + m.f.name : '📎 ' + m.f.name) : window.XT22 && XT22.isTok(m.t) ? '🎅 استیکر زنده' : m.t || '');
 async function kvDel(k) { const db = await idb; return new Promise((res) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').delete(k); t.oncomplete = res; t.onerror = res; }); }
 async function loadChat(name) { if (!S.chats.has(name)) S.chats.set(name, (await kvGet('chat:' + name)) || []); return S.chats.get(name); }
 async function saveContacts() { await kvSet('contacts', S.contacts); renderContacts(); }
@@ -289,7 +289,7 @@ function msgEl(m, prev) {
   if (m.loc) d.append(XT.locEl(m));
   if (m.f) d.append(mediaEl(m));
   if (m.tr) { const tr = document.createElement('div'); tr.className = 'tr'; tr.dir = 'auto'; tr.textContent = '📝 ' + m.tr; d.append(tr); }
-  if (m.t) d.append(XT2.richText(m.t));
+  if (m.t) { const l3 = window.XT22 && XT22.isTok(m.t) ? XT22.live(m.t) : null; if (l3) { d.append(l3); d.classList.add('stk'); } else d.append(XT2.richText(m.t)); }
   XT2.extras(d, m); { const dl = XT10.btn(m); if (dl) d.append(dl); } { const sb = XTS.btn(m); if (sb) d.append(sb); }
   if (!m.sys) {
     const meta = document.createElement('span'); meta.className = 'meta'; meta.textContent = fmtTime(m.ts); XT2.metaMarks(meta, m);
@@ -433,6 +433,7 @@ async function onControl(d, b) {
   if (b.k === 'sy') { XT15.onCtl(d, b); return; }
   if (b.k === 'g2') { XT17.onCtl(d, b); return; }
   if (b.k === 'lv') { XT20.onCtl(d, b); return; }
+  if (b.k === 'av') { XT22.onCtl(d, b); return; }
   if (b.k === 'read') { for (const id of (b.ids || []).slice(0, 200)) await setStatus(String(id), 3); }
   else if (b.k === 'del') {
     const key = b.g ? 'g:' + b.g : d.from, arr = await loadChat(key), ids = new Set((b.ids || []).map(String));

@@ -23,6 +23,28 @@ setTimeout(function(){var b=document.getElementById('boot');if(b){var t=b.queryS
 
 </head>
 <body>
+<style id="splashCss">
+#splash{position:fixed;inset:0;z-index:99999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:34px;background:radial-gradient(ellipse at 50% 38%,#12303a 0%,#0a141c 55%,#05090d 100%);color:#e8fbff;transition:opacity .55s ease,transform .55s ease;overflow:hidden}
+#splash.out{opacity:0;transform:scale(1.06);pointer-events:none}
+#splash .stage{perspective:700px;width:150px;height:150px}
+#splash .logo{position:relative;width:150px;height:150px;transform-style:preserve-3d;animation:spl 2.6s cubic-bezier(.45,.05,.55,.95) infinite}
+#splash .logo i{position:absolute;inset:0;border-radius:42px 42px 42px 14px;background:linear-gradient(145deg,#2dd4bf,#0e7490);transform:translateZ(var(--z));box-shadow:inset 0 0 0 2px #ffffff22}
+#splash .logo i.f{background:linear-gradient(145deg,#5eead4,#14b8a6 55%,#0e7490);display:flex;align-items:center;justify-content:center;font-size:74px;color:#fff;text-shadow:0 4px 12px #0a4a58aa;box-shadow:inset 0 3px 8px #ffffff55,inset 0 -8px 16px #06404c88}
+#splash .logo i.b{background:linear-gradient(145deg,#0e7490,#164e63)}
+#splash .sh{position:absolute;left:50%;bottom:-34px;width:120px;height:20px;margin-left:-60px;border-radius:50%;background:radial-gradient(#0009,#0000 70%);animation:shd 2.6s ease-in-out infinite}
+#splash h1{font:700 26px/1.3 system-ui,sans-serif;margin:0;letter-spacing:.3px;text-shadow:0 2px 14px #14b8a688}
+#splash p{margin:-24px 0 0;opacity:.7;font:14px system-ui,sans-serif}
+#splash .dots{display:flex;gap:8px}#splash .dots b{width:8px;height:8px;border-radius:50%;background:#5eead4;animation:dt 1s infinite ease-in-out}#splash .dots b:nth-child(2){animation-delay:.15s}#splash .dots b:nth-child(3){animation-delay:.3s}
+@keyframes spl{0%{transform:rotateY(-35deg) rotateX(8deg)}50%{transform:rotateY(325deg) rotateX(-6deg)}100%{transform:rotateY(685deg) rotateX(8deg)}}
+@keyframes shd{0%,100%{transform:scaleX(1);opacity:.8}50%{transform:scaleX(.6);opacity:.5}}
+@keyframes dt{0%,80%,100%{transform:scale(.5);opacity:.4}40%{transform:scale(1);opacity:1}}
+@media (prefers-reduced-motion:reduce){#splash .logo{animation-duration:9s}}
+</style>
+<div id="splash"><div class="stage"><div class="logo" id="splLogo"></div><div class="sh"></div></div><h1>پیام‌رسان خصوصی</h1><p>امن · خصوصی · زنده</p><div class="dots"><b></b><b></b><b></b></div></div>
+<script>(function(){var L=document.getElementById('splLogo');if(!L)return;var h='';for(var k=-5;k<=5;k++){var c=k===5?'f':k===-5?'b':'';h+='<i class="'+c+'" style="--z:'+(k*3.2)+'px">'+(k===5?'💬':'')+'</i>'}L.innerHTML=h;var t0=Date.now(),done=0;
+function hide(){if(done)return;done=1;var s=document.getElementById('splash');if(!s)return;s.classList.add('out');setTimeout(function(){s.remove();var c=document.getElementById('splashCss');if(c)c.remove()},650)}
+window.hideSplash=function(){var w=Math.max(0,1700-(Date.now()-t0));setTimeout(hide,w)};
+window.addEventListener('load',function(){window.hideSplash()});setTimeout(hide,7000)})();</script>
 <div id="boot"><b>در حال بارگذاری…</b><pre></pre></div>
 
 <!-- آیکون‌ها -->
@@ -131,6 +153,8 @@ setTimeout(function(){var b=document.getElementById('boot');if(b){var t=b.queryS
     <button id="cCam" title="دوربین"><svg class="i on-ic"><use href="#i-cam"/></svg><svg class="i off-ic"><use href="#i-camoff"/></svg></button>
     <button id="cFx" title="افکت‌ها"><svg class="i"><use href="#i-fx"/></svg></button>
     <button id="cLive" title="شخصیت‌های زنده (بابا نوئل، حیوانات…)">🎅</button>
+    <button id="cAv" title="شخصیت من در تماس صوتی">🧸</button>
+    <button id="cVox" title="تغییر صدا (کارتونی و سینمایی)">🎭</button>
     <button id="cSwap" title="جابجایی تصویر من و طرف مقابل"><svg class="i"><use href="#i-swap"/></svg></button>
     <button id="cSize" title="اندازهٔ تصویر کوچک"><svg class="i"><use href="#i-size"/></svg></button>
     <button id="cSpk" title="بلندگو / گوشی" hidden>🔊</button>
@@ -189,15 +213,16 @@ setTimeout(function(){var b=document.getElementById('boot');if(b){var t=b.queryS
 <script src="/ext17.js?v=4f43f66f"></script>
 <script src="/ext18.js?v=fc738ead"></script>
 <script src="/ext19.js?v=65e5c4ce"></script>
-<script src="/ext20.js?v=3df94099"></script>
+<script src="/ext20.js?v=74a3f548"></script>
 <script src="/ext21.js?v=2eef776a"></script>
+<script src="/ext22.js?v=8d508b4a"></script>
 <script src="/ext16.js?v=0b01607b"></script>
 <script src="/ext14.js?v=d318b934"></script>
 <script src="/ext13.js?v=bbd91b57"></script>
 <script src="/ext12.js?v=9984d7ab"></script>
 <script src="/stories.js?v=c4bc9ad6"></script>
 <script src="/kidgames.js?v=99eef702"></script>
-<script src="/ext.js?v=0d499499"></script>
+<script src="/ext.js?v=43475623"></script>
 <script src="/ext2.js?v=44c93713"></script>
 <script src="/ext3m.js?v=219a7871"></script>
 <script src="/ext3.js?v=12b88f67"></script>
@@ -211,6 +236,6 @@ setTimeout(function(){var b=document.getElementById('boot');if(b){var t=b.queryS
 
 <script src="/ext10.js?v=85236383"></script>
 <script src="/ext11.js?v=21e66505"></script>
-<script src="/app.js?v=b6bce8e6"></script>
+<script src="/app.js?v=614af3fa"></script>
 </body>
 </html>
