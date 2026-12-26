@@ -427,7 +427,7 @@ const XT17 = (() => {
     ids.sort((a, b) => (D[b].gl ? 1 : 0) - (D[a].gl ? 1 : 0));
     const items = ids.map((id) => ({ label: D[id].ico + ' ' + D[id].name + (D[id].gl ? '  ✨ سه‌بعدی' : ''), fn: () => invite(S.cur, id) }));
     items.push({ label: '📜 بازی‌های کلاسیک در چت (دوز، شطرنج، اتللو…)', fn: () => classic && classic() });
-    openSheet('👫 بازی‌های دو نفره — ' + FA(ids.length) + ' بازی گرافیکی', items);
+    openSheet('👫 بازی‌های دو نفرهٔ سه‌بعدی و گرافیکی (' + FA(ids.length) + ' بازی)', items);
   }
   return { menu, invite, onCtl, end, close: () => end(true), isOpen: () => !!P, _t: { P: () => P, D, begin, glOK, W, H } };
 })();

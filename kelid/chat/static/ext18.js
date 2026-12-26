@@ -323,4 +323,150 @@
       return G;
     },
   };
+
+  // ---------- ابزار مشترک بازی‌های جوی‌استیکی ----------
+  const arena = (k, tex) => { const sc = k.scene; const fl = new T.Mesh(new T.PlaneGeometry(W, H), new T.MeshStandardMaterial({ map: tex, roughness: 0.85 })); fl.rotation.x = -Math.PI / 2; fl.receiveShadow = true; sc.add(fl); const wm = mat(0x37474f, { roughness: 0.6 }); [[0, -H / 2 - 6, W + 24, 12], [0, H / 2 + 6, W + 24, 12], [-W / 2 - 6, 0, 12, H], [W / 2 + 6, 0, 12, H]].forEach(([x, z, w, d]) => { const m = new T.Mesh(new T.BoxGeometry(w, 20, d), wm); m.position.set(x, 10, z); m.castShadow = true; sc.add(m); }); };
+  const checker = (a, b) => ctex(720, 1120, (c, w, h) => { for (let y = 0; y < 14; y++) for (let x = 0; x < 9; x++) { c.fillStyle = (x + y) % 2 ? a : b; c.fillRect((x * w) / 9, (y * h) / 14, w / 9 + 1, h / 14 + 1); } });
+  const ball3 = (sc, col, r) => { const m = new T.Mesh(new T.SphereGeometry(r, 28, 28), new T.MeshStandardMaterial({ color: col, roughness: 0.25, metalness: 0.5, emissive: col, emissiveIntensity: 0.12 })); m.castShadow = true; sc.add(m); const e = new T.Mesh(new T.SphereGeometry(r * 0.28, 12, 12), mat(0xffffff)); e.position.set(r * 0.8, r * 0.35, r * 0.35); const e2 = e.clone(); e2.position.z = -r * 0.35; const p1 = new T.Mesh(new T.SphereGeometry(r * 0.13, 8, 8), mat(0x111111)); p1.position.set(r * 0.98, r * 0.35, r * 0.35); const p2 = p1.clone(); p2.position.z = -r * 0.35; m.add(e, e2, p1, p2); return m; };
+  const inputOf = (m, s) => { s.j[1] = [cl(+m.jx || 0, -1, 1), cl(+m.jy || 0, -1, 1)]; };
+  const mkStick = (env, s, onFire) => stick(env, (jx, jy) => { const w = worldVec(env, jx, jy); onFire.v = w; if (env.host) s.j[0] = w; else env.send('in', { jx: w[0], jy: w[1] }, jx === 0 && jy === 0 ? 0 : 45); });
+  const hudScore = (env, a, b) => env.hud('🔵 ' + a + '  —  ' + b + ' 🔴');
+
+  // ---------- جمع‌آوری سکه ----------
+  D.cl = {
+    name: 'شکار سکه', ico: '🪙', rt: true, gl: true, hint: 'با کشیدن انگشت توپت را حرکت بده و تا ۴۵ ثانیه سکه جمع کن. سکهٔ طلایی ۳ امتیاز دارد. هر که بیشتر جمع کند برنده است.',
+    make(env) {
+      const R = 18, s = { p: [[110, 420], [250, 140]], v: [[0, 0], [0, 0]], j: [[0, 0], [0, 0]], c: [], sc: [0, 0], t: 45, sp: 0, over: -1, pause: 1.2 };
+      const G = {
+        _s: s,
+        step(dt) {
+          if (s.over >= 0) return; if (s.pause > 0) { s.pause -= dt; return; }
+          s.t -= dt; s.sp -= dt;
+          if (s.sp <= 0 && s.c.length < 7) { s.sp = 0.7; s.c.push([rnd(30, W - 30), rnd(30, H - 30), Math.random() < 0.2 ? 3 : 1]); }
+          for (let i = 0; i < 2; i++) { const j = s.j[i], p = s.p[i], v = s.v[i]; v[0] += (j[0] * 190 - v[0]) * Math.min(1, 8 * dt); v[1] += (j[1] * 190 - v[1]) * Math.min(1, 8 * dt); p[0] = cl(p[0] + v[0] * dt, R, W - R); p[1] = cl(p[1] + v[1] * dt, R, H - R); }
+          s.c = s.c.filter((c) => { for (let i = 0; i < 2; i++) if (Math.hypot(c[0] - s.p[i][0], c[1] - s.p[i][1]) < R + 10) { s.sc[i] += c[2]; s.got = (s.got || 0) + 1; s.gi = i; return false; } return true; });
+          if (s.t <= 0) { s.t = 0; s.over = s.sc[0] === s.sc[1] ? 2 : s.sc[0] > s.sc[1] ? 0 : 1; env.over(s.over); }
+        },
+        snap() { return { p: s.p.map((q) => [Math.round(q[0]), Math.round(q[1])]), c: s.c, sc: s.sc, t: Math.ceil(s.t), o: s.over, g: s.got || 0 }; },
+        apply(x) { s.p = x.p; s.c = x.c; s.sc = x.sc; s.t = x.t; s.gg = x.g; if (x.o >= 0 && s.over < 0) { s.over = x.o; env.over(x.o); } },
+        input(m) { inputOf(m, s); }, checkOver() {},
+      };
+      const k = kit(env, { h: 640, d: 470, fov: 46, bg: 0x10202b, fog: [900, 1800] }), tick = clock(), sc = k.scene; arena(k, checker('#3e5c76', '#44688a'));
+      const pl = [ball3(sc, 0x29b6f6, R), ball3(sc, 0xec407a, R)], coins = [], cm = [mat(0xffc107, { metalness: 0.9, roughness: 0.2, emissive: 0xff8f00, emissiveIntensity: 0.5 }), mat(0xffee58, { metalness: 0.9, roughness: 0.15, emissive: 0xffd600, emissiveIntensity: 0.9 })];
+      for (let i = 0; i < 9; i++) { const m = new T.Mesh(new T.CylinderGeometry(10, 10, 3, 24), cm[0]); m.rotation.x = Math.PI / 2; const g = new T.Group(); g.add(m); g.visible = false; g.castShadow = true; sc.add(g); coins.push(g); }
+      let g0 = 0, sc0 = [0, 0];
+      G.draw = () => {
+        const dt = tick(); for (let i = 0; i < 2; i++) { pl[i].position.set(wx(s.p[i][0]), R, wz(s.p[i][1])); pl[i].rotation.y = -Math.atan2(s.p[i][1] - (G['_py' + i] || s.p[i][1]), s.p[i][0] - (G['_px' + i] || s.p[i][0])) || pl[i].rotation.y; G['_px' + i] = s.p[i][0]; G['_py' + i] = s.p[i][1]; }
+        coins.forEach((g, i) => { const c = s.c[i]; g.visible = !!c; if (c) { g.position.set(wx(c[0]), 16 + Math.sin(performance.now() / 300 + i) * 3, wz(c[1])); g.rotation.y += dt * 3; g.scale.setScalar(c[2] === 3 ? 1.4 : 1); g.children[0].material = cm[c[2] === 3 ? 1 : 0]; } });
+        if (s.sc[0] !== sc0[0] || s.sc[1] !== sc0[1]) { const i = s.sc[0] !== sc0[0] ? 0 : 1; SFX.goal(); k.burst(pl[i].position.x, 26, pl[i].position.z, 0xffd54f, 22, 150); sc0 = s.sc.slice(); }
+        void g0; const me = env.me; env.hud('⏱ ' + FA(Math.max(0, Math.ceil(s.t))) + '   🔵 ' + FA(s.sc[me]) + ' — ' + FA(s.sc[1 - me]) + ' 🔴'); k.update(dt); k.render();
+      };
+      const f = {}; G.pointer = mkStick(env, s, f); G.dispose = () => { k.dispose(); env.joy(false); }; return G;
+    },
+  };
+
+  // ---------- دنبال‌بازی ----------
+  D.tg = {
+    name: 'دنبال‌بازی', ico: '🏃', rt: true, gl: true, hint: 'یکی از شما «گرگ» (قرمز) است. گرگ باید دیگری را لمس کند تا نقش عوض شود. بعد از ۶۰ ثانیه هر که کمتر گرگ بوده برنده است.',
+    make(env) {
+      const R = 18, s = { p: [[100, 440], [260, 120]], v: [[0, 0], [0, 0]], j: [[0, 0], [0, 0]], it: 1, cd: 0, tm: [0, 0], t: 60, over: -1, pause: 1.3 };
+      const G = {
+        _s: s,
+        step(dt) {
+          if (s.over >= 0) return; if (s.pause > 0) { s.pause -= dt; return; }
+          s.t -= dt; s.cd -= dt; s.tm[s.it] += dt;
+          for (let i = 0; i < 2; i++) { const j = s.j[i], p = s.p[i], v = s.v[i], mx = i === s.it ? 200 : 185; v[0] += (j[0] * mx - v[0]) * Math.min(1, 7 * dt); v[1] += (j[1] * mx - v[1]) * Math.min(1, 7 * dt); p[0] = cl(p[0] + v[0] * dt, R, W - R); p[1] = cl(p[1] + v[1] * dt, R, H - R); }
+          if (s.cd <= 0 && Math.hypot(s.p[0][0] - s.p[1][0], s.p[0][1] - s.p[1][1]) < R * 2 + 2) { s.it = 1 - s.it; s.cd = 1.5; s.sw = (s.sw || 0) + 1; }
+          if (s.t <= 0) { s.t = 0; const a = s.tm[0], b = s.tm[1]; s.over = Math.abs(a - b) < 0.3 ? 2 : a < b ? 0 : 1; env.over(s.over); }
+        },
+        snap() { return { p: s.p.map((q) => [Math.round(q[0]), Math.round(q[1])]), it: s.it, tm: s.tm.map((x) => Math.round(x * 10) / 10), t: Math.ceil(s.t), o: s.over, sw: s.sw || 0 }; },
+        apply(x) { s.p = x.p; s.it = x.it; s.tm = x.tm; s.t = x.t; s.swg = x.sw; if (x.o >= 0 && s.over < 0) { s.over = x.o; env.over(x.o); } },
+        input(m) { inputOf(m, s); }, checkOver() {},
+      };
+      const k = kit(env, { h: 640, d: 470, fov: 46, bg: 0x1b1030, fog: [900, 1800] }), tick = clock(), sc = k.scene; arena(k, checker('#4a2c6d', '#533278'));
+      const pl = [ball3(sc, 0x29b6f6, R), ball3(sc, 0xec407a, R)], ring = new T.Mesh(new T.TorusGeometry(26, 2.5, 8, 32), new T.MeshStandardMaterial({ color: 0xff1744, emissive: 0xff1744, emissiveIntensity: 2 })); ring.rotation.x = Math.PI / 2; sc.add(ring);
+      let sw0 = 0;
+      G.draw = () => {
+        const dt = tick(); for (let i = 0; i < 2; i++) { pl[i].position.set(wx(s.p[i][0]), R, wz(s.p[i][1])); pl[i].scale.setScalar(i === s.it ? 1.18 : 1); pl[i].material.emissiveIntensity = i === s.it ? 0.9 : 0.12; pl[i].material.emissive.set(i === s.it ? 0xff1744 : (i ? 0xec407a : 0x29b6f6)); G['_x' + i] = s.p[i][0]; }
+        ring.position.set(wx(s.p[s.it][0]), 3, wz(s.p[s.it][1])); ring.rotation.z += dt * 4; k.burst(ring.position.x, 6, ring.position.z, 0xff5252, 1, 40);
+        const sw = env.host ? s.sw || 0 : s.swg || 0; if (sw !== sw0) { sw0 = sw; SFX.boom(); k.burst(ring.position.x, 20, ring.position.z, 0xff5252, 40, 200); k.shake(0.7); }
+        const me = env.me; env.hud('⏱ ' + FA(Math.max(0, Math.ceil(s.t))) + '   ' + (s.it === me ? '🔴 تو گرگی! بگیرش' : '🟢 فرار کن!')); k.update(dt); k.render(); void me;
+      };
+      const f = {}; G.pointer = mkStick(env, s, f); G.dispose = () => { k.dispose(); env.joy(false); }; return G;
+    },
+  };
+
+  // ---------- توپ‌بازی (دج‌بال) ----------
+  D.dg = {
+    name: 'توپ‌بازی', ico: '🔴', rt: true, gl: true, hint: 'حرکت کن و با دکمهٔ 🎯 توپ را به سمت حریف پرتاب کن. توپ از دیوارها برمی‌گردد. هر کس ۳ جان دارد.',
+    make(env) {
+      const R = 18, s = { p: [[180, 470], [180, 90]], v: [[0, 0], [0, 0]], j: [[0, 0], [0, 0]], a: [[0, -1], [0, 1]], b: [], hp: [3, 3], cd: [0, 0], f: [0, 0], over: -1, pause: 1.2 };
+      let fv = [0, 0];
+      const G = {
+        _s: s,
+        step(dt) {
+          if (s.over >= 0) return; if (s.pause > 0) { s.pause -= dt; return; }
+          for (let i = 0; i < 2; i++) {
+            const j = s.j[i], p = s.p[i], v = s.v[i]; s.cd[i] -= dt; v[0] += (j[0] * 170 - v[0]) * Math.min(1, 8 * dt); v[1] += (j[1] * 170 - v[1]) * Math.min(1, 8 * dt); p[0] = cl(p[0] + v[0] * dt, R, W - R); p[1] = cl(p[1] + v[1] * dt, R, H - R);
+            const l = Math.hypot(j[0], j[1]); if (l > 0.3) s.a[i] = [j[0] / l, j[1] / l];
+            if (s.f[i] && s.cd[i] <= 0) { const a = s.a[i]; s.b.push([p[0] + a[0] * (R + 8), p[1] + a[1] * (R + 8), a[0] * 360, a[1] * 360, i, 0, 2]); s.cd[i] = 0.7; s.sh = (s.sh || 0) + 1; } s.f[i] = 0;
+          }
+          s.b = s.b.filter((b) => {
+            b[0] += b[2] * dt; b[1] += b[3] * dt; b[5] += dt;
+            if (b[0] < 8 || b[0] > W - 8) { b[2] *= -1; b[0] = cl(b[0], 8, W - 8); b[6]--; } if (b[1] < 8 || b[1] > H - 8) { b[3] *= -1; b[1] = cl(b[1], 8, H - 8); b[6]--; } if (b[6] < 0) return false;
+            const o = 1 - b[4]; if (Math.hypot(b[0] - s.p[o][0], b[1] - s.p[o][1]) < R + 8) { s.hp[o]--; s.hit = (s.hit || 0) + 1; return false; } return true;
+          });
+          if (s.hp[0] <= 0 || s.hp[1] <= 0) { s.over = s.hp[0] <= 0 && s.hp[1] <= 0 ? 2 : s.hp[0] <= 0 ? 1 : 0; env.over(s.over); }
+        },
+        snap() { return { p: s.p.map((q) => [Math.round(q[0]), Math.round(q[1])]), b: s.b.map((b) => [Math.round(b[0]), Math.round(b[1]), b[4]]), hp: s.hp, o: s.over, sh: s.sh || 0, ht: s.hit || 0 }; },
+        apply(x) { s.p = x.p; s.b = x.b.map((b) => [b[0], b[1], 0, 0, b[2], 0, 0]); s.hp = x.hp; s.shg = x.sh; s.htg = x.ht; if (x.o >= 0 && s.over < 0) { s.over = x.o; env.over(x.o); } },
+        input(m) { inputOf(m, s); if (m.f) s.f[1] = 1; }, checkOver() {},
+      };
+      const k = kit(env, { h: 640, d: 470, fov: 46, bg: 0x2a0f0f, fog: [900, 1800] }), tick = clock(), sc = k.scene; arena(k, checker('#8d3b2f', '#9a4638'));
+      const lineM = new T.Mesh(new T.BoxGeometry(W, 0.6, 3), mat(0xffffff, { emissive: 0xffffff, emissiveIntensity: 0.6 })); lineM.position.y = 0.4; sc.add(lineM);
+      const pl = [ball3(sc, 0x29b6f6, R), ball3(sc, 0xec407a, R)], bm = [], bmat = [mat(0x81d4fa, { emissive: 0x29b6f6, emissiveIntensity: 1 }), mat(0xf48fb1, { emissive: 0xec407a, emissiveIntensity: 1 })];
+      for (let i = 0; i < 10; i++) { const m = new T.Mesh(new T.SphereGeometry(8, 16, 16), bmat[0]); m.visible = false; m.castShadow = true; sc.add(m); bm.push(m); }
+      let sh0 = 0, ht0 = 0, hp0 = [3, 3];
+      G.draw = () => {
+        const dt = tick(); for (let i = 0; i < 2; i++) { pl[i].position.set(wx(s.p[i][0]), R, wz(s.p[i][1])); if (s.hp[i] < hp0[i]) { SFX.boom(); k.burst(pl[i].position.x, 20, pl[i].position.z, 0xff7043, 40, 200); k.shake(0.8); } hp0[i] = s.hp[i]; }
+        bm.forEach((m, i) => { const b = s.b[i]; m.visible = !!b; if (b) { m.position.set(wx(b[0]), 12, wz(b[1])); m.material = bmat[b[4]]; } });
+        const sh = env.host ? s.sh || 0 : s.shg || 0; if (sh !== sh0) { if (sh > sh0) SFX.fire(); sh0 = sh; } void ht0;
+        const me = env.me; env.hud('🔵 ' + '❤️'.repeat(Math.max(0, s.hp[me])) + '  ⚔️  ' + '❤️'.repeat(Math.max(0, s.hp[1 - me])) + ' 🔴'); k.update(dt); k.render();
+      };
+      const f = {}; G.pointer = mkStick(env, s, f); G.dispose = () => { k.dispose(); env.joy(false); }; fv = [0, 0]; void fv;
+      env.setBar([{ label: '🎯 پرتاب', down: true, fn: () => { if (env.host) s.f[0] = 1; else { const w = f.v || [0, 0]; env.send('in', { jx: w[0], jy: w[1], f: 1 }, 0); } } }]);
+      return G;
+    },
+  };
+
+  // ---------- دوز سه‌بعدی ----------
+  D.xo = {
+    name: 'دوز', ico: '❌', rt: false, gl: true, hint: 'روی خانه‌ای بزن. سه تا هم‌شکل در یک خط (افقی، عمودی یا مورب) ببری برنده‌ای! میزبان ❌ و مهمان ⭕ است.',
+    make(env) {
+      const s = { g: Array(9).fill(-1), turn: 0, over: -1, win: [] }, CS = 92, LN = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
+      const status = () => { if (s.over >= 0) return; env.setStatus(s.turn === env.me ? '🎯 نوبت توست' : '⏳ نوبت حریف است…'); };
+      const place = (by, c) => { if (s.over >= 0 || s.turn !== by || c < 0 || c > 8 || s.g[c] >= 0) return false; s.g[c] = by; s.pop = (s.pop || 0) + 1; SFX.drop(); const w = LN.find((l) => l.every((i) => s.g[i] === by)); if (w) { s.win = w; s.over = by; env.over(by); SFX.win(); } else if (s.g.every((v) => v >= 0)) { s.over = 2; env.over(2); } else s.turn = 1 - by; status(); return true; };
+      status();
+      const k = kit(env, { pos: [0, 470, 330], look: [0, 0, 20], fov: 46, bg: 0x13201a }), tick = clock(), sc = k.scene;
+      const bd = new T.Mesh(new T.BoxGeometry(CS * 3 + 24, 14, CS * 3 + 24), mat(0x2e7d32, { roughness: 0.5 })); bd.position.y = -7; bd.receiveShadow = true; sc.add(bd);
+      const tb = new T.Mesh(new T.PlaneGeometry(W * 3, H * 2), mat(0x0b140f, { roughness: 1 })); tb.rotation.x = -Math.PI / 2; tb.position.y = -14; sc.add(tb);
+      const lm = mat(0xe8f5e9, { emissive: 0x66bb6a, emissiveIntensity: 0.4 }); [-1, 1].forEach((d) => { const a = new T.Mesh(new T.BoxGeometry(CS * 3, 3, 5), lm); a.position.set(0, 1.5, d * CS / 2); const b = new T.Mesh(new T.BoxGeometry(5, 3, CS * 3), lm); b.position.set(d * CS / 2, 1.5, 0); sc.add(a, b); });
+      const cx = (c) => ((c % 3) - 1) * CS, cz = (c) => (((c / 3) | 0) - 1) * CS;
+      const mk = (by) => { const g = new T.Group(); if (by === 0) { const m = mat(0xff5252, { emissive: 0xd50000, emissiveIntensity: 0.4 }); [1, -1].forEach((d) => { const b = new T.Mesh(new T.BoxGeometry(62, 16, 12), m); b.rotation.y = d * Math.PI / 4; b.position.y = 8; b.castShadow = true; g.add(b); }); } else { const t = new T.Mesh(new T.TorusGeometry(25, 7, 16, 40), mat(0x40c4ff, { emissive: 0x0091ea, emissiveIntensity: 0.4 })); t.rotation.x = Math.PI / 2; t.position.y = 8; t.castShadow = true; g.add(t); } g.visible = false; sc.add(g); return g; };
+      const mk2 = Array.from({ length: 9 }, () => null), ghost = new T.Mesh(new T.BoxGeometry(CS - 10, 4, CS - 10), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.25 })); ghost.position.y = 2; sc.add(ghost); let hov = -1, pop0 = 0, seen = Array(9).fill(false);
+      const cellAt = (x, y) => { const q = k.toSim(x, y); if (!q) return -1; const px = q[0] - W / 2, pz = q[1] - H / 2, c = Math.floor(px / CS + 1.5), r = Math.floor(pz / CS + 1.5); return c < 0 || c > 2 || r < 0 || r > 2 ? -1 : r * 3 + c; };
+      const G = {
+        _s: s,
+        ev(m) { if (m.t === 'm') place(1 - env.me, +m.c); },
+        pointer(ty, x, y) { hov = cellAt(x, y); if (ty !== 'd' || s.turn !== env.me || s.over >= 0 || hov < 0) return; if (place(env.me, hov)) env.sendEv({ t: 'm', c: hov }); },
+        draw() {
+          const dt = tick(); for (let i = 0; i < 9; i++) { if (s.g[i] >= 0 && !seen[i]) { seen[i] = true; const m = mk(s.g[i]); m.position.set(cx(i), 0, cz(i)); m.visible = true; m.scale.setScalar(0.01); m.userData.t = 0; mk2[i] = m; k.burst(cx(i), 10, cz(i), s.g[i] ? 0x40c4ff : 0xff5252, 14, 90); } const m = mk2[i]; if (m) { m.userData.t += dt; const t = Math.min(1, m.userData.t * 4); m.scale.setScalar(t < 1 ? 1.2 * t : 1 + (s.win.includes(i) ? Math.sin(performance.now() / 120) * 0.1 : 0)); } }
+          ghost.visible = s.over < 0 && s.turn === env.me && hov >= 0 && s.g[hov] < 0; if (ghost.visible) ghost.position.set(cx(hov), 2, cz(hov)); void pop0;
+          env.hud((env.me === 0 ? '❌ تو' : '⭕ تو') + '   |   ' + (env.me === 0 ? '⭕ حریف' : '❌ حریف')); k.update(dt); k.render();
+        },
+        dispose() { k.dispose(); },
+      };
+      return G;
+    },
+  };
 })();
