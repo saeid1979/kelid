@@ -68,7 +68,7 @@ const XT15 = (() => {
     if (!P || P.peer !== from) return;
     if (a === 'acc') { toast(titleOf(from) + ' پیوست؛ «▶️» را بزن'); }
     else if (a === 'rej' || a === 'busy') { toast(a === 'rej' ? 'دعوت رد شد' : titleOf(from) + ' مشغول است'); end(false); }
-    else if (a === 'end') { toast(titleOf(from) + ' پخش را بست'); end(false); }
+    else if (a === 'end') { toast(titleOf(from) + ' پخش را بست'); end(false); if (typeof openChat === 'function') openChat(from); }
     else if (a === 'ev' && P.m) {
       const m = P.m, t = +b.t || 0; P.quiet = true; try { if (b.s === 'p') { if (Math.abs(m.currentTime - t) > 0.4) m.currentTime = t; m.play().catch(() => toast('برای هم‌زمانی، دکمهٔ ▶️ را بزن')); } else if (b.s === 'q') { m.pause(); m.currentTime = t; } else if (b.s === 'k') { m.currentTime = t; if (b.pl) m.play().catch(() => {}); } } catch (e) { /* ignore */ } setTimeout(() => { if (P) P.quiet = false; }, 300);
     } else if (a === 'hb' && P.m && !P.m.paused) { const diff = Math.abs(P.m.currentTime - (+b.t || 0) - 0.15); if (diff > 0.8) { P.quiet = true; P.m.currentTime = (+b.t || 0) + 0.15; setTimeout(() => { if (P) P.quiet = false; }, 300); } }

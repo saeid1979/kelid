@@ -442,7 +442,7 @@ const XT12 = (() => {
     if (!P || P.peer !== from) return;
     if (a === 'acc') { P.joined = true; toast(titleOf(from) + ' پیوست'); sendAll(); }
     else if (a === 'rej' || a === 'busy') { toast(a === 'rej' ? 'دعوت رد شد' : titleOf(from) + ' مشغول است'); end(false); }
-    else if (a === 'end') { toast(titleOf(from) + ' نقاشی را بست'); end(false); }
+    else if (a === 'end') { toast(titleOf(from) + ' نقاشی را بست'); end(false); if (typeof openChat === 'function') openChat(from); }
     else if (a === 'bg') { if (BGS[b.b]) { P.theirs.bg = b.b; render(P.theirs); } }
     else if (a === 'op') { const o = cleanOp(b.o); if (o) { const ex = o.i && P.theirs.ops.find((x) => x.i === o.i); if (ex) { Object.assign(ex, o); render(P.theirs); } else addOp(P.theirs, o, false); } }
     else if (a === 'mv') { const o = P.theirs.ops.find((x) => x.i && x.i === String(b.i)); if (o) { o.x = clamp(b.x, 0, W); o.y = clamp(b.y, 0, H); o.z = clamp(b.z, 30, 400); render(P.theirs); } }

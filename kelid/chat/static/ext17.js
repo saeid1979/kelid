@@ -413,10 +413,10 @@ const XT17 = (() => {
     }
     if (!P || P.peer !== from) return;
     if (a === 'acc' && P.waiting) { P.waiting = false; begin(); }
-    else if (a === 'rej') { toast(titleOf(from) + ' نخواست بازی کند'); end(false); }
+    else if (a === 'rej') { toast(titleOf(from) + ' نخواست بازی کند'); end(false); if (typeof openChat === 'function') openChat(from); }
     else if (a === 'nogl') { toast('گوشی ' + titleOf(from) + ' از بازی سه‌بعدی پشتیبانی نمی‌کند'); end(false); }
     else if (a === 'busy') { toast(titleOf(from) + ' مشغول است'); end(false); }
-    else if (a === 'end') { toast(titleOf(from) + ' بازی را بست'); end(false); }
+    else if (a === 'end') { toast(titleOf(from) + ' بازی را بست'); end(false); if (typeof openChat === 'function') openChat(from); }
     else if (a === 'rs') begin();
     else if (a === 'in' && P.host && P.G && P.G.input) P.G.input(b);
     else if (a === 'st' && !P.host && P.G && P.G.apply) P.G.apply(b.s);

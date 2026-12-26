@@ -157,7 +157,7 @@ const XT13 = (() => {
     if (!P || P.peer !== from) return;
     if (a === 'acc') toast(titleOf(from) + ' پیوست؛ شروع کنید!');
     else if (a === 'rej' || a === 'busy') { toast(a === 'rej' ? 'دعوت رد شد' : titleOf(from) + ' مشغول است'); end(false); }
-    else if (a === 'end') { toast(titleOf(from) + ' پازل را بست'); end(false); }
+    else if (a === 'end') { toast(titleOf(from) + ' پازل را بست'); end(false); if (typeof openChat === 'function') openChat(from); }
     else if (a === 'mv' || a === 'dr') {
       const p = P.pcs && P.pcs[clamp(b.n, 0, P.pcs.length - 1)]; if (!p || p.l) return;
       if (P.hold === p && a === 'mv') return; p.x = clamp(b.x, -P.cw, W + P.cw); p.y = clamp(b.y, -P.ch, P.Hv + P.ch);
