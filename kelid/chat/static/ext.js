@@ -492,6 +492,8 @@ const XT = (() => {
       { label: '🏠 املاک (کلید)', fn: openKelid },
       { label: '🏷️ استیکرهای من', fn: openStk },
       { label: '🎅 استیکر سه‌بعدی زنده', fn: () => XT22.openChat() },
+      { label: (()=>{try{return localStorage.getItem('no3d')==='1'}catch(e){return false}})() ? '🧊 حالت سبک: روشن (سه‌بعدی خاموش) — برای روشن‌کردن سه‌بعدی بزن' : '🧊 حالت سبک: خاموش‌کردن همهٔ سه‌بعدی‌ها (برای عیب‌یابی دوربین)', fn: () => { try { localStorage.setItem('no3d', localStorage.getItem('no3d') === '1' ? '0' : '1'); } catch (e) {} location.reload(); } },
+      
       { label: '📝 یادداشت‌های من', fn: () => XT2.openNotes() },
       { label: '⏰ زمان‌بندی‌ها و یادآورها', fn: () => XT2.schedList() },
       { label: '🤖 ربات هوا و فوتبال', fn: () => { document.body.classList.add('inroom'); openChat('b:bot'); } },
@@ -515,6 +517,8 @@ const XT = (() => {
       { label: '🎥 ویدیو پیام گرد', fn: () => XT2.recVideo() },
       { label: '🏷️ استیکرها', fn: openStk },
       { label: '🎅 استیکر سه‌بعدی زنده', fn: () => XT22.openChat() },
+      { label: (()=>{try{return localStorage.getItem('no3d')==='1'}catch(e){return false}})() ? '🧊 حالت سبک: روشن (سه‌بعدی خاموش) — برای روشن‌کردن سه‌بعدی بزن' : '🧊 حالت سبک: خاموش‌کردن همهٔ سه‌بعدی‌ها (برای عیب‌یابی دوربین)', fn: () => { try { localStorage.setItem('no3d', localStorage.getItem('no3d') === '1' ? '0' : '1'); } catch (e) {} location.reload(); } },
+      
       { label: '❓ سوال روز', fn: () => XT7.qotd(S.cur) },
       { label: '⏰ پیام زمان‌بندی‌شده', fn: () => XT7.schedMenu(S.cur) },
       { label: '⏳ کپسول زمان (قفل تا تاریخ دلخواه)', fn: () => XT11.capsuleNew() },

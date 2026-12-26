@@ -17,7 +17,7 @@ const XT22 = (() => {
   /* ============ ۱) استیکر زندهٔ چت ============ */
   let R = null, sc = null, cam = null; const chars = {}, items = new Set(); let raf = 0, lastF = 0, io = null;
   function boot() {
-    if (R) return true; if (!glOK() || !X() || !X()._t.lights) return false;
+    if (R) return true; if (gc() && gc().video) return false; if (!glOK() || !X() || !X()._t.lights) return false;
     try {
       R = new T.WebGLRenderer({ alpha: true, antialias: true }); R.setSize(240, 240, false); R.setPixelRatio(1); R.shadowMap.enabled = true; R.shadowMap.type = T.PCFSoftShadowMap;
       R.outputColorSpace = T.SRGBColorSpace; R.toneMapping = T.ACESFilmicToneMapping; R.setClearColor(0x000000, 0);
@@ -230,6 +230,7 @@ const XT22 = (() => {
   }
   setInterval(() => {
     const c = gc();
+    if (c && c.video && R) { try { R.dispose(); R.forceContextLoss && R.forceContextLoss(); } catch (e) { /* ignore */ } R = null; Object.keys(chars).forEach((k) => delete chars[k]); }
     if (!c) { if (av.on) avStop(); if (vox.ctx) voxTeardown(); vox.id = 'normal'; vox.callId = null; const b = document.getElementById('cVox'); if (b) b.classList.remove('on'); return; }
     if (vox.callId !== c.id) { vox.callId = c.id; vox.id = 'normal'; voxTeardown(); }
     if (vox.id !== 'normal' && c.pc && (vox.pc !== c.pc)) voxApply();
