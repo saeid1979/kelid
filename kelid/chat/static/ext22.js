@@ -94,11 +94,15 @@ const XT22 = (() => {
     const tn = new T.Mesh(new T.SphereGeometry(1, 14, 10), tg); tn.renderOrder = 21; tn.position.set(0, -0.35, 0.02); tn.scale.set(0.5, 0.3, 0.3); m.add(tn);
     ch.head.add(g); ch.mouth = m; ch.mouthSx = sx;
   }
+  function rst(ch) {
+    if (!ch) return; if (ch._hy === undefined) { ch._hy = ch.head ? ch.head.position.y : 0; ch._bs = ch.body ? ch.body.scale.clone() : null; }
+    if (ch.head && !ch.obj) { ch.head.position.y = ch._hy; ch.head.rotation.x = 0; } ch.root.position.y = 0; if (ch.obj && ch.body && ch._bs) ch.body.scale.copy(ch._bs);
+  }
   function lipSync(ch, open, t) {
     if (!ch) return; const o = Math.min(1, open);
     if (ch.mouth) { ch.mouth.scale.y = 0.02 + o * ch.mouthSx * 0.95; ch.mouth.scale.x = ch.mouthSx * (1 - o * 0.18); }
-    if (ch.head && !ch.obj) { ch.head.rotation.x += -o * 0.1; ch.head.position.y += o * 0.03; }
-    ch.root.position.y += o * 0.07; if (ch.obj) ch.body.scale.multiplyScalar(1 + o * 0.12);
+    if (ch.head && !ch.obj) { ch.head.rotation.x += -o * 0.1; ch.head.position.y = ch._hy + o * 0.03; }
+    ch.root.position.y += o * 0.07; if (ch.obj && ch.body) ch.body.scale.multiplyScalar(1 + o * 0.12);
     if (ch.id === 'penguin' || ch.id === 'duck') ch.root.rotation.z = Math.sin(t * 14) * o * 0.05;
   }
   function level(an, buf) { if (!an) return 0; an.getByteTimeDomainData(buf); let s = 0; for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; s += v * v; } return Math.min(1, Math.sqrt(s / buf.length) * 5); }
@@ -141,7 +145,7 @@ const XT22 = (() => {
     avAudio(c); av.lvP = av.lvP * 0.55 + level(av.anP, av.bufP) * 0.45; av.lvM = av.lvM * 0.55 + level(av.anM, av.bufM) * 0.45;
     const pv = Math.min(1, av.lvP * 1.4), mv = c.stream && c.stream.getAudioTracks()[0] && c.stream.getAudioTracks()[0].enabled ? Math.min(1, av.lvM * 1.4) : 0;
     const A = X()._t.animate;
-    A(av.peer, t, 'idle'); lipSync(av.peer, pv, t); av.peer.root.position.x = av.peer.px; av.peer.root.position.z = 0;
+    rst(av.peer); rst(av.me); A(av.peer, t, 'idle'); lipSync(av.peer, pv, t); av.peer.root.position.x = av.peer.px; av.peer.root.position.z = 0;
     A(av.me, t + 1.3, 'idle'); lipSync(av.me, mv, t); av.me.root.position.x = av.me.px; av.me.root.position.z = 2;
     av.R.render(av.sc, av.cam);
   }

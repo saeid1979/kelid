@@ -3,6 +3,9 @@ const XT6 = (() => {
   const LET = 'ابپتجچحخدرزسشطعفقکگلمنهوی'.split('');
   const CATS = ['اسم', 'فامیل', 'شهر', 'کشور', 'غذا', 'حیوان', 'میوه', 'رنگ', 'اشیا', 'گل و گیاه', 'شغل', 'ماشین'];
   const DEF = 7, GRACE = 5000;
+  const ICO = { 'اسم': '🧑', 'فامیل': '👨‍👩‍👧', 'شهر': '🏙️', 'کشور': '🌍', 'غذا': '🍕', 'حیوان': '🦁', 'میوه': '🍎', 'رنگ': '🎨', 'اشیا': '🧸', 'گل و گیاه': '🌷', 'شغل': '👷', 'ماشین': '🚗' };
+  const flip = (e) => { e.classList.remove('flip'); void e.offsetWidth; e.classList.add('flip'); };
+  const confetti = (box) => { const w = el('div', 'nfConf'); for (let i = 0; i < 34; i++) { const c = el('i'); c.style.cssText = '--x:' + ((Math.random() * 100) | 0) + '%;--d:' + (Math.random() * 1.6).toFixed(2) + 's;--c:hsl(' + ((Math.random() * 360) | 0) + ' 90% 60%);--r:' + ((Math.random() * 720 - 360) | 0) + 'deg'; w.append(c); } box.append(w); };
   let G = null, ov = null, tick = 0;
   const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
   const N = (n) => Number(n).toLocaleString(LOC());
@@ -16,6 +19,7 @@ const XT6 = (() => {
   function build() {
     if (ov) return ov;
     ov = el('div'); ov.id = 'nfv'; ov.hidden = true; document.body.append(ov); return ov;
+    /* حروف سه‌بعدی شناور پس‌زمینه */
   }
   function open() { build(); ov.hidden = false; document.body.classList.add('nfOpen'); render(); }
   function leave(send = true) {
@@ -75,7 +79,7 @@ const XT6 = (() => {
   }
   function startRound(b) {
     G.n = b.n; G.letter = b.letter; if (b.players) G.players = b.players; G.stage = 'spin'; G.mine = {}; G.submitted = false; G.stopped = false; G.det = null; render();
-    let k = 0; const spin = setInterval(() => { const e = ov.querySelector('.nfLet'); if (e) e.textContent = LET[(Math.random() * LET.length) | 0]; if (++k > 14) { clearInterval(spin); const e2 = ov && ov.querySelector('.nfLet'); if (e2) e2.textContent = G.letter; setTimeout(beginPlay, 500); } }, 85);
+    let k = 0; const spin = setInterval(() => { const e = ov.querySelector('.nfLet'); if (e) { e.textContent = LET[(Math.random() * LET.length) | 0]; flip(e); } if (++k > 14) { clearInterval(spin); const e2 = ov && ov.querySelector('.nfLet'); if (e2) { e2.textContent = G.letter; flip(e2); e2.classList.add('fin'); } setTimeout(beginPlay, 700); } }, 85);
   }
   function beginPlay() { if (!G || G.stage !== 'spin') return; G.stage = 'play'; G.endAt = Date.now() + G.secs * 1000; render(); clearInterval(tick); tick = setInterval(timer, 250); const f = ov.querySelector('.nfIn input'); if (f) f.focus(); }
   function collect() { const a = {}; if (ov) ov.querySelectorAll('.nfIn input').forEach((i) => { a[i.dataset.c] = i.value.trim(); }); return a; }
@@ -119,7 +123,7 @@ const XT6 = (() => {
   /* ---------- رابط ---------- */
   const head = (txt) => { const h = el('div', 'nfHd'); const x = el('button', 'stX', '✕'); x.type = 'button'; x.onclick = confirmQuit; h.append(el('b', '', txt || '🔤 اسم و فامیل'), el('small', '', G ? G.title : ''), x); return h; };
   const btn = (txt, fn, cls) => { const b = el('button', cls || 'primary', txt); b.type = 'button'; b.onclick = fn; return b; };
-  const chips = (arr, sel, cb, fmt) => { const r = el('div', 'nfChips'); arr.forEach((v) => { const c = el('button', sel(v) ? 'on' : '', fmt ? fmt(v) : v); c.type = 'button'; c.onclick = () => { cb(v); render(); }; r.append(c); }); return r; };
+  const chips = (arr, sel, cb, fmt) => { const r = el('div', 'nfChips'); arr.forEach((v) => { const c = el('button', sel(v) ? 'on' : '', fmt ? fmt(v) : ICO[v] ? ICO[v] + ' ' + v : v); c.type = 'button'; c.onclick = () => { cb(v); render(); }; r.append(c); }); return r; };
   const plist = () => { const r = el('div', 'nfPl'); G.players.forEach((p) => r.append(el('span', p === G.host ? 'host' : '', (p === G.host ? '👑 ' : '') + (p === S.me ? 'من' : titleOf(p))))); return r; };
 
   function render() {
@@ -141,9 +145,9 @@ const XT6 = (() => {
     } else if (st === 'spin') {
       box.append(el('p', 'nfS', 'دور ' + N(G.n) + ' از ' + N(G.rounds)), el('div', 'nfLet', '؟'), el('p', 'nfT', 'حرف این دور…'));
     } else if (st === 'play') {
-      const top = el('div', 'nfTop'); top.append(el('div', 'nfLetS', G.letter), el('div', 'nfTime', N(G.secs)), el('span', 'nfS', 'دور ' + N(G.n) + '/' + N(G.rounds))); box.append(top);
+      const top = el('div', 'nfTop'); top.append(el('div', 'nfLetS flip', G.letter), el('div', 'nfTime', N(G.secs)), el('span', 'nfS', 'دور ' + N(G.n) + '/' + N(G.rounds))); box.append(top);
       const bar = el('div', 'nfBar'); bar.append(el('i')); box.append(bar);
-      const form = el('div', 'nfForm'); G.cats.forEach((c, i) => { const r = el('label', 'nfIn'); const i1 = el('input'); i1.dataset.c = c; i1.placeholder = 'با «' + G.letter + '»…'; i1.autocomplete = 'off'; i1.dir = 'rtl'; i1.enterKeyHint = i === G.cats.length - 1 ? 'done' : 'next'; i1.onkeydown = (e) => { if (e.key === 'Enter') { const n = form.querySelectorAll('input')[i + 1]; if (n) n.focus(); else i1.blur(); } }; r.append(el('span', '', c), i1); form.append(r); }); box.append(form);
+      const form = el('div', 'nfForm'); G.cats.forEach((c, i) => { const r = el('label', 'nfIn'); const i1 = el('input'); i1.dataset.c = c; i1.placeholder = 'با «' + G.letter + '»…'; i1.autocomplete = 'off'; i1.dir = 'rtl'; i1.enterKeyHint = i === G.cats.length - 1 ? 'done' : 'next'; i1.onkeydown = (e) => { if (e.key === 'Enter') { const n = form.querySelectorAll('input')[i + 1]; if (n) n.focus(); else i1.blur(); } }; const sp = el('span'); sp.append(el('i', 'nfIc', ICO[c] || '✏️'), document.createTextNode(c)); r.append(sp, i1); form.append(r); }); box.append(form);
       box.append(btn('✋ استپ!', stopBtn, 'primary stp'));
     } else if (st === 'wait2') {
       box.append(el('div', 'nfBig', '⏳'), el('p', 'nfT', 'منتظر بقیه…'));
@@ -163,7 +167,8 @@ const XT6 = (() => {
       const dt = el('details', 'nfDet'); dt.append(el('summary', '', 'جزئیات امتیاز')); G.cats.forEach((c) => { const row = el('div', 'nfDr'); row.append(el('b', '', c)); G.players.forEach((p) => { const v = (G.det[p] || {})[c] || ['', 0]; row.append(el('span', v[1] < 0 ? 'x' : '', (p === S.me ? 'من' : titleOf(p)) + ': ' + (v[0] || '—') + (v[1] > 0 ? ' (+' + N(v[1]) + ')' : v[1] < 0 ? ' ✗' : ''))); }); dt.append(row); }); box.append(dt);
       if (G.host === S.me) box.append(btn(G.n >= G.rounds ? '🏁 پایان و نتیجهٔ نهایی' : '▶️ دور بعد', () => (G.n >= G.rounds ? finish() : hostNextRound()))); else box.append(el('p', 'nfS', G.n >= G.rounds ? 'منتظر اعلام نتیجهٔ نهایی…' : 'منتظر دور بعد…'));
     } else if (st === 'end') {
-      box.append(el('div', 'nfBig', '🏆'), el('p', 'nfT', 'نتیجهٔ نهایی'));
+      box.append(el('div', 'nfBig nfTrophy', '🏆'), el('p', 'nfT', 'نتیجهٔ نهایی')); confetti(box);
+      { const ord = Object.entries(G.total).sort((a, b) => b[1] - a[1]); if (ord.length >= 2) { const pd = el('div', 'nfPod'); [1, 0, 2].forEach((i) => { const o = ord[i]; if (!o) return; const col = el('div', 'pc p' + (i + 1)); col.append(el('small', '', o[0] === S.me ? 'من' : titleOf(o[0])), el('b', '', N(o[1]))); const blk = el('div', 'blk', ['🥇', '🥈', '🥉'][i]); col.append(blk); pd.append(col); }); box.append(pd); } }
       const tb = el('div', 'nfRank'); Object.entries(G.total).sort((a, b) => b[1] - a[1]).forEach(([p, t], i) => { const r = el('div', 'nfRow' + (i === 0 ? ' win' : '')); r.append(el('span', '', (['🥇', '🥈', '🥉'][i] || N(i + 1)) + ' ' + (p === S.me ? 'من' : titleOf(p))), el('b', '', N(t))); tb.append(r); }); box.append(tb);
       const top = Object.entries(G.total).sort((a, b) => b[1] - a[1])[0]; if (top) box.append(el('p', 'nfS', '👑 برندهٔ بازی: ' + (top[0] === S.me ? 'تو!' : titleOf(top[0]))));
       box.append(btn('بستن', close));

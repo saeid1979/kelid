@@ -82,3 +82,51 @@ input:focus,textarea:focus{box-shadow:inset 0 2px 6px #0000002e,0 0 0 4px color-
 .field textarea,.field input{box-shadow:none!important}.field{box-shadow:inset 0 2px 6px #0000002e,0 1px 0 #ffffff10;border-radius:22px}
 
 .msg .meta{white-space:nowrap;flex-wrap:nowrap}.msg .meta>*{white-space:nowrap}
+
+/* ===== اسم و فامیل سه‌بعدی و گرافیکی ===== */
+#nfv{background:radial-gradient(ellipse at 50% 0%,#1d5f6e 0%,#0f2a36 45%,#07131b 100%);perspective:900px}
+#nfv::before,#nfv::after{content:'الف ب پ ت';position:fixed;font:800 90px/1 system-ui;color:#ffffff0d;white-space:pre-wrap;width:200px;animation:nfFl 14s ease-in-out infinite alternate;pointer-events:none;text-shadow:0 0 30px #5eead422}
+#nfv::before{left:-30px;top:20%}#nfv::after{right:-20px;top:55%;animation-delay:-6s;transform:rotateY(30deg)}
+@keyframes nfFl{from{transform:translateY(-20px) rotateZ(-6deg) rotateY(-20deg)}to{transform:translateY(40px) rotateZ(6deg) rotateY(25deg)}}
+.nfHd b{text-shadow:0 2px 10px #5eead455}
+.nfChips button{background:linear-gradient(180deg,#ffffff2a,#ffffff10);border:1px solid #ffffff40;box-shadow:0 5px 0 #00000055,0 8px 14px #0005,inset 0 1px 0 #ffffff55;transform:translateY(-2px);transition:transform .12s,box-shadow .12s}
+.nfChips button:active{transform:translateY(2px);box-shadow:0 1px 0 #00000055,inset 0 1px 0 #ffffff33}
+.nfChips button.on{background:linear-gradient(180deg,#2dd4bf,#0f8f80);box-shadow:0 5px 0 #0a5c54,0 9px 16px #0006,inset 0 1px 0 #ffffff88}
+.nfPl span{background:linear-gradient(180deg,#ffffff30,#ffffff14);box-shadow:0 4px 0 #0004,inset 0 1px 0 #fff5}
+.nfBox .primary{background:linear-gradient(180deg,#34d8c4,#12958a 60%,#0e7a70);box-shadow:0 6px 0 #0a5a52,0 12px 20px #0007,inset 0 2px 0 #ffffff80;text-shadow:0 2px 3px #0006;transition:transform .1s,box-shadow .1s}
+.nfBox .primary:active{transform:translateY(5px);box-shadow:0 1px 0 #0a5a52,inset 0 2px 0 #ffffff55}
+.nfBox .stp{background:linear-gradient(180deg,#ff6b5a,#e0382b 60%,#b32016);box-shadow:0 7px 0 #7a130b,0 14px 24px #000a,inset 0 2px 0 #ffffffa0;font-size:22px;padding:16px;letter-spacing:1px}
+.nfBox .stp:active{transform:translateY(6px);box-shadow:0 1px 0 #7a130b}
+/* حرف بزرگ سه‌بعدی (کشیده‌شده) */
+.nfLet,.nfLetS{color:#ffe27a;transform-style:preserve-3d;text-shadow:0 1px 0 #d9a82b,0 2px 0 #cf9a1f,0 3px 0 #c58d16,0 4px 0 #b97f10,0 5px 0 #ad730b,0 6px 0 #a06808,0 7px 0 #935d06,0 8px 0 #865204,0 18px 26px #000a,0 0 40px #ffcc3355}
+.nfLet{font-size:170px;margin-top:34px;animation:none}
+.nfLet.fin{animation:nfPop .7s cubic-bezier(.2,1.6,.4,1)}
+.nfLet.flip,.nfLetS.flip{animation:nfFlip .24s ease-out}
+@keyframes nfFlip{from{transform:rotateX(-80deg) scale(.7);opacity:.3}to{transform:rotateX(0) scale(1);opacity:1}}
+@keyframes nfPop{0%{transform:rotateY(180deg) scale(.4)}70%{transform:rotateY(-12deg) scale(1.15)}100%{transform:rotateY(0) scale(1)}}
+.nfLetS{background:linear-gradient(145deg,#2a6f80,#14394a);border:1px solid #ffffff33;box-shadow:0 6px 0 #0a1f29,0 12px 20px #0007,inset 0 2px 0 #ffffff44;width:74px;font-size:50px;line-height:1.15}
+.nfTime{font-size:46px;color:#fff;text-shadow:0 3px 0 #0a3a44,0 0 24px #5eead4aa}
+.nfBar{height:12px;border-radius:8px;background:#00000066;box-shadow:inset 0 2px 4px #000a,0 1px 0 #ffffff33}
+.nfBar i{border-radius:8px;background:linear-gradient(180deg,#8cf5a1,#2fbf4f);box-shadow:0 0 14px #4cd96488,inset 0 2px 0 #ffffff77}
+/* فیلدهای دسته‌ها */
+.nfIn{background:linear-gradient(180deg,#ffffff24,#ffffff0e);border:1px solid #ffffff2e;box-shadow:0 5px 0 #00000055,0 9px 16px #0004,inset 0 1px 0 #ffffff55;border-radius:16px;padding:6px 12px 6px 14px;transition:transform .15s,box-shadow .15s}
+.nfIn:focus-within{transform:translateY(-2px) scale(1.015);box-shadow:0 7px 0 #00000055,0 14px 22px #0006,0 0 0 2px #5eead4,inset 0 1px 0 #ffffff66}
+.nfIn span{display:flex;align-items:center;gap:8px;min-width:96px;font-weight:600;opacity:1}
+.nfIc{font-style:normal;display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:50%;font-size:20px;background:radial-gradient(circle at 32% 28%,#ffffff66,#ffffff14 60%,#0003);box-shadow:0 3px 6px #0006,inset 0 1px 0 #fff8}
+/* بازبینی و امتیاز */
+.nfCard{background:linear-gradient(180deg,#ffffff1e,#ffffff0b);box-shadow:0 5px 0 #0005,0 10px 16px #0004,inset 0 1px 0 #ffffff44;border-radius:16px}
+.nfW{background:linear-gradient(180deg,#ffffff30,#ffffff14);box-shadow:0 3px 0 #0004}
+.nfRow{background:linear-gradient(180deg,#ffffff26,#ffffff0e);box-shadow:0 4px 0 #0005,inset 0 1px 0 #ffffff44;border-radius:16px;font-size:18px}
+.nfRow.win{background:linear-gradient(180deg,#e9c24a,#b8891a);box-shadow:0 5px 0 #6d4f08,0 0 24px #ffd54f88,inset 0 1px 0 #fff9;color:#2a1c00;font-weight:700}.nfRow.win small{color:#2a6b1a}
+/* جام و سکو */
+.nfTrophy{font-size:92px;animation:nfTr 3.2s ease-in-out infinite;filter:drop-shadow(0 14px 14px #0009) drop-shadow(0 0 20px #ffd54f77)}
+@keyframes nfTr{0%,100%{transform:rotateY(-25deg) translateY(0)}50%{transform:rotateY(25deg) translateY(-8px)}}
+.nfPod{display:flex;align-items:flex-end;justify-content:center;gap:6px;margin:6px 0 4px;transform:rotateX(14deg);transform-style:preserve-3d}
+.nfPod .pc{display:flex;flex-direction:column;align-items:center;width:96px;gap:2px}.nfPod .pc small{font-size:13px}.nfPod .pc b{font-size:18px}
+.nfPod .blk{width:100%;display:flex;align-items:flex-start;justify-content:center;padding-top:8px;font-size:30px;border-radius:12px 12px 4px 4px;background:linear-gradient(180deg,#8aa4b0,#4a6370);box-shadow:0 8px 0 #1e2f38,0 14px 18px #0008,inset 0 2px 0 #fff7;animation:nfRise .8s cubic-bezier(.2,1.2,.4,1) both}
+.nfPod .p1 .blk{height:110px;background:linear-gradient(180deg,#f3d567,#b98a14);animation-delay:.25s}.nfPod .p2 .blk{height:78px;animation-delay:.1s}.nfPod .p3 .blk{height:56px;background:linear-gradient(180deg,#d09a6a,#8a5a30);animation-delay:0s}
+@keyframes nfRise{from{transform:scaleY(.05);transform-origin:bottom}to{transform:scaleY(1);transform-origin:bottom}}
+.nfConf{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:2}
+.nfConf i{position:absolute;top:-14px;left:var(--x);width:9px;height:14px;background:var(--c);border-radius:2px;animation:nfCf 3.2s var(--d) ease-in 1 both}
+@keyframes nfCf{to{transform:translateY(105vh) rotate(var(--r)) rotateY(540deg);opacity:.9}}
+@media (prefers-reduced-motion:reduce){#nfv::before,#nfv::after,.nfTrophy,.nfConf i{animation:none}}
