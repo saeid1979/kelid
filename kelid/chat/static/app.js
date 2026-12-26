@@ -431,6 +431,7 @@ async function onControl(d, b) {
   if (b.k === 'pt') { XT12.onCtl(d, b); return; }
   if (b.k === 'pz') { XT13.onCtl(d, b); return; }
   if (b.k === 'sy') { XT15.onCtl(d, b); return; }
+  if (b.k === 'g2') { XT17.onCtl(d, b); return; }
   if (b.k === 'read') { for (const id of (b.ids || []).slice(0, 200)) await setStatus(String(id), 3); }
   else if (b.k === 'del') {
     const key = b.g ? 'g:' + b.g : d.from, arr = await loadChat(key), ids = new Set((b.ids || []).map(String));
