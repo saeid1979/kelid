@@ -1,0 +1,82 @@
+/* ===== پولیش گرافیکی: عمق، شیشه، سایه‌های لایه‌ای و حس سه‌بعدی (فقط ظاهر؛ منطق برنامه دست‌نخورده) ===== */
+:root{
+  --glow:color-mix(in srgb,var(--acc) 50%,transparent);
+  --hi:inset 0 1.5px 0 #ffffff55,inset 0 -2px 0 #00000026;
+  --lift:0 10px 22px -10px #000a,0 3px 6px -2px #0005;
+  --spring:cubic-bezier(.34,1.56,.64,1)
+}
+body{background:radial-gradient(900px 520px at 85% -8%,color-mix(in srgb,var(--acc) 16%,transparent),transparent 62%),radial-gradient(800px 560px at -10% 108%,#6a5cff22,transparent 60%),var(--bg)}
+
+/* ---- دکمه‌ها: برجسته با نور از بالا ---- */
+button{transition:transform .18s var(--spring),box-shadow .18s,background .15s,opacity .15s}
+button.primary,button.round:not(.ghost),#addForm button{
+  background:linear-gradient(180deg,color-mix(in srgb,var(--acc) 76%,#fff) 0%,var(--acc) 48%,color-mix(in srgb,var(--acc) 78%,#000) 100%);
+  box-shadow:var(--hi),0 10px 20px -8px var(--glow),0 3px 6px #0004;text-shadow:0 1px 0 #ffffff33}
+button.primary:active,button.round:active,#addForm button:active{transform:translateY(2px) scale(.97);box-shadow:var(--hi),0 3px 8px -4px var(--glow)}
+button.round.ghost,button.icon:hover{box-shadow:var(--hi),0 4px 10px -5px #0006}
+button.danger{background:linear-gradient(180deg,#ff8a93,var(--red) 50%,#c4343f);box-shadow:var(--hi),0 8px 18px -8px #f0616daa}
+button.ok{background:linear-gradient(180deg,#58dc9f,#22b573 55%,#178f59);box-shadow:var(--hi),0 8px 18px -8px #22b573aa}
+
+/* ---- هدرها: شیشه‌ای ---- */
+#side header,#room>header{background:linear-gradient(135deg,color-mix(in srgb,var(--acc) 20%,var(--panel)),color-mix(in srgb,var(--panel) 92%,transparent) 70%);
+  -webkit-backdrop-filter:blur(18px) saturate(1.5);backdrop-filter:blur(18px) saturate(1.5);border-bottom:1px solid color-mix(in srgb,var(--line) 70%,transparent);box-shadow:0 12px 24px -16px #000b;position:relative;z-index:2}
+.appn{background:linear-gradient(90deg,var(--acc),color-mix(in srgb,var(--acc) 50%,#7c5cff));-webkit-background-clip:text;background-clip:text;color:transparent;font-weight:800;letter-spacing:-.2px}
+
+/* ---- آواتار: گوی براق ---- */
+.av{box-shadow:0 0 0 2px var(--panel),0 0 0 3.5px color-mix(in srgb,var(--acc) 50%,transparent),0 8px 14px -5px #000a,inset 0 3px 4px #ffffff66,inset 0 -5px 8px #0005!important;position:relative;overflow:hidden}
+.av::after{content:"";position:absolute;left:12%;top:6%;width:62%;height:42%;border-radius:50%;background:linear-gradient(180deg,#ffffff70,#ffffff00);pointer-events:none}
+
+/* ---- لیست گفتگوها: کارت‌های شناور ---- */
+#contacts,#callsList,#searchRes{padding:4px 8px 12px}
+#contacts li,#callsList li,#searchRes li{margin:6px 0;padding:10px 12px;border-radius:18px;
+  background:linear-gradient(180deg,color-mix(in srgb,var(--raise) 92%,#fff),var(--raise));border:1px solid color-mix(in srgb,var(--line) 60%,transparent);
+  box-shadow:0 8px 18px -12px #000c,inset 0 1px 0 #ffffff14;transition:transform .2s var(--spring),box-shadow .2s,background .15s}
+#contacts li:hover,#callsList li:hover,#searchRes li:hover{transform:translateY(-2px);box-shadow:0 14px 24px -14px #000d,inset 0 1px 0 #ffffff1f}
+#contacts li:active{transform:scale(.985)}
+#contacts li.on{background:linear-gradient(135deg,color-mix(in srgb,var(--acc) 24%,var(--raise)),var(--raise));border-color:color-mix(in srgb,var(--acc) 60%,transparent);box-shadow:0 12px 24px -12px var(--glow),inset 0 1px 0 #ffffff25}
+li.none{background:none!important;border:0!important;box-shadow:none!important}
+.badge{background:linear-gradient(180deg,color-mix(in srgb,var(--acc) 70%,#fff),var(--acc));box-shadow:0 4px 10px -3px var(--glow),inset 0 1px 0 #ffffff66}
+
+/* ---- تب‌ها و ورودی‌ها ---- */
+.stabs{padding:10px 12px 6px}.stabs button{transition:all .25s var(--spring)}
+.stabs .on{background:linear-gradient(180deg,color-mix(in srgb,var(--acc) 26%,var(--raise)),var(--raise));box-shadow:var(--hi),0 8px 16px -8px var(--glow);color:var(--txt);transform:translateY(-1px)}
+input,textarea{box-shadow:inset 0 2px 6px #0000002e,0 1px 0 #ffffff10}
+input:focus,textarea:focus{box-shadow:inset 0 2px 6px #0000002e,0 0 0 4px color-mix(in srgb,var(--acc) 28%,transparent)}
+#sendForm{background:linear-gradient(180deg,transparent,color-mix(in srgb,var(--panel) 80%,transparent));-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+
+/* ---- پیام‌ها: حباب‌های برجسته ---- */
+#msgs{background:radial-gradient(1000px 520px at 85% -12%,color-mix(in srgb,var(--acc) 14%,transparent),transparent 62%),radial-gradient(800px 500px at -10% 105%,#7c5cff1c,transparent 60%),var(--bg)}
+.msg.me{background:linear-gradient(155deg,color-mix(in srgb,var(--me) 78%,#fff),var(--me) 40%,var(--me2));box-shadow:0 10px 18px -10px color-mix(in srgb,var(--me) 85%,#000),0 2px 4px #0004,inset 0 1.5px 0 #ffffff40,inset 0 -2px 0 #0000001f}
+.msg.peer{background:linear-gradient(180deg,color-mix(in srgb,var(--peer) 90%,#fff),var(--peer));box-shadow:0 8px 16px -10px #000b,0 1px 3px #0003,inset 0 1px 0 #ffffff1f}
+.msg.new{animation:pop3d .38s var(--spring)}
+@keyframes pop3d{from{opacity:0;transform:perspective(500px) translateY(14px) rotateX(-14deg) scale(.9)}to{opacity:1;transform:none}}
+.msg.stk{box-shadow:none!important;background:none!important}
+
+/* ---- پنجره‌ها و برگه‌ها ---- */
+.box{background:linear-gradient(180deg,color-mix(in srgb,var(--panel) 96%,#fff),var(--panel))!important;border:1px solid color-mix(in srgb,var(--line) 70%,transparent);box-shadow:0 30px 60px -20px #000d,0 8px 18px -8px #0007,inset 0 1px 0 #ffffff1c!important;border-radius:24px!important;animation:boxIn .34s var(--spring)}
+@keyframes boxIn{from{opacity:0;transform:perspective(700px) translateY(26px) rotateX(10deg) scale(.95)}to{opacity:1;transform:none}}
+#sheetBtns button{background:linear-gradient(180deg,color-mix(in srgb,var(--raise) 90%,#fff),var(--raise));box-shadow:var(--hi),0 5px 10px -6px #0008;margin-block:3px}
+#sheetBtns button:active{transform:translateY(2px) scale(.985)}
+
+/* ---- صفحهٔ ورود: پس‌زمینهٔ متحرک و کارت شیشه‌ای ---- */
+#auth{position:relative;overflow:hidden;background:linear-gradient(125deg,#08121b,#0e2a3b 38%,#133a44 60%,#2b1e55);background-size:260% 260%;animation:aur 18s ease-in-out infinite}
+:root:not([data-theme=dark]):not([data-theme=amoled]) #auth{background-size:260% 260%}
+@keyframes aur{0%,100%{background-position:0 50%}50%{background-position:100% 50%}}
+#auth::before,#auth::after{content:"";position:absolute;border-radius:50%;filter:blur(60px);opacity:.55;pointer-events:none;animation:orb 14s ease-in-out infinite}
+#auth::before{width:300px;height:300px;background:#2cd1bc;left:-80px;top:-60px}
+#auth::after{width:340px;height:340px;background:#7c5cff;right:-100px;bottom:-80px;animation-delay:-7s}
+@keyframes orb{0%,100%{transform:translate(0,0) scale(1)}50%{transform:translate(40px,30px) scale(1.18)}}
+#authForm{position:relative;z-index:1;background:linear-gradient(160deg,#ffffff1f,#ffffff0d)!important;border:1px solid #ffffff33!important;-webkit-backdrop-filter:blur(22px) saturate(1.4);backdrop-filter:blur(22px) saturate(1.4);box-shadow:0 40px 70px -30px #000e,0 10px 24px -10px #0008,inset 0 1px 0 #ffffff55!important;color:#fff}
+#authForm h1{color:#fff;text-shadow:0 2px 10px #0006}#authForm .sub{color:#ffffffc8}
+#authForm input{background:#00000040;border-color:#ffffff22;color:#fff}#authForm input::placeholder{color:#ffffff99}
+#authForm .tabs{background:#00000033}#authForm .tabs button{color:#ffffffcc;background:none}#authForm .tabs button.on{background:#ffffff2e;color:#fff;box-shadow:var(--hi),0 6px 12px -6px #0008}
+#authForm .linkbtn{color:#bff7ef}
+.logo{filter:drop-shadow(0 10px 18px #2cd1bc66)!important;animation:logoF 4.5s ease-in-out infinite}@keyframes logoF{50%{transform:translateY(-4px) rotate(-3deg)}}
+#authHero{display:block;width:calc(100% + 20px);height:215px;margin:-12px -10px -6px;pointer-events:none}
+#authHero~.brand{display:none}
+
+/* ---- تماس ---- */
+#callBtns{background:linear-gradient(180deg,#ffffff24,#ffffff0d);box-shadow:0 20px 40px -16px #000c,inset 0 1px 0 #ffffff44}
+#callBtns button{box-shadow:var(--hi),0 8px 16px -8px #000a}
+@media (prefers-reduced-motion:reduce){#auth,#auth::before,#auth::after,.logo,.box{animation:none!important}}
+.field textarea,.field input{box-shadow:none!important}.field{box-shadow:inset 0 2px 6px #0000002e,0 1px 0 #ffffff10;border-radius:22px}
