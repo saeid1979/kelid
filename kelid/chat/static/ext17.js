@@ -7,6 +7,7 @@ const XT17 = (() => {
   const rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
   const cl = (v, a, b) => Math.max(a, Math.min(b, v));
   let P = null;
+  const glOK = (() => { try { const c = document.createElement('canvas'); return !!(window.THREE && (c.getContext('webgl2') || c.getContext('webgl'))); } catch (e) { return false; } })();
 
   // ---------- امتیاز بین دو نفر ----------
   const SK = (peer) => 'xt17s_' + peer;
@@ -14,7 +15,7 @@ const XT17 = (() => {
   const addSc = (peer, i) => { const s = getSc(peer); s[i]++; try { localStorage.setItem(SK(peer), JSON.stringify(s)); } catch (e) { /* ignore */ } return s; };
 
   // ---------- بازی‌ها ----------
-  const D = {};
+  const D = {}; window.__XT17D = D;
   const txt = (c, s, x, y, size, col, al) => { c.font = 'bold ' + (size || 18) + 'px sans-serif'; c.fillStyle = col || '#fff'; c.textAlign = al || 'center'; c.textBaseline = 'middle'; c.fillText(s, x, y); };
 
   /* ----- هاکی روی هوا ----- */
@@ -355,11 +356,13 @@ const XT17 = (() => {
     const x = el('button', '', '✕'); x.type = 'button'; x.style.cssText = 'font:inherit;font-size:20px;border:0;border-radius:12px;padding:4px 12px;background:rgba(255,255,255,.14);color:#fff'; x.onclick = () => end(true);
     hd.append(x, t, sc);
     const st = el('div'); st.id = 'g2st'; st.style.cssText = 'flex:none;text-align:center;padding:4px 10px;min-height:26px;font-size:14px;color:#cfd8dc';
-    const wrap = el('div'); wrap.style.cssText = 'flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:4px';
+    const wrap = el('div'); wrap.style.cssText = 'flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:4px;position:relative';
     const cv = el('canvas'); cv.width = W * 2; cv.height = H * 2; cv.style.cssText = 'max-width:100%;max-height:100%;aspect-ratio:' + W + '/' + H + ';border-radius:12px;touch-action:none;background:#000'; wrap.append(cv);
+    const hud = el('div'); hud.id = 'g2h'; hud.style.cssText = 'position:absolute;left:50%;top:10px;transform:translateX(-50%);pointer-events:none;font-weight:bold;font-size:20px;text-shadow:0 2px 6px #000;white-space:nowrap;text-align:center'; wrap.append(hud);
+    const jy = el('div'); jy.id = 'g2j'; jy.style.cssText = 'position:absolute;pointer-events:none;display:none;width:90px;height:90px;border-radius:50%;border:3px solid rgba(255,255,255,.45);background:rgba(255,255,255,.08)'; const jt = el('div'); jt.style.cssText = 'position:absolute;width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.55);left:25px;top:25px'; jy.append(jt); wrap.append(jy); P.joy = jy; P.joyT = jt; P.hud = hud; P.wrap = wrap;
     const bar = el('div'); bar.id = 'g2b'; bar.style.cssText = 'flex:none;display:flex;gap:8px;justify-content:center;padding:6px 10px 12px;min-height:50px;flex-wrap:wrap';
     box.append(hd, st, wrap, bar); document.body.append(box);
-    P.box = box; P.cv = cv; P.c = cv.getContext('2d'); P.c.scale(2, 2); P.st = st; P.bar = bar;
+    P.box = box; P.cv = cv; if (!D[P.game].gl) { P.c = cv.getContext('2d'); P.c.scale(2, 2); } P.st = st; P.bar = bar;
     const pos = (e) => { const r = cv.getBoundingClientRect(); let x = ((e.clientX - r.left) / r.width) * W, y = ((e.clientY - r.top) / r.height) * H; if (P.flip) { x = W - x; y = H - y; } return [x, y]; };
     const pe = (ty) => (e) => { e.preventDefault(); if (!P || !P.G || !P.G.pointer) return; const [x, y] = pos(e); if (ty === 'd') { try { cv.setPointerCapture(e.pointerId); } catch (er) { /* ignore */ } P.down = true; } if (ty === 'm' && !P.down) return; if (ty === 'u') P.down = false; P.G.pointer(ty, x, y); };
     cv.addEventListener('pointerdown', pe('d')); cv.addEventListener('pointermove', pe('m')); cv.addEventListener('pointerup', pe('u')); cv.addEventListener('pointercancel', pe('u'));
@@ -369,11 +372,11 @@ const XT17 = (() => {
   // امتیاز را از دید «من» ذخیره می‌کنیم: index 0 = من، 1 = حریف
   const mySc = (peer) => getSc(peer);
   function refresh() { if (!P || !P.box) return; const s = mySc(P.peer); P.box.querySelector('#g2s').textContent = 'تو ' + FA(s[0]) + ' – ' + FA(s[1]) + ' ' + titleOf(P.peer).slice(0, 10); }
-  function setBar(items) { if (!P || !P.bar) return; P.bar.textContent = ''; items.forEach((it) => { const b = el('button', '', it.label); b.type = 'button'; b.style.cssText = 'font:inherit;font-size:16px;border:0;border-radius:14px;padding:10px 18px;background:#7c5cff;color:#fff'; b.onclick = it.fn; P.bar.append(b); }); }
+  function setBar(items) { if (!P || !P.bar) return; P.bar.textContent = ''; items.forEach((it) => { const b = el('button', '', it.label); b.type = 'button'; b.style.cssText = 'font:inherit;font-size:16px;border:0;border-radius:14px;padding:10px 18px;background:#7c5cff;color:#fff'; if (it.down) { b.style.cssText += ';font-size:20px;padding:12px 26px;touch-action:none'; b.onpointerdown = (e) => { e.preventDefault(); it.fn(); }; } else b.onclick = it.fn; P.bar.append(b); }); }
   function setStatus(s) { if (P && P.st) P.st.textContent = s || ''; }
   function begin() {
-    const def = D[P.game]; P.over = -1; P.flip = !P.host && def.rt && ['hk', 'pg', 'tw'].includes(P.game); P.down = false; clearInterval(P.tm); if (P.G && P.G.dispose) P.G.dispose();
-    const env = { host: P.host, me: P.host ? 0 : 1, send: (a, x, gap) => { const now = performance.now(); if (gap && now - (P.lastIn || 0) < gap) return; P.lastIn = now; send(a, x); }, sendEv: (x) => send('ev', x), setBar, setStatus, over: (w) => finish(w) };
+    const def = D[P.game]; P.over = -1; P.flip = !P.host && def.rt && !def.gl && ['hk', 'pg', 'tw'].includes(P.game); if (P.hud) P.hud.textContent = ''; if (P.joy) P.joy.style.display = 'none'; P.down = false; clearInterval(P.tm); if (P.G && P.G.dispose) P.G.dispose();
+    const env = { host: P.host, me: P.host ? 0 : 1, send: (a, x, gap) => { const now = performance.now(); if (gap && now - (P.lastIn || 0) < gap) return; P.lastIn = now; send(a, x); }, sendEv: (x) => send('ev', x), setBar, setStatus, over: (w) => finish(w), cv: P.cv, W, H, hud: (t) => { if (P && P.hud && P.hud.textContent !== t) P.hud.textContent = t; }, joy: (on, ox, oy, vx, vy) => { const j = P && P.joy; if (!j) return; j.style.display = on ? 'block' : 'none'; if (on) { const r = P.cv.getBoundingClientRect(), wr = P.wrap.getBoundingClientRect(); j.style.left = (r.left - wr.left + (ox / W) * r.width - 45) + 'px'; j.style.top = (r.top - wr.top + (oy / H) * r.height - 45) + 'px'; P.joyT.style.left = (25 + vx * 30) + 'px'; P.joyT.style.top = (25 + vy * 30) + 'px'; } } };
     P.env = env; setBar([]); setStatus(def.hint); P.G = def.make(env); refresh();
     if (P.box) P.box.querySelector('#g2t').textContent = def.ico + ' ' + def.name;
     let last = performance.now(), snapT = 0;
@@ -392,7 +395,7 @@ const XT17 = (() => {
   }
   function end(notify) { const p = P; if (!p) return; if (notify) send('end'); clearInterval(p.tm); if (p.G && p.G.dispose) p.G.dispose(); P = null; if (p.box) p.box.remove(); }
   function invite(key, game) {
-    if (isGroup(key) || isBot(key)) return toast('بازی دو نفره فقط در گفتگوی دو نفره است'); if (P) return toast('یک بازی باز است'); if (typeof call !== 'undefined' && call) return toast('در تماس نمی‌توانی بازی را شروع کنی');
+    if (isGroup(key) || isBot(key)) return toast('بازی دو نفره فقط در گفتگوی دو نفره است'); if (P) return toast('یک بازی باز است'); if (D[game].gl && !glOK) return toast('این گوشی سه‌بعدی (WebGL) را پشتیبانی نمی‌کند'); if (typeof call !== 'undefined' && call) return toast('در تماس نمی‌توانی بازی را شروع کنی');
     P = { peer: key, host: true, game, waiting: true }; mount(); P.box.querySelector('#g2t').textContent = D[game].ico + ' ' + D[game].name; setStatus('⏳ منتظر پذیرفتن ' + titleOf(key) + '…'); setBar([]); refresh();
     send('inv', { g: game }); toast('دعوت فرستاده شد');
   }
@@ -400,7 +403,7 @@ const XT17 = (() => {
     const from = d.from, a = String(b.a || '');
     if (a === 'inv') {
       const g = String(b.g || ''); if (!D[g]) return;
-      if (P && P.peer === from) return; if (P || (typeof call !== 'undefined' && call)) return sendCtl(from, { k: 'g2', a: 'busy' });
+      if (D[g].gl && !glOK) return sendCtl(from, { k: 'g2', a: 'nogl' }); if (P && P.peer === from) return; if (P || (typeof call !== 'undefined' && call)) return sendCtl(from, { k: 'g2', a: 'busy' });
       pushMsg(from, { id: uid(), me: false, sys: true, t: D[g].ico + ' ' + titleOf(from) + ' تو را به بازی «' + D[g].name + '» دعوت کرد', ts: Date.now() });
       if (document.visibilityState !== 'visible') notify(titleOf(from), { body: D[g].ico + ' دعوت به بازی ' + D[g].name, tag: 'g2' });
       openSheet(D[g].ico + ' ' + titleOf(from) + ' تو را به «' + D[g].name + '» دعوت کرد', [
@@ -411,6 +414,7 @@ const XT17 = (() => {
     if (!P || P.peer !== from) return;
     if (a === 'acc' && P.waiting) { P.waiting = false; begin(); }
     else if (a === 'rej') { toast(titleOf(from) + ' نخواست بازی کند'); end(false); }
+    else if (a === 'nogl') { toast('گوشی ' + titleOf(from) + ' از بازی سه‌بعدی پشتیبانی نمی‌کند'); end(false); }
     else if (a === 'busy') { toast(titleOf(from) + ' مشغول است'); end(false); }
     else if (a === 'end') { toast(titleOf(from) + ' بازی را بست'); end(false); }
     else if (a === 'rs') begin();
@@ -419,10 +423,12 @@ const XT17 = (() => {
     else if (a === 'ev' && P.G && P.G.ev) P.G.ev(b);
   }
   function menu(classic) {
-    const items = []; ORDER.forEach(([id, hdr]) => { items.push({ label: D[id].ico + ' ' + D[id].name, fn: () => invite(S.cur, id) }); });
+    const ids = Object.keys(D).filter((id) => !(glOK ? D[id].gl === false : D[id].gl) || true).filter((id) => !(D[id].replaces && glOK)).filter((id) => !D[id].gl || glOK);
+    ids.sort((a, b) => (D[b].gl ? 1 : 0) - (D[a].gl ? 1 : 0));
+    const items = ids.map((id) => ({ label: D[id].ico + ' ' + D[id].name + (D[id].gl ? '  ✨ سه‌بعدی' : ''), fn: () => invite(S.cur, id) }));
     items.push({ label: '📜 بازی‌های کلاسیک در چت (دوز، شطرنج، اتللو…)', fn: () => classic && classic() });
-    openSheet('👫 بازی‌های دو نفره — ۹ بازی گرافیکی', items);
+    openSheet('👫 بازی‌های دو نفره — ' + FA(ids.length) + ' بازی گرافیکی', items);
   }
-  return { menu, invite, onCtl, end, close: () => end(true), isOpen: () => !!P, _t: { P: () => P, D, begin } };
+  return { menu, invite, onCtl, end, close: () => end(true), isOpen: () => !!P, _t: { P: () => P, D, begin, glOK, W, H } };
 })();
 window.XT17 = XT17;

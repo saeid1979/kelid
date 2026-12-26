@@ -215,7 +215,7 @@ const XT = (() => {
   function gamesHub() {
     const two = [['ttt', '❌ دوز'], ['c4', '🔴 چهار در ردیف'], ['rps', '✊ سنگ، کاغذ، قیچی'], ['chess', '♟️ شطرنج'], ['rev', '⚫ اتللو'], ['mem', '🧠 بازی حافظه']];
     openSheet('🎮 بازی‌ها و قصه‌ها', [
-      { label: '👫 بازی‌های دو نفره — ۹ بازی گرافیکی + کلاسیک', fn: () => XT17.menu(() => openSheet('📜 کلاسیک', two.map(([id, l]) => ({ label: l, fn: () => startGame(id) })))) },
+      { label: '👫 بازی‌های دو نفره — ۷ بازی سه‌بعدی + ۹ بازی گرافیکی', fn: () => XT17.menu(() => openSheet('📜 کلاسیک', two.map(([id, l]) => ({ label: l, fn: () => startGame(id) })))) },
       { label: '🧒 بازی‌های کودکان (۶ تا ۱۲ سال) — ۳۸ بازی', fn: () => kidMenu() },
       { label: '👥 بازی‌های گروهی', fn: () => openSheet('👥 گروهی', [
         { label: '🎲 مجموعهٔ ۲۱ بازی گروهی', fn: () => XT9.menu(S.cur) },
