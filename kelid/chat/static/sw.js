@@ -1,5 +1,5 @@
 // فقط پوسته برنامه کش می‌شود؛ هیچ داده‌ی API یا پیامی کش نمی‌شود.
-const V = 'pc-v111', SHELL = ['/', '/app.js', '/i18n.js', '/ext12.js', '/ext13.js', '/ext14.js', '/ext15.js', '/ext16.js', '/ext17.js', '/three.min.js', '/ext18.js', '/ext19.js', '/ext20.js', '/ext21.js', '/ext22.js', '/polish.css', '/stories.js', '/kidgames.js', '/ext.js', '/ext2.js', '/ext3.js', '/ext3m.js', '/ext4.js', '/ext5.js', '/ext6.js', '/ext7.js', '/ext8.js', '/ext9d.js', '/ext9.js', '/ext10.js', '/ext11.js', '/style.css', '/manifest.json', '/icon-192.png'];
+const V = 'pc-v112', SHELL = ['/', '/app.js', '/i18n.js', '/ext12.js', '/ext13.js', '/ext14.js', '/ext15.js', '/ext16.js', '/ext17.js', '/three.min.js', '/ext18.js', '/ext19.js', '/ext20.js', '/ext21.js', '/ext22.js', '/polish.css', '/stories.js', '/kidgames.js', '/ext.js', '/ext2.js', '/ext3.js', '/ext3m.js', '/ext4.js', '/ext5.js', '/ext6.js', '/ext7.js', '/ext8.js', '/ext9d.js', '/ext9.js', '/ext10.js', '/ext11.js', '/style.css', '/manifest.json', '/icon-192.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(V).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== V).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {

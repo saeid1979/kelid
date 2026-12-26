@@ -1382,7 +1382,7 @@ async function getMedia(video) {
     catch (e2) {
       window.__mediaErr += ' | ' + (e2 && e2.name);
       if (!video || (e2 && e2.name === 'NotAllowedError')) throw e2;
-      st = await gum({ audio: true, video: false }); toast('دوربین کار نکرد؛ فقط صدا وصل شد');
+      st = await gum({ audio: true, video: false }); toast('دوربین کار نکرد؛ فقط صدا وصل شد — خطا: ' + (window.__mediaErr || '?'), 9000);
     }
   }
   const at = st.getAudioTracks()[0], vt = st.getVideoTracks()[0]; if (at) at.contentHint = 'speech'; if (vt) vt.contentHint = 'motion';
@@ -1665,7 +1665,7 @@ $('#modalClose').onclick = () => ($('#modal').hidden = true);
 $('#btnAccept').onclick = async () => { const p = S.peers.get(S.cur); if (!p) return; await kvSet('peer:' + p.name, { fp: p.fp, jwk: p.jwk }); p.changed = false; $('#keyWarn').hidden = true; pushMsg(p.name, { id: '', me: false, sys: true, t: '🔑 کلید امنیتی جدید پذیرفته شد', ts: Date.now() }); };
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.cur) { const c = contact(S.cur); if (c.unread) { c.unread = 0; saveContacts(); } markRead(S.cur); refreshPresence(); } });
 
-let toastT; function toast(t) { const e = $('#toast'); e.textContent = t; e.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => (e.hidden = true), 3500); }
+let toastT; function toast(t, ms) { const e = $('#toast'); e.textContent = t; e.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => (e.hidden = true), ms || 3500); }
 
 /* ---------- پوسته (شب / روز / خودکار) ---------- */
 function applyTheme(t) {
