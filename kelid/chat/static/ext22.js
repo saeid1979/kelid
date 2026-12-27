@@ -34,12 +34,13 @@ const XT22 = (() => {
     sc.add(ch.root); X()._t.animate(ch, t, it.act);
     const h = ch.size.y + 0.2, d = Math.max(h, ch.size.x * 1.1) / 2 / Math.tan((28 * Math.PI) / 360) * 1.12; cam.position.set(0, h * 0.55, d); cam.lookAt(0, h * 0.47, 0);
     R.render(sc, cam); it.cx.clearRect(0, 0, 240, 240); it.cx.drawImage(R.domElement, 0, 0, 240, 240); sc.remove(ch.root);
+    if (!it.play) { it.cx.fillStyle = 'rgba(0,0,0,.45)'; it.cx.beginPath(); it.cx.arc(206, 206, 24, 0, 6.3); it.cx.fill(); it.cx.fillStyle = '#fff'; it.cx.beginPath(); it.cx.moveTo(198, 194); it.cx.lineTo(198, 218); it.cx.lineTo(218, 206); it.cx.fill(); }
   }
   function loop(n) {
     raf = 0; let any = false;
-    for (const it of items) { if (!it.cv.isConnected) { items.delete(it); continue; } if (it.vis) any = true; }
-    if (!any || document.hidden) { if (items.size) raf = setTimeout(() => loop(performance.now()), 400); return; }
-    if (n - lastF >= 40) { lastF = n; for (const it of items) if (it.vis && boot()) drawOne(it, (n - it.t0) / 1000); }
+    for (const it of items) { if (!it.cv.isConnected) { items.delete(it); continue; } if (it.play && n > it.stopAt) { it.play = false; if (R) drawOne(it, 0.4); } if (it.vis && it.play) any = true; }
+    if (!any) return; if (document.hidden) { raf = setTimeout(() => { raf = 0; kick(); }, 500); return; }
+    if (n - lastF >= 40) { lastF = n; for (const it of items) if (it.vis && it.play && boot()) drawOne(it, (n - it.t0) / 1000); }
     raf = requestAnimationFrame(loop);
   }
   function kick() { if (!raf) raf = requestAnimationFrame(loop); }
@@ -51,8 +52,8 @@ const XT22 = (() => {
     items.add(it); cv.dataset.live = id + ':' + act;
     if (!io && window.IntersectionObserver) io = new IntersectionObserver((es) => { es.forEach((e) => { const x = [...items].find((i) => i.cv === e.target); if (x) { x.vis = e.isIntersecting; if (x.vis) kick(); } }); }, { threshold: 0.05 });
     if (io) io.observe(cv); else it.vis = true;
-    cv.onclick = () => { it.t0 = performance.now(); if (window.XT18sfx && window.XT18sfx.tap) window.XT18sfx.tap(); };
-    drawOne(it, 0.4); kick(); return cv;
+    cv.onclick = () => { it.t0 = performance.now(); it.play = true; it.stopAt = it.t0 + 4500; if (window.XT18sfx && window.XT18sfx.tap) window.XT18sfx.tap(); kick(); };
+    cv.title = 'برای دیدن حرکت بزن'; drawOne(it, 0.4); return cv;
   }
   let chatPick = null; const thumbs = {};
   function openChat() {
@@ -116,7 +117,7 @@ const XT22 = (() => {
   function setMine(id) {
     try { localStorage.setItem('avChar', id); } catch (e) { /* ignore */ }
     if (av.on && av.me) { av.sc.remove(av.me.root); av.me = X()._t.make(id); av.meId = id; av.sc.add(av.me.root); addMouth(av.me); placeChars(); }
-    const c = gc(); if (c && c.t0) { sendCtl(c.peer, { k: 'av', c: id }); }
+    const c = gc(); if (c) { c.avOn = true; if (c.t0) sendCtl(c.peer, { k: 'av', c: id }); }
   }
   function avStart(c) {
     if (av.on || !glOK() || !X() || !X()._t.lights) return; const host = document.getElementById('call'); if (!host) return;
@@ -160,11 +161,12 @@ const XT22 = (() => {
     const c = gc(); if (!c) return toast('فقط داخل تماس'); if (!glOK()) return toast('این گوشی سه‌بعدی (WebGL) ندارد');
     const old = document.getElementById('avPick'); if (old) { old.remove(); return; }
     const p = document.createElement('div'); p.id = 'avPick'; p.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:70;background:#0d121cf5;color:#fff;border-radius:18px 18px 0 0;padding:10px 10px calc(14px + env(safe-area-inset-bottom));direction:rtl';
-    const hd = document.createElement('div'); hd.style.cssText = 'display:flex;gap:8px;margin-bottom:8px'; const tt = document.createElement('b'); tt.style.flex = '1'; tt.textContent = '🧸 شخصیت من در تماس صوتی (با صدایت لب می‌زند)'; const x = document.createElement('button'); x.textContent = '✕'; x.style.cssText = 'font:inherit;background:none;border:0;color:#fff;font-size:20px'; x.onclick = () => p.remove(); hd.append(tt, x);
+    const hd = document.createElement('div'); hd.style.cssText = 'display:flex;gap:8px;margin-bottom:8px'; const tt = document.createElement('b'); tt.style.flex = '1'; tt.textContent = '🧸 آواتار سه‌بعدی تماس — با انتخاب شخصیت روشن می‌شود'; const x = document.createElement('button'); x.textContent = '✕'; x.style.cssText = 'font:inherit;background:none;border:0;color:#fff;font-size:20px'; x.onclick = () => p.remove(); hd.append(tt, x);
+    if (c.avOn) { const off = document.createElement('button'); off.textContent = '⏹ خاموش کردن آواتار'; off.style.cssText = 'font:inherit;border:1px solid #ffffff33;border-radius:14px;padding:8px 12px;color:#fff;background:#b3261e;margin-bottom:8px'; off.onclick = () => { c.avOn = false; p.remove(); toast('آواتار خاموش شد'); }; p.append(hd, off); } else p.append(hd);
     const gr = document.createElement('div'); gr.style.cssText = 'display:flex;gap:8px;overflow-x:auto;padding-bottom:4px';
     try { X().initStamps(); } catch (e) { /* ignore */ } const SN = X()._t.SNAP;
     X().IDS.forEach((id) => { const b = document.createElement('button'); b.style.cssText = 'flex:none;width:84px;border:1px solid #ffffff22;border-radius:14px;background:' + (id === myAv() ? '#14b8a655' : '#ffffff10') + ';color:#fff;padding:4px;display:flex;flex-direction:column;align-items:center;gap:2px;font:inherit;font-size:12px'; if (SN[id]) { if (!thumbs[id]) thumbs[id] = SN[id].toDataURL('image/png'); const im = document.createElement('img'); im.src = thumbs[id]; im.style.cssText = 'width:72px;height:72px'; b.append(im); } const l = document.createElement('span'); l.textContent = NM()[id] || id; b.append(l); b.onclick = () => { setMine(id); p.remove(); toast('شخصیت تو: ' + (NM()[id] || id)); }; gr.append(b); });
-    p.append(hd, gr); document.body.append(p);
+    p.append(gr); document.body.append(p);
   }
 
   /* ============ ۳) تغییر صدا ============ */
@@ -230,6 +232,7 @@ const XT22 = (() => {
   function onCtl(d, b) {
     const c = gc(); if (!c || c.peer !== d.from) return; const id = String(b.c || ''); if (!X() || !X()._t.BUILD[id]) return;
     (window.__peerAv = window.__peerAv || {})[d.from] = id;
+    if (c.avOn && !c.avAck) { c.avAck = 1; try { sendCtl(c.peer, { k: 'av', c: myAv() }); } catch (e) { /* ignore */ } }
     if (av.on && av.peer) { av.sc.remove(av.peer.root); av.peer = X()._t.make(id); av.peerId = id; av.sc.add(av.peer.root); addMouth(av.peer); av.peer.base = -0.2; placeChars(); }
   }
   setInterval(() => {
@@ -238,10 +241,9 @@ const XT22 = (() => {
     if (!c) { if (av.on) avStop(); if (vox.ctx) voxTeardown(); vox.id = 'normal'; vox.callId = null; const b = document.getElementById('cVox'); if (b) b.classList.remove('on'); return; }
     if (vox.callId !== c.id) { vox.callId = c.id; vox.id = 'normal'; voxTeardown(); }
     if (vox.id !== 'normal' && c.pc && (vox.pc !== c.pc)) voxApply();
-    const want = !!(c.t0 && c.pc && !c.video && !c.group && !(window.__noAv));
+    const want = !!(c.t0 && c.pc && !c.video && !c.group && c.avOn);
     const host = document.getElementById('call'); if (host) host.classList.toggle('video', !!c.video);
     if (want && !av.on) avStart(c); else if (!want && av.on) avStop();
-    if (c.t0 && !c.avSent && c.pc) { c.avSent = 1; try { sendCtl(c.peer, { k: 'av', c: myAv() }); } catch (e) { /* ignore */ } }
   }, 700);
   const hook = () => { const a = document.getElementById('cVox'); if (a && !a._v) { a._v = 1; a.onclick = openVox; } const b = document.getElementById('cAv'); if (b && !b._v) { b._v = 1; b.onclick = openAvPicker; } };
   if (document.readyState !== 'loading') hook(); else document.addEventListener('DOMContentLoaded', hook);

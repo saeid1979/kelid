@@ -316,12 +316,12 @@ const FX = (() => {
 
   /* ---------- فهرست برای رابط ---------- */
   const LIST = {
-    filter: [['cartoon', '🎨', 'کارتونی'], ['neon', '💡', 'نئون'], ['pixel', '👾', 'پیکسلی'], ['thermal', '🌡️', 'حرارتی'], ['vintage', '📽️', 'فیلم قدیمی'], ['psy', '🌈', 'روانگردان'], ['negative', '🌀', 'منفی'], ['ghost', '👻', 'روح'], ['wave', '🌊', 'موج آب'], ['mirror', '🪞', 'قرینه'], ['kaleido', '🔮', 'کالیدوسکوپ']],
-    bg: [['blur', '🫧', 'تاری پس‌زمینه'], ['space', '🪐', 'فضا'], ['beach', '🏖️', 'ساحل غروب'], ['forest', '🧚', 'جنگل جادویی'], ['cyber', '🌃', 'شهر نئونی'], ['hearts', '💗', 'قلب‌ها'], ['matrix', '💻', 'ماتریکس'], ['clouds', '🌤️', 'ابر و رنگین‌کمان']],
-    face: [['dog', '🐶', 'سگ'], ['cat', '🐱', 'گربه'], ['clown', '🤡', 'دلقک'], ['devil', '😈', 'شیطان'], ['angel', '😇', 'فرشته'], ['glasses', '😎', 'عینک'], ['crown', '👑', 'تاج'], ['love', '😍', 'عاشق'], ['alien', '👽', 'بیگانه'], ['gentle', '🎩', 'آقای سبیلو'], ['bigEyes', '👀', 'چشم درشت'], ['popEyes', '🤪', 'چشم‌های بیرون‌زده'], ['bigHead', '🎈', 'کله‌گنده'], ['bigMouth', '👄', 'دهن گنده'], ['bigNose', '👃', 'دماغ گنده'], ['fish', '🐟', 'چشم ماهی'], ['pig', '🐷', 'خوک'], ['monkey', '🐵', 'میمون'], ['rabbit', '🐰', 'خرگوش دندون‌گنده'], ['bear', '🐻', 'خرس'], ['tiger', '🐯', 'ببر'], ['unicorn', '🦄', 'تک‌شاخ'], ['pirate', '🏴‍☠️', 'دزد دریایی'], ['santa', '🎅', 'بابانوئل'], ['cowboy', '🤠', 'کابوی'], ['nerd', '🤓', 'اُمُل'], ['cry', '😭', 'گریه'], ['rainbowMouth', '🌈', 'رنگین‌کمان از دهن'], ['fireBreath', '🐉', 'آتش از دهن'], ['kiss', '😘', 'بوسه'], ['tongue', '😛', 'زبون‌درازی'], ['sweat', '😅', 'عرق‌ریزان'], ['party', '🥳', 'جشن'], ['robot', '🤖', 'ربات'], ['zombie', '🧟', 'زامبی'], ['vampire', '🧛', 'خون‌آشام'], ['flowers', '🌸', 'تاج گل'], ['googly', '👀', 'چشم‌های بامزه'], ['cyclops', '👁️', 'یک‌چشم'], ['laugh', '😂', 'خنده‌دار'], ['wide', '↔️', 'پهن‌شده'], ['tall', '↕️', 'کشیده'], ['skinny', '🥒', 'لاغر'], ['tinyHead', '🔬', 'کله‌ریز'], ['jelly', '🍮', 'ژله‌ای'], ['tinyEyes', '🐜', 'چشم‌ریز'], ['bigForehead', '🧠', 'پیشونی‌گنده']],
-    rain: [['confetti', '🎉', 'کاغذ رنگی'], ['loveRain', '💖', 'بارش قلب'], ['snow', '❄️', 'برف'], ['stars', '🌟', 'ستاره'], ['money', '💸', 'بارش پول']],
+    filter: [['cartoon', '🎨', 'کارتونی'], ['neon', '💡', 'نئون'], ['vintage', '📽️', 'فیلم قدیمی'], ['mirror', '🪞', 'قرینه']],
+    bg: [['blur', '🫧', 'تاری پس‌زمینه'], ['space', '🪐', 'فضا']],
+    face: [],
+    rain: [['confetti', '🎉', 'کاغذ رنگی'], ['loveRain', '💖', 'بارش قلب'], ['snow', '❄️', 'برف']],
   };
-  const kind = (id) => (FILTERS[id] ? 'filter' : BG[id] ? 'bg' : FACE[id] ? 'face' : RAINS[id] ? 'rain' : null);
+  const kind = (id) => !Object.values(LIST).some((a) => a.some((x) => x[0] === id)) ? null : (FILTERS[id] ? 'filter' : BG[id] ? 'bg' : FACE[id] ? 'face' : RAINS[id] ? 'rain' : null);
 
   /* ---------- حلقه پردازش ---------- */
   function toML(W, H, m) { const sc = m / Math.max(W, H), w = Math.round(W * sc), h = Math.round(H * sc); if (mlc.width !== w || mlc.height !== h) { mlc.width = w; mlc.height = h; } mlx.drawImage(src, 0, 0, w, h); }

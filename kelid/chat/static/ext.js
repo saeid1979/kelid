@@ -212,7 +212,7 @@ const XT = (() => {
     if (!g.apply(m.gm.s, me, mv)) return;
     await refreshMsg(key, m); sendCtl(key, { k: 'gmv', gid: m.id, mv });
   }
-  function classicMenu() { openSheet('📜 بازی‌های کلاسیک دو نفره', [['ttt', '❌ دوز'], ['c4', '🔴 چهار در ردیف'], ['rps', '✊ سنگ، کاغذ، قیچی'], ['chess', '♟️ شطرنج'], ['rev', '⚫ اتللو'], ['mem', '🧠 بازی حافظه']].map(([id, l]) => ({ label: l, fn: () => startGame(id) }))); }
+  function classicMenu() { openSheet('📜 بازی‌های کلاسیک دو نفره', [['rps', '✊ سنگ، کاغذ، قیچی'], ['chess', '♟️ شطرنج'], ['rev', '⚫ اتللو'], ['mem', '🧠 بازی حافظه']].map(([id, l]) => ({ label: l, fn: () => startGame(id) }))); }
   function gamesMenu() {
     if (!S.cur) return toast('اول یک گفتگو را باز کن');
     openSheet('🎮 بازی‌ها', [
@@ -230,13 +230,12 @@ const XT = (() => {
     ]);
   }
   function storiesMenu() {
-    openSheet('📖 قصه، درس و کارتون', [
+    openSheet('📖 قصه و درس', [
       { label: '🌙 قصه‌های صوتی آرام‌بخش کودکان (۶ تا ۹ سال)', fn: () => XTS.menu() },
       { label: '📚 درس‌های دوم ابتدایی (ریاضی و…)', fn: () => XT16.open() },
-      { label: '🎬 کارتون‌ساز (ساخت فیلم کارتونی خودت)', fn: () => XT14.open() },
     ]);
   }
-  function gamesHub() { openSheet('🎮 بازی‌ها و قصه‌ها', [{ label: '🎮 بازی‌ها', fn: () => gamesMenu() }, { label: '📖 قصه، درس و کارتون', fn: () => storiesMenu() }]); }
+  function gamesHub() { openSheet('🎮 بازی‌ها و قصه‌ها', [{ label: '🎮 بازی‌ها', fn: () => gamesMenu() }, { label: '📖 قصه و درس', fn: () => storiesMenu() }]); }
   function kidMenu() {
     if (!window.KIDG) return;
     const { games, cats } = KIDG;
@@ -491,7 +490,7 @@ const XT = (() => {
     openSheet('منو', [
       { head: '🎮 بازی و قصه' },
       { label: '🎮 بازی‌ها (داخل یک گفتگو)', fn: () => gamesMenu() },
-      { label: '📖 قصه، درس و کارتون', fn: () => storiesMenu() },
+      { label: '📖 قصه و درس', fn: () => storiesMenu() },
       ...XT11.menuGroup(),
       { head: '💬 گفتگو', acc: true },
       { label: '👥 گروه جدید', fn: () => $('#btnGroup').click() },
@@ -524,7 +523,7 @@ const XT = (() => {
     openSheet('افزودن', [
       { head: '🎮 بازی و قصه' },
       { label: '🎮 بازی‌ها (اسم و فامیل، سه‌بعدی، نقاشی…)', fn: () => gamesMenu() },
-      { label: '📖 قصه، درس و کارتون', fn: () => storiesMenu() },
+      { label: '📖 قصه و درس', fn: () => storiesMenu() },
       { head: '📎 ارسال' },
       { label: '🖼️ عکس و فایل', fn: () => $('#fileIn').click() },
       { label: '👁️ عکس یک‌بار دیدن', fn: () => { window.__vo = true; $('#fileIn').click(); } },

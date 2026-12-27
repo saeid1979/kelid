@@ -98,73 +98,6 @@ const XT17 = (() => {
     },
   };
 
-  /* ----- مار دو نفره ----- */
-  D.sn = {
-    name: 'مار دو نفره', ico: '🐍', rt: true, hint: 'روی صفحه بکش (به بالا، پایین، چپ یا راست) تا مارت بچرخد. میوه‌ها را بخور و به دیوار و مارها نخور!',
-    make(env) {
-      const C = 18, Rw = 28, Z = 20, DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
-      const s = { sn: [[[5, 8], [4, 8], [3, 8]], [[12, 20], [13, 20], [14, 20]]], d: [1, 3], nd: [1, 3], f: [], t: 0, over: -1, cd: 1.2 };
-      const occ = (x, y) => s.sn.some((a) => a.some((q) => q[0] === x && q[1] === y)) || s.f.some((q) => q[0] === x && q[1] === y);
-      const food = () => { for (let i = 0; i < 200; i++) { const x = rnd(0, C - 1), y = rnd(0, Rw - 1); if (!occ(x, y)) { s.f.push([x, y]); return; } } };
-      for (let i = 0; i < 4; i++) food();
-      let sx = 0, sy = 0, sd = false;
-      return {
-        _s: s,
-        step(dt) {
-          if (s.over >= 0) return; if (s.cd > 0) { s.cd -= dt; return; }
-          s.t += dt; if (s.t < 0.13) return; s.t = 0;
-          const nh = [0, 1].map((i) => { s.d[i] = s.nd[i]; const h = s.sn[i][0]; return [h[0] + DX[s.d[i]], h[1] + DY[s.d[i]]]; }), dead = [false, false];
-          for (let i = 0; i < 2; i++) { const h = nh[i]; if (h[0] < 0 || h[1] < 0 || h[0] >= C || h[1] >= Rw) dead[i] = true; for (let j = 0; j < 2; j++) { const body = s.sn[j]; for (let k = 0; k < body.length - 1; k++) if (body[k][0] === h[0] && body[k][1] === h[1]) dead[i] = true; } }
-          if (nh[0][0] === nh[1][0] && nh[0][1] === nh[1][1]) dead[0] = dead[1] = true;
-          if (dead[0] || dead[1]) { s.over = dead[0] && dead[1] ? 2 : dead[0] ? 1 : 0; env.over(s.over); return; }
-          for (let i = 0; i < 2; i++) { s.sn[i].unshift(nh[i]); const fi = s.f.findIndex((q) => q[0] === nh[i][0] && q[1] === nh[i][1]); if (fi >= 0) { s.f.splice(fi, 1); food(); } else s.sn[i].pop(); }
-        },
-        snap() { return { a: s.sn[0].flat(), b: s.sn[1].flat(), f: s.f.flat(), o: s.over, cd: s.cd > 0 ? 1 : 0 }; },
-        apply(x) { const un = (a) => { const r = []; for (let i = 0; i < a.length; i += 2) r.push([a[i], a[i + 1]]); return r; }; s.sn = [un(x.a), un(x.b)]; s.f = un(x.f); s.cd = x.cd; if (x.o >= 0 && s.over < 0) { s.over = x.o; env.over(x.o); } },
-        input(m) { const d = +m.d; if (d >= 0 && d < 4 && (d + 2) % 4 !== s.d[1]) s.nd[1] = d; },
-        pointer(ty, x, y) {
-          if (ty === 'd') { sx = x; sy = y; sd = true; return; } if (ty === 'u') { sd = false; return; } if (ty !== 'm' || !sd) return;
-          const dx = x - sx, dy = y - sy; if (Math.hypot(dx, dy) < 18) return; const d = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : (dy > 0 ? 2 : 0); sx = x; sy = y;
-          if (env.host) { if ((d + 2) % 4 !== s.d[0]) s.nd[0] = d; } else env.send('in', { d }, 0);
-        },
-        draw(c) {
-          c.fillStyle = '#10261a'; c.fillRect(0, 0, W, H); c.strokeStyle = 'rgba(255,255,255,.05)'; for (let i = 0; i <= C; i++) { c.beginPath(); c.moveTo(i * Z, 0); c.lineTo(i * Z, H); c.stroke(); } for (let j = 0; j <= Rw; j++) { c.beginPath(); c.moveTo(0, j * Z); c.lineTo(W, j * Z); c.stroke(); }
-          s.f.forEach((q) => txt(c, '🍎', q[0] * Z + Z / 2, q[1] * Z + Z / 2 + 1, 17));
-          const cols = [['#42a5f5', '#90caf9'], ['#ef5350', '#ef9a9a']];
-          s.sn.forEach((a, i) => a.forEach((q, k) => { c.fillStyle = k === 0 ? cols[i][1] : cols[i][0]; c.beginPath(); c.roundRect ? c.roundRect(q[0] * Z + 1, q[1] * Z + 1, Z - 2, Z - 2, k === 0 ? 8 : 5) : c.rect(q[0] * Z + 1, q[1] * Z + 1, Z - 2, Z - 2); c.fill(); }));
-          const me = env.me; if (s.sn[me][0]) txt(c, '⬇️ تو', s.sn[me][0][0] * Z + Z / 2, Math.max(12, s.sn[me][0][1] * Z - 14), 12, '#fff');
-          if (s.cd > 0) txt(c, 'آماده باش…', W / 2, H / 2, 30, '#fff');
-        },
-        checkOver() { /* در step */ },
-      };
-    },
-  };
-
-  /* ----- طناب‌کشی ----- */
-  D.tw = {
-    name: 'طناب‌کشی', ico: '🪢', rt: true, hint: 'هرچه سریع‌تر روی صفحه ضربه بزن تا طناب را به سمت خودت بکشی. نشانهٔ وسط طناب را به لبهٔ خودت برسان!',
-    make(env) {
-      const s = { p: 0, over: -1, cd: 1.5, n: [0, 0] };
-      return {
-        _s: s,
-        step(dt) { if (s.over >= 0) return; if (s.cd > 0) { s.cd -= dt; return; } if (Math.abs(s.p) >= 1) { s.over = s.p > 0 ? 0 : 1; env.over(s.over); } },
-        snap() { return { p: Math.round(s.p * 1000) / 1000, o: s.over, cd: s.cd > 0 ? 1 : 0 }; },
-        apply(x) { s.p = x.p; s.cd = x.cd; if (x.o >= 0 && s.over < 0) { s.over = x.o; env.over(x.o); } },
-        input(m) { if (s.cd <= 0 && s.over < 0) s.p -= 0.022 * Math.min(3, +m.n || 1); },
-        pointer(ty) { if (ty !== 'd') return; if (env.host) { if (s.cd <= 0 && s.over < 0) s.p += 0.022; } else env.send('in', { n: 1 }, 0); },
-        draw(c, flip) {
-          c.fillStyle = '#4e342e'; c.fillRect(0, 0, W, H); c.save(); if (flip) { c.translate(W, H); c.rotate(Math.PI); }
-          c.fillStyle = '#6d4c41'; c.fillRect(0, 0, W, 90); c.fillRect(0, H - 90, W, 90);
-          c.strokeStyle = '#d7ccc8'; c.lineWidth = 12; c.beginPath(); c.moveTo(W / 2, 90); c.lineTo(W / 2, H - 90); c.stroke();
-          const y = H / 2 + s.p * (H / 2 - 90); c.fillStyle = '#ffd54f'; c.fillRect(W / 2 - 40, y - 8, 80, 16); c.strokeStyle = '#fff'; c.lineWidth = 2; c.setLineDash([6, 6]); c.beginPath(); c.moveTo(0, H / 2); c.lineTo(W, H / 2); c.stroke(); c.setLineDash([]);
-          txt(c, '🧒', W / 2, H - 50 + Math.max(0, s.p) * 8, 56); txt(c, '🧒', W / 2, 50 - Math.max(0, -s.p) * 8, 56); c.restore();
-          if (s.cd > 0) txt(c, 'آماده باش…', W / 2, H / 2 - 60, 30, '#fff'); else if (s.over < 0) txt(c, '👆 ضربه بزن!', W / 2, H / 2 + 60, 24, 'rgba(255,255,255,.8)');
-        },
-        checkOver() { /* در step */ },
-      };
-    },
-  };
-
   /* ----- مسابقهٔ ماشین‌ها ----- */
   D.rc = {
     name: 'مسابقهٔ ماشین', ico: '🏎️', rt: true, hint: 'پشت سر هم روی صفحه ضربه بزن تا ماشینت جلو برود. اول به خط پایان برس!',
@@ -186,52 +119,6 @@ const XT17 = (() => {
           if (s.cd > 0) txt(c, FA(s.cd), W / 2, H / 2, 90, '#fff'); else if (s.over < 0) txt(c, '👆 تند ضربه بزن!', W / 2, H / 2, 22, 'rgba(255,255,255,.85)');
         },
         checkOver() { /* در step */ },
-      };
-    },
-  };
-
-  /* ----- دوئل کابویی (نوبتی/لحظه‌ای با پیام) ----- */
-  D.qd = {
-    name: 'دوئل کابویی', ico: '🤠', rt: false, hint: 'منتظر بمان تا «شلیک!» ظاهر شود؛ بعد سریع‌تر از حریف ضربه بزن. زودتر بزنی، آن دور را می‌بازی! بهترین از ۳ دور.',
-    make(env) {
-      const s = { round: 0, w: [0, 0], phase: 'wait', goAt: 0, rt: [null, null], msg: 'آماده باش…', over: -1, timer: 0 };
-      const resolve = () => {
-        if (env.host === false) return; let win = -1;
-        const [a, b] = s.rt; if (a == null && b == null) return; if (s.phase === 'res') return;
-        if (a != null && a < 0 && b != null && b < 0) win = -1; else if (a != null && a < 0) win = 1; else if (b != null && b < 0) win = 0; else if (a == null || b == null) return; else win = a < b ? 0 : a > b ? 1 : -1;
-        clearTimeout(s.timer); clearTimeout(s.tm2);
-        env.sendEv({ t: 'res', win, rt: s.rt }); applyRes(win, s.rt);
-      };
-      const applyRes = (win, rt) => { s.phase = 'res'; s.rt = rt; if (win >= 0) s.w[win]++; s.msg = win < 0 ? 'مساوی!' : (win === env.me ? '🎉 این دور را بردی!' : '😅 این دور را باختی'); if (s.w[0] >= 2 || s.w[1] >= 2) { s.over = s.w[0] >= 2 ? 0 : 1; env.over(s.over); } else setTimeout(() => { if (P && !s.dead) newRound(); }, 2200); };
-      const newRound = () => { s.round++; s.phase = 'wait'; s.rt = [null, null]; s.msg = 'آماده باش…'; if (env.host) { const d = rnd(1800, 5200); s.timer = setTimeout(() => { env.sendEv({ t: 'go' }); goLocal(); }, d); } };
-      const goLocal = () => { s.phase = 'go'; s.goAt = performance.now(); s.msg = '🔫 شلیک!'; if (env.host) s.tm2 = setTimeout(() => { if (s.phase === 'go') { if (s.rt[0] == null) s.rt[0] = 99999; if (s.rt[1] == null) s.rt[1] = 99999; resolve(); } }, 3000); };
-      const report = (v) => { s.rt[env.me] = v; if (env.host) resolve(); else env.sendEv({ t: 'tap', rt: v }); };
-      setTimeout(() => { if (P && !s.dead) newRound(); }, 1200);
-      return {
-        _s: s,
-        ev(m) {
-          if (m.t === 'go') goLocal();
-          else if (m.t === 'tap' && env.host) { s.rt[1] = m.rt; resolve(); }
-          else if (m.t === 'res') applyRes(m.win, m.rt);
-          else if (m.t === 'foul' && env.host) { /* همان tap با rt منفی */ }
-        },
-        pointer(ty) {
-          if (ty !== 'd' || s.over >= 0 || s.rt[env.me] != null || s.phase === 'res') return;
-          if (s.phase === 'wait') { if (env.host) clearTimeout(s.timer); report(-1); s.msg = '⛔ زود زدی!'; return; }
-          if (s.phase === 'go') report(Math.round(performance.now() - s.goAt));
-        },
-        dispose() { s.dead = true; clearTimeout(s.timer); clearTimeout(s.tm2); },
-        draw(c) {
-          c.fillStyle = s.phase === 'go' ? '#b71c1c' : '#e0a458'; c.fillRect(0, 0, W, H);
-          c.fillStyle = '#c68a3f'; c.fillRect(0, H * 0.62, W, H * 0.38);
-          txt(c, '🌵', 28, H * 0.7, 52); txt(c, '🌵', 334, H * 0.72, 46); txt(c, '☀️', 300, 70, 50);
-          txt(c, env.me === 0 ? '🤠' : '🤠', 90, H * 0.5, 100); txt(c, '🤠', 270, H * 0.5, 100);
-          txt(c, 'تو', env.me === 0 ? 90 : 270, H * 0.5 + 70, 20, '#fff'); txt(c, 'حریف', env.me === 0 ? 270 : 90, H * 0.5 + 70, 20, '#fff');
-          txt(c, s.msg, W / 2, 140, s.phase === 'go' ? 44 : 28, '#fff');
-          txt(c, 'دور ' + FA(Math.min(3, s.round)) + ' از ۳', W / 2, 40, 18, '#fff');
-          txt(c, FA(s.w[env.me]) + '  —  ' + FA(s.w[1 - env.me]), W / 2, 80, 26, '#fff');
-          if (s.phase === 'res' && s.rt[0] != null) { const f = (v) => (v < 0 ? 'زودهنگام' : FA(v) + ' هزارم ثانیه'); txt(c, 'تو: ' + f(s.rt[env.me]), W / 2, H * 0.78, 18, '#fff'); txt(c, 'حریف: ' + f(s.rt[1 - env.me]), W / 2, H * 0.78 + 28, 18, '#fff'); }
-        },
       };
     },
   };
