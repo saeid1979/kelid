@@ -169,9 +169,11 @@ const XT23 = (() => {
   ];
 
   /* ---------- رابط ---------- */
-  const css = '#rzm{position:fixed;inset:0;z-index:99990;background:linear-gradient(#b3e5fc,#e1f5fe 45%,#c8e6c9);overflow:auto;font-family:inherit;color:#263238;direction:rtl}#rzm .bt{border:0;border-radius:18px;font:inherit;font-weight:bold;cursor:pointer;padding:12px 16px;box-shadow:0 4px 0 rgba(0,0,0,.2);transition:transform .1s}#rzm .bt:active{transform:translateY(3px);box-shadow:0 1px 0 rgba(0,0,0,.2)}#rzm .top{display:flex;align-items:center;gap:8px;padding:10px 12px;position:sticky;top:0;z-index:2;background:#ffffffcc;backdrop-filter:blur(4px)}#rzm .isl{width:46%;margin:2%;border-radius:26px;padding:12px 6px;color:#fff;text-align:center;box-shadow:0 6px 0 rgba(0,0,0,.22);cursor:pointer;border:0;font:inherit;transform:rotate(var(--r))}#rzm .isl b{display:block;font-size:16px;margin-top:2px}#rzm .card{margin:10px auto;max-width:420px;background:#fff;border-radius:24px;padding:14px;box-shadow:0 6px 0 rgba(0,0,0,.12);text-align:center}#rzm .ch{display:block;width:100%;margin:8px 0;font-size:22px;color:#fff}#rzm .pop{animation:rzp .5s}@keyframes rzp{0%{transform:scale(.6)}60%{transform:scale(1.1)}100%{transform:scale(1)}}@keyframes rzf{to{transform:translateY(110vh) rotate(540deg)}}#rzm .cf{position:fixed;top:-30px;font-size:26px;animation:rzf 2.4s linear forwards;pointer-events:none}@keyframes rzb{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}#rzm .mas{font-size:60px;display:inline-block;animation:rzb 2s ease-in-out infinite}';
+  const css = '#rzm{position:fixed;inset:0;z-index:99990;background:linear-gradient(#b3e5fc,#e1f5fe 45%,#c8e6c9);overflow:auto;font-family:inherit;color:#263238;direction:rtl}#rzm .bt{border:0;border-radius:18px;font:inherit;font-weight:bold;cursor:pointer;padding:12px 16px;box-shadow:0 4px 0 rgba(0,0,0,.2);transition:transform .1s}#rzm .bt:active{transform:translateY(3px);box-shadow:0 1px 0 rgba(0,0,0,.2)}#rzm .top{display:flex;align-items:center;gap:8px;padding:10px 12px;position:sticky;top:0;z-index:2;background:#ffffffcc;backdrop-filter:blur(4px)}#rzm .isl{width:46%;margin:2%;border-radius:26px;padding:12px 6px;color:#fff;text-align:center;box-shadow:0 6px 0 rgba(0,0,0,.22);cursor:pointer;border:0;font:inherit;transform:rotate(var(--r))}#rzm .isl b{display:block;font-size:16px;margin-top:2px}#rzm .card{margin:10px auto;max-width:420px;background:#fff;border-radius:24px;padding:14px;box-shadow:0 6px 0 rgba(0,0,0,.12);text-align:center}#rzm .ch{display:block;width:100%;margin:8px 0;font-size:22px;color:#fff}#rzm .pop{animation:rzp .5s}@keyframes rzp{0%{transform:scale(.6)}60%{transform:scale(1.1)}100%{transform:scale(1)}}@keyframes rzf{to{transform:translateY(110vh) rotate(540deg)}}#rzm .cf{position:fixed;top:-30px;font-size:26px;animation:rzf 2.4s linear forwards;pointer-events:none}@keyframes rzb{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}#incoming{z-index:100000!important}#rzm .ban{margin:8px;padding:10px 12px;border-radius:16px;background:#fff3cd;border:2px solid #f9a825;font-size:17px;font-weight:bold}#rzt{position:fixed;inset:0;z-index:99995;background:#eceff1;overflow:auto;direction:rtl;color:#263238;font-family:inherit}#rzt .lg div{padding:6px 8px;border-bottom:1px solid #eee;font-size:14px;text-align:right;cursor:pointer}#rzt input{font:inherit;width:100%;box-sizing:border-box;padding:10px;border-radius:12px;border:1px solid #b0bec5}#rzm .mas{font-size:60px;display:inline-block;animation:rzb 2s ease-in-out infinite}';
   const stars = (n) => '⭐'.repeat(n) + '☆'.repeat(3 - n);
-  function mount() { if (box) return; const st = document.createElement('style'); st.textContent = css; document.head.append(st); box = document.createElement('div'); box.id = 'rzm'; document.body.append(box); }
+  let sty = null;
+  function ensureCss() { if (sty) return; sty = document.createElement('style'); sty.textContent = css; document.head.append(sty); }
+  function mount() { if (box) return; ensureCss(); box = document.createElement('div'); box.id = 'rzm'; document.body.append(box); }
   function bt(txt, fn, bg, ex) { const b = document.createElement('button'); b.className = 'bt'; b.innerHTML = txt; b.style.cssText = 'background:' + (bg || '#fff') + ';color:' + (bg ? '#fff' : '#263238') + ';' + (ex || ''); b.onclick = fn; return b; }
   function confetti() { for (let i = 0; i < 26; i++) { const c = document.createElement('div'); c.className = 'cf'; c.textContent = pick(['🎉', '⭐', '🌸', '💖', '✨', '🎈']); c.style.left = rnd(2, 94) + '%'; c.style.animationDelay = (Math.random() * 0.8) + 's'; box.append(c); setTimeout(() => c.remove(), 3500); } }
   function top(title, back) { const t = document.createElement('div'); t.className = 'top'; const h = document.createElement('b'); h.style.cssText = 'flex:1;font-size:16px'; h.textContent = title; t.append(bt('→', back, '#546e7a', 'padding:6px 14px;font-size:18px'), h); return t; }
@@ -182,27 +184,28 @@ const XT23 = (() => {
     box.append(top('🧮 شهر ریاضی رزا', close));
     const hd = document.createElement('div'); hd.style.cssText = 'text-align:center;padding:6px 14px';
     hd.innerHTML = '<div class="mas">👧</div><div style="font-size:18px;font-weight:bold">سلام رزا! به شهر ریاضی خوش آمدی 🌈</div><div style="font-size:13px;margin-top:3px">بر اساس ۸ فصل کتاب ریاضی دوم دبستان — هر فصل ۵ بازی و ۳۰ سؤال</div><div style="margin-top:4px">ستاره‌هایت: <b>' + FA(tot) + ' / ' + FA(mx) + '</b> ⭐</div>';
-    box.append(hd);
+    box.append(hd, tools());
     const w = document.createElement('div'); w.style.cssText = 'display:flex;flex-wrap:wrap;justify-content:center;padding:6px';
     CH.forEach((c, i) => { const b = document.createElement('button'); b.className = 'isl'; b.style.cssText = 'background:' + c.col + ';--r:' + (i % 2 ? 2 : -2) + 'deg'; b.innerHTML = '<div style="font-size:13px;opacity:.9">' + c.n + '</div><div style="font-size:44px;line-height:1.1">' + c.ico + '</div><b>' + c.title + '</b><div style="margin-top:3px;font-size:14px">' + FA(cstars(p, c)) + ' / ' + FA(c.games.length * 3) + ' ⭐</div>'; b.onclick = () => chapter(c); w.append(b); });
     box.append(w);
   }
   function chapter(c) {
-    box.innerHTML = ''; box.append(top(c.n + ': ' + c.title, home)); const p = load();
+    box.innerHTML = ''; box.append(top(c.n + ': ' + c.title, home), tools()); const p = load();
     const hd = document.createElement('div'); hd.style.cssText = 'text-align:center;font-size:48px;padding:6px'; hd.textContent = c.ico; box.append(hd);
     c.games.forEach((g, i) => { const k = c.id + '.' + i; const b = bt('<span style="font-size:18px">' + g.t + '</span><br><small style="opacity:.9">' + FA(ROUNDS) + ' سؤال — ' + stars(p[k] || 0) + '</small>', () => play(c, i), c.col, 'display:block;width:90%;max-width:420px;margin:10px auto;padding:14px'); box.append(b); });
   }
 
   function play(c, gi) {
-    const g = c.games[gi]; let r = 0, ok = 0, tries = 0; const st = {};
+    const g = c.games[gi]; let r = 0, ok = 0, tries = 0; const st = {}, wrongs = [];
     const next = () => {
       if (r >= ROUNDS) return end();
       box.innerHTML = ''; box.append(top(c.title + ' — ' + g.t, () => chapter(c)));
-      const q = g.q(r, st), card = document.createElement('div'); card.className = 'card';
+      const q = g.q(r, st); if (Tt.teacher) box.append(tools()); const fm = (x) => (q.fmt ? q.fmt(x) : typeof x === 'number' ? FA(x) : x); tSend({ a: 'q', ans: g.kind === 'order' ? q.ans.map(FA).join(' < ') : String(fm(q.ans)), ch: c.title, g: g.t, r, img: (q.img || '').length < 18000 ? q.img || '' : '', text: q.text || '', o: g.kind === 'order' ? q.items.map(FA) : g.kind === 'build' ? null : q.o.map((x) => (q.fmt ? q.fmt(x) : typeof x === 'number' ? FA(x) : x)) });
+      const card = document.createElement('div'); card.className = 'card';
       card.innerHTML = '<div style="height:10px;background:#eceff1;border-radius:6px;margin-bottom:8px"><div style="width:' + (r / ROUNDS * 100) + '%;height:100%;background:' + c.col + ';border-radius:6px"></div></div>' + (r === 0 ? '<div style="background:#fff8e1;border-radius:14px;padding:8px;margin-bottom:8px">👧 ' + g.intro + '</div>' : '') + (q.img ? '<div>' + q.img + '</div>' : '') + '<div style="font-size:20px;font-weight:bold;margin:8px 0">' + q.text + '</div>';
       const fb = document.createElement('div'); fb.style.cssText = 'min-height:44px;font-size:17px;margin-top:8px'; tries = 0;
-      const good = () => { if (tries === 0) ok++; fb.innerHTML = '<span style="color:#2e7d32">🎉 آفرین رزا! درست بود</span>'; say('آفرین'); [...card.querySelectorAll('button')].forEach((b) => { b.disabled = true; }); setTimeout(() => { r++; next(); }, 1100); };
-      const bad = (el) => { tries++; fb.innerHTML = '<span style="color:#c62828">اشکال نداره، دوباره امتحان کن 💪</span><br><small>' + (tries > 1 ? '💡 ' + q.hint : 'یک بار دیگر فکر کن') + '</small>'; if (el) { el.style.opacity = '.35'; el.disabled = true; } };
+      const good = () => { if (tries === 0) ok++; else wrongs.push((q.text || '').replace(/<[^>]+>/g, '').slice(0, 40)); tSend({ a: 'ok', tries }); fb.innerHTML = '<span style="color:#2e7d32">🎉 آفرین رزا! درست بود</span>'; say('آفرین'); [...card.querySelectorAll('button')].forEach((b) => { b.disabled = true; }); setTimeout(() => { r++; next(); }, 1100); };
+      const bad = (el) => { tries++; tSend({ a: 'w', text: (q.text || '').replace(/<[^>]+>/g, ''), pick: el ? el.textContent : 'پاسخ ساخته‌شده/ترتیب', tries }); fb.innerHTML = '<span style="color:#c62828">اشکال نداره، دوباره امتحان کن 💪</span><br><small>' + (tries > 1 ? '💡 ' + q.hint : 'یک بار دیگر فکر کن') + '</small>'; if (el) { el.style.opacity = '.35'; el.disabled = true; } };
       if (g.kind === 'order') {
         const got = [], row = document.createElement('div'); row.style.cssText = 'min-height:40px;font-size:24px;font-weight:bold;direction:ltr;margin:6px'; const pool = document.createElement('div'); pool.style.cssText = 'display:flex;gap:10px;justify-content:center;flex-wrap:wrap';
         q.items.forEach((v, i) => pool.append(bt(FA(v), function () { if (v === q.ans[got.length]) { got.push(v); this.disabled = true; this.style.opacity = '.3'; row.textContent = got.map(FA).join(' < '); if (got.length === q.ans.length) good(); } else bad(null); }, ['#e53935', '#1e88e5', '#43a047', '#8e24aa'][i], 'font-size:26px;min-width:70px')));
@@ -216,7 +219,7 @@ const XT23 = (() => {
       card.append(fb); box.append(card);
     };
     const end = () => {
-      const s = ok >= 5 ? 3 : ok >= 3 ? 2 : 1, p = load(), k = c.id + '.' + gi; p[k] = Math.max(p[k] || 0, s); save(p);
+      const s = ok >= 5 ? 3 : ok >= 3 ? 2 : 1, p = load(), k = c.id + '.' + gi; p[k] = Math.max(p[k] || 0, s); save(p); tSend({ a: 'end', g: c.title + ' — ' + g.t, s, ok, wrong: wrongs });
       box.innerHTML = ''; box.append(top(g.t, () => chapter(c))); const card = document.createElement('div'); card.className = 'card';
       card.innerHTML = '<div class="mas">' + (s === 3 ? '🏆' : s === 2 ? '🌟' : '💪') + '</div><div style="font-size:30px;margin:6px">' + stars(s) + '</div><div style="font-size:19px;font-weight:bold">' + (s === 3 ? 'عالی بود رزا! ریاضی‌دان کوچولو 🎊' : s === 2 ? 'خیلی خوب بود! یک بار دیگر ۳ ستاره می‌شوی' : 'تمرین می‌خواهد، اما تو می‌توانی!') + '</div><div style="margin:6px">بار اول درست: ' + FA(ok) + ' از ' + FA(ROUNDS) + '</div>';
       card.append(bt('🔁 دوباره', () => play(c, gi), c.col, 'margin:6px'));
@@ -225,7 +228,71 @@ const XT23 = (() => {
     };
     next();
   }
+
+  /* ---------- حالت دانش‌آموز و معلم ---------- */
+  const SK = 'rzTeacher';
+  const Tt = { teacher: (() => { try { return localStorage.getItem(SK) || ''; } catch (e) { return ''; } })(), live: false };
+  const tSend = (o) => { if (Tt.live && Tt.teacher) { try { sendCtl(Tt.teacher, Object.assign({ k: 'mt' }, o)); } catch (e) { /* ignore */ } } };
+  const curCall = () => { try { return typeof call !== 'undefined' ? call : null; } catch (e) { return null; } };
+  const callPeer = (name, video) => { try { openChat(name).then(() => startCall(!!video)); } catch (e) { /* ignore */ } };
+  const people = () => (typeof S !== 'undefined' ? S.contacts.filter((c) => !c.group && !String(c.name).startsWith('g:') && !/^(bot|notes)/i.test(c.name)) : []);
+  const clean = (h) => String(h || '').replace(/<\s*(script|iframe|object|embed|link|style|form)[\s\S]*?(<\/\s*\1\s*>|$)/gi, '').replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '').replace(/javascript:/gi, '');
+  const plain = (h) => String(h || '').replace(/<[^>]+>/g, '');
+  let TP = null, tbox = null;
+  function banner(txt) { if (!box) return; const old = box.querySelector('.ban'); if (old) old.remove(); const b = document.createElement('div'); b.className = 'ban'; b.textContent = '👨‍🏫 معلم: ' + txt; const t = box.querySelector('.top'); if (t) t.after(b); say(txt); }
+  function pickTeacher() {
+    const L = people(); if (!L.length) { toast('اول یک مخاطب (معلم) اضافه کن'); return; }
+    openSheet('👨‍🏫 معلم من کیست؟', L.map((c) => ({ label: '👤 ' + c.name, fn: () => { Tt.teacher = c.name; Tt.live = false; try { localStorage.setItem(SK, c.name); } catch (e) { /* ignore */ } try { sendCtl(c.name, { k: 'mt', a: 'join', st: starsAll() }); } catch (e) { /* ignore */ } toast('درخواست برای ' + c.name + ' فرستاده شد؛ منتظر قبول معلم'); home(); } })).concat(Tt.teacher ? [{ label: '❌ قطع ارتباط با معلم', fn: () => { tSend({ a: 'leave' }); Tt.teacher = ''; Tt.live = false; try { localStorage.removeItem(SK); } catch (e) { /* ignore */ } if (box) home(); } }] : []));
+  }
+  const starsAll = () => { const p = load(); return CH.reduce((s, c) => s + cstars(p, c), 0); };
+  function tools() { // نوار ابزار معلم برای دانش‌آموز
+    const w = document.createElement('div'); w.style.cssText = 'display:flex;gap:6px;justify-content:center;flex-wrap:wrap;padding:4px 8px';
+    w.append(bt(Tt.teacher ? '👨‍🏫 ' + Tt.teacher + (Tt.live ? ' ✅' : ' …') : '👨‍🏫 معلم', pickTeacher, '#5e35b1', 'padding:7px 12px;font-size:14px'));
+    if (Tt.teacher && Tt.live) { w.append(bt('✋ کمک', () => { tSend({ a: 'help' }); toast('به معلم خبر دادم'); }, '#f9a825', 'padding:7px 12px;font-size:14px'), bt('📞 صحبت', () => callPeer(Tt.teacher, false), '#2e7d32', 'padding:7px 12px;font-size:14px')); }
+    if (curCall()) w.append(bt('🔴 قطع تماس', () => { try { endCall(); } catch (e) { /* ignore */ } }, '#c62828', 'padding:7px 12px;font-size:14px'));
+    return w;
+  }
+  function teacherPanel(st) {
+    ensureCss(); if (!tbox) { tbox = document.createElement('div'); tbox.id = 'rzt'; document.body.append(tbox); }
+    TP = TP && TP.st === st ? TP : { st, cur: null, log: [], online: true, wr: [] };
+    const draw = () => {
+      if (!tbox) return; tbox.innerHTML = '';
+      const t = document.createElement('div'); t.className = 'top'; t.style.cssText = 'display:flex;align-items:center;gap:8px;padding:10px 12px;background:#fff;position:sticky;top:0;z-index:2';
+      const h = document.createElement('b'); h.style.flex = '1'; h.textContent = '👨‍🏫 کلاس ریاضی — ' + st + (TP.online ? ' 🟢' : ' ⚪ (قطع شد)'); t.append(h, bt('✖', () => { try { sendCtl(st, { k: 'mt', a: 'tbye' }); } catch (e) { /* ignore */ } tbox.remove(); tbox = null; TP = null; }, '#546e7a', 'padding:6px 12px')); tbox.append(t);
+      const c = document.createElement('div'); c.className = 'card'; c.style.cssText = 'margin:10px auto;max-width:440px;background:#fff;border-radius:20px;padding:12px;text-align:center';
+      if (TP.cur) { const q = TP.cur; c.innerHTML = '<div style="font-size:13px;color:#607d8b">' + (q.ch || '') + ' — ' + (q.g || '') + ' — سؤال ' + FA((q.r || 0) + 1) + ' از ' + FA(ROUNDS) + '</div>' + (q.img ? '<div style="margin-top:6px">' + q.img + '</div>' : '') + '<div style="font-size:19px;font-weight:bold;margin:8px 0">' + q.text + '</div>' + (q.ans ? '<div style="color:#2e7d32;font-weight:bold;margin-bottom:6px">✅ پاسخ درست: ' + q.ans + '</div>' : '') + (q.o ? '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">' + q.o.map((x) => '<span style="background:#e3f2fd;border-radius:12px;padding:6px 12px;font-weight:bold">' + x + '</span>').join('') + '</div>' : ''); } else c.innerHTML = '<div style="padding:20px;font-size:16px">منتظر شروع یک بازی توسط ' + st + ' هستم…</div>';
+      tbox.append(c);
+      const lg = document.createElement('div'); lg.className = 'card lg'; lg.style.cssText = 'margin:10px auto;max-width:440px;background:#fff;border-radius:20px;padding:8px'; lg.innerHTML = '<b style="display:block;padding:4px 8px">گزارش لحظه‌ای (روی هر مورد بزن تا دربارهٔ آن توضیح بدهی)</b>';
+      TP.log.slice(-30).reverse().forEach((l) => { const d = document.createElement('div'); d.textContent = l.t; d.onclick = () => { inp.value = 'دربارهٔ «' + (l.q || '').slice(0, 40) + '»: '; inp.focus(); }; lg.append(d); }); if (!TP.log.length) lg.innerHTML += '<div>هنوز چیزی نیست</div>';
+      tbox.append(lg);
+      const nb = document.createElement('div'); nb.className = 'card'; nb.style.cssText = 'margin:10px auto;max-width:440px;background:#fff;border-radius:20px;padding:12px';
+      const inp = document.createElement('input'); inp.placeholder = 'پیام یا اشکال را برای دانش‌آموز بنویس…'; nb.append(inp);
+      const chips = document.createElement('div'); chips.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;margin:8px 0';
+      ['آفرین! ادامه بده 🌟', 'یک بار دیگر با دقت بخوان', 'از راست شروع کن (یکان)', 'شمردن را با انگشت امتحان کن', 'اشکال نداره، با هم حلش می‌کنیم'].forEach((s) => chips.append(bt(s, () => { inp.value = s; }, '#eceff1', 'padding:6px 10px;font-size:13px;box-shadow:none;color:#263238')));
+      nb.append(chips);
+      const row = document.createElement('div'); row.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap';
+      row.append(bt('📨 بفرست', () => { const v = inp.value.trim(); if (!v) return; sendCtl(st, { k: 'mt', a: 'note', t: v }); TP.log.push({ t: '👨‍🏫 شما: ' + v, q: '' }); inp.value = ''; draw(); }, '#5e35b1'), bt('📞 صحبت صوتی', () => callPeer(st, false), '#2e7d32'), bt('📹 تصویری', () => callPeer(st, true), '#1e88e5'));
+      if (curCall()) row.append(bt('🔴 قطع', () => { try { endCall(); } catch (e) { /* ignore */ } }, '#c62828')); nb.append(row); tbox.append(nb);
+    }; TP.draw = draw; draw();
+  }
+  function onCtl(d, b) {
+    const from = d.from, a = String(b.a || '');
+    if (a === 'join') { openSheet('🧮 ' + from + ' می‌خواهد ریاضی را با تو کار کند (ستاره‌ها: ' + FA(+b.st || 0) + ')', [{ label: '✅ می‌بینم و راهنمایی می‌کنم', fn: () => { sendCtl(from, { k: 'mt', a: 'acc' }); teacherPanel(from); } }, { label: '❌ الان نه', fn: () => sendCtl(from, { k: 'mt', a: 'no' }) }]); try { pushMsg(from, { id: uid(), me: false, sys: true, t: '🧮 ' + from + ' درخواست کلاس ریاضی داد', ts: Date.now() }); } catch (e) { /* ignore */ } return; }
+    if (a === 'acc' && from === Tt.teacher) { Tt.live = true; toast('👨‍🏫 معلم وصل شد'); if (box) { const t = box.querySelector('.top'); if (t && !box.querySelector('.ban')) banner('سلام رزا! من کنارتم 🌈'); } return; }
+    if (a === 'no' && from === Tt.teacher) { Tt.live = false; toast('معلم فعلاً نمی‌تواند'); return; }
+    if (a === 'note' && from === Tt.teacher) { if (box) banner(String(b.t || '').slice(0, 300)); else toast('👨‍🏫 ' + String(b.t || '').slice(0, 120)); try { pushMsg(from, { id: uid(), me: false, sys: true, t: '👨‍🏫 ' + String(b.t || '').slice(0, 300), ts: Date.now() }); } catch (e) { /* ignore */ } return; }
+    if (a === 'tbye' && from === Tt.teacher) { Tt.live = false; toast('معلم کلاس را بست'); return; }
+    // از سمت دانش‌آموز به معلم
+    if (!TP || TP.st !== from) { if (['q', 'w', 'ok', 'end', 'help'].includes(a)) { /* پنل بسته است */ if (a === 'help') toast('✋ ' + from + ' کمک می‌خواهد'); } return; }
+    if (a === 'q') { TP.cur = { ans: plain(b.ans).slice(0, 60), ch: String(b.ch || ''), g: String(b.g || ''), r: +b.r || 0, img: clean(String(b.img || '').slice(0, 20000)), text: clean(String(b.text || '').slice(0, 400)), o: Array.isArray(b.o) ? b.o.slice(0, 6).map((x) => plain(x).slice(0, 40)) : null }; }
+    else if (a === 'w') TP.log.push({ t: '✘ اشتباه: ' + String(b.pick || '') + ' ← ' + plain(b.text).slice(0, 60), q: plain(b.text) });
+    else if (a === 'ok') TP.log.push({ t: '✔ درست' + (b.tries ? ' (بعد از ' + FA(+b.tries) + ' اشتباه)' : ' (بار اول)') + ' — ' + plain((TP.cur && TP.cur.text) || '').slice(0, 50), q: plain((TP.cur && TP.cur.text) || '') });
+    else if (a === 'end') TP.log.push({ t: '🏁 پایان «' + String(b.g || '') + '» — ' + '⭐'.repeat(+b.s || 0) + ' — درست بار اول: ' + FA(+b.ok || 0) + ' از ' + FA(ROUNDS) + (b.wrong && b.wrong.length ? ' — اشکال‌ها: ' + b.wrong.slice(0, 6).join(' | ') : ''), q: String(b.g || '') });
+    else if (a === 'help') { TP.log.push({ t: '✋ ' + from + ' کمک خواست!', q: '' }); try { if (navigator.vibrate) navigator.vibrate(200); } catch (e) { /* ignore */ } say('رزا کمک می‌خواهد'); }
+    else if (a === 'leave') { TP.online = false; }
+    if (TP.draw) TP.draw();
+  }
   function close() { if (box) { box.remove(); box = null; } }
   function open() { mount(); home(); }
-  return { open, close, CH, _t: { tray, opts } };
+  return { open, close, CH, onCtl, _t: { tray, opts, Tt, tools } };
 })();
