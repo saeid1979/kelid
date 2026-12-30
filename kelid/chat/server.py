@@ -689,6 +689,23 @@ async def h_push_subscribe(req):
     return jresp({"ok": True})
 
 
+async def h_reach(req):
+    """Who can receive a call right now? svc = the phone's background service is connected (rings even if the app is closed)."""
+    u = user_from_token(req.bearer())
+    if not u:
+        return err("unauthorized", 401)
+    out = {}
+    for n in (req.json().get("names") or [])[:60]:
+        n = str(n).lower()
+        if not USERNAME_RE.match(n):
+            continue
+        ws = list(conns.get(n, ()))
+        row = db.execute("SELECT ts FROM seen WHERE username=?", (n,)).fetchone()
+        out[n] = {"svc": any(not getattr(w, "web", False) for w in ws), "page": any(getattr(w, "web", False) for w in ws),
+                  "push": has_push(n), "seen": (row[0] if row and not is_hidden(n) else None)}
+    return jresp({"reach": out, "now": time.time()})
+
+
 async def h_push_test(req):
     """Sends a test push to the caller's own devices after 10 s (so the app can be closed first)."""
     u = user_from_token(req.bearer())
@@ -842,6 +859,7 @@ ROUTES = {
     ("POST", "/api/push/subscribe"): h_push_subscribe,
     ("POST", "/api/push/unsubscribe"): h_push_unsubscribe,
     ("POST", "/api/push/test"): h_push_test,
+    ("POST", "/api/reach"): h_reach,
     ("POST", "/api/blob"): h_blob_put,
     ("POST", "/api/backup"): h_backup_put,
     ("GET", "/api/backup"): h_backup_get,
